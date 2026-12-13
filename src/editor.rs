@@ -1,0 +1,340 @@
+use crate::{files::Action, land::LIMIT, level::*, script, terrain::Brush};
+use bevy::prelude::*;
+use std::{collections::BTreeSet, path::PathBuf};
+
+#[derive(Default)]
+pub struct Selection {
+    pub ids: BTreeSet<usize>,
+    anchor: Option<usize>,
+}
+impl Selection {
+    pub fn only(&self) -> Option<usize> {
+        (self.ids.len() == 1).then(|| *self.ids.first().unwrap())
+    }
+    pub fn set(&mut self, id: Option<usize>) {
+        self.ids.clear();
+        self.ids.extend(id);
+        self.anchor = id;
+    }
+    pub fn click(&mut self, i: usize, ctrl: bool, shift: bool, filtered: Option<&[usize]>) {
+        if shift && let Some(anchor) = self.anchor {
+            if !ctrl {
+                self.ids.clear();
+            }
+            let range = anchor.min(i)..=anchor.max(i);
+            if let Some(rows) = filtered {
+                if rows.contains(&anchor) {
+                    self.ids
+                        .extend(rows.iter().copied().filter(|n| range.contains(n)));
+                    return;
+                }
+            } else {
+                self.ids.extend(range);
+                return;
+            }
+        }
+        if ctrl {
+            if !self.ids.insert(i) {
+                self.ids.remove(&i);
+            }
+            self.anchor = Some(i);
+        } else {
+            self.set(Some(i));
+        }
+    }
+}
+
+#[derive(Resource)]
+pub struct Editor {
+    pub standalone: bool,
+    pub level: Level,
+    pub path: Option<PathBuf>,
+    pub selected: Selection,
+    pub brush: Option<Brush>,
+    pub radius: f32,
+    pub strength: f32,
+    pub scripting: bool,
+    pub object_script: bool,
+    pub diagnostic: Option<String>,
+    pub focus: Vec2,
+    pub zoom: f32,
+    pub snap: bool,
+    pub grid: bool,
+    pub pixel_size: u32,
+    pub viewport: UVec2,
+    pub play: Option<Play>,
+    pub status: String,
+    pub fps: f32,
+    pub elapsed: f32,
+    pub request: Option<Action>,
+    pub confirm: Option<Action>,
+    pub busy: bool,
+    pub search: String,
+    pub imports_only: bool,
+    saved: Level,
+    undo: Vec<Level>,
+    redo: Vec<Level>,
+}
+impl Default for Editor {
+    fn default() -> Self {
+        Self::new(Level::demo(), None)
+    }
+}
+impl Editor {
+    pub fn new(level: Level, path: Option<PathBuf>) -> Self {
+        Self {
+            standalone: false,
+            selected: Selection {
+                ids: level.player().into_iter().collect(),
+                anchor: level.player(),
+            },
+            brush: None,
+            radius: 0.85,
+            strength: 0.35,
+            scripting: false,
+            object_script: false,
+            diagnostic: None,
+            saved: level.clone(),
+            undo: vec![level.clone()],
+            redo: vec![],
+            level,
+            path,
+            focus: vec2(0., -0.98),
+            zoom: 1.,
+            snap: false,
+            grid: false,
+            pixel_size: 2,
+            viewport: uvec2(900, 600),
+            play: None,
+            status: "Ready".into(),
+            fps: 0.,
+            elapsed: 0.,
+            request: None,
+            confirm: None,
+            busy: false,
+            search: String::new(),
+            imports_only: false,
+        }
+    }
+    pub fn dirty(&self) -> bool {
+        self.level != self.saved
+    }
+    pub fn saved(&mut self, path: PathBuf, level: Level) {
+        self.path = Some(path);
+        self.saved = level;
+    }
+    pub fn record(&mut self) {
+        if self.undo.last() != Some(&self.level) {
+            if self.undo.len() >= 64 {
+                self.undo.remove(0);
+            }
+            self.undo.push(self.level.clone());
+            self.redo.clear();
+        }
+    }
+    pub fn can_undo(&self) -> bool {
+        self.undo.len() > 1
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+    pub fn history(&mut self, redo: bool) {
+        self.record();
+        if redo {
+            if let Some(next) = self.redo.pop() {
+                self.undo.push(next);
+            }
+        } else if self.can_undo() {
+            self.redo.push(self.undo.pop().unwrap());
+        }
+        let next = self.undo.last().unwrap();
+        if self.level.objects.len() != next.objects.len() {
+            self.selected.set(None);
+        }
+        self.level = next.clone();
+        if self.level.terrain != Terrain::Flat {
+            self.brush = None;
+        }
+        self.diagnostic = None;
+    }
+    pub fn action(&mut self, action: Action) {
+        if self.busy || self.confirm.is_some() {
+            return;
+        }
+        if action.replaces_level() && self.dirty() {
+            self.confirm = Some(action);
+        } else {
+            self.request = Some(action);
+        }
+    }
+    pub fn add(&mut self, kind: Kind) {
+        let at = if self.snap {
+            (self.focus * 2.).round() * 0.5
+        } else {
+            self.focus
+        };
+        let mut object = Object::new(kind, at.clamp(-LIMIT, LIMIT));
+        if let Kind::Imported(i) = kind {
+            object.name = self.level.assets[i].name.clone();
+        }
+        self.insert(object);
+    }
+    pub fn make_player(&mut self, idx: usize) {
+        for (i, obj) in self.level.objects.iter_mut().enumerate() {
+            if obj.role == Role::Player && i != idx {
+                obj.role = Role::Scenery;
+            }
+        }
+        self.level.objects[idx].role = Role::Player;
+    }
+    pub fn select_all(&mut self) {
+        let query = self.search.to_lowercase();
+        self.selected.set(None);
+        self.selected.ids.extend(
+            self.level
+                .objects
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| query.is_empty() || o.name.to_lowercase().contains(&query))
+                .map(|(i, _)| i),
+        );
+        self.selected.anchor = self.selected.ids.first().copied();
+        self.brush = None;
+    }
+    pub fn move_selection(&mut self, mut delta: Vec2) {
+        for &i in &self.selected.ids {
+            let at = self.level.objects[i].pos();
+            delta = delta.clamp(-LIMIT - at, LIMIT - at);
+        }
+        for &i in &self.selected.ids {
+            let p = &mut self.level.objects[i].position;
+            p[0] = (p[0] + delta.x).clamp(-LIMIT.x, LIMIT.x);
+            p[2] = (p[2] + delta.y).clamp(-LIMIT.y, LIMIT.y);
+        }
+    }
+    pub fn duplicate(&mut self) {
+        let start = self.level.objects.len();
+        if self.selected.ids.is_empty() {
+            return;
+        }
+        if start + self.selected.ids.len() > 10000 {
+            self.status = "Level is full".into();
+            return;
+        }
+        for &i in &self.selected.ids {
+            let mut obj = self.level.objects[i].clone();
+            if obj.role == Role::Player {
+                obj.role = Role::Scenery;
+            }
+            self.level.objects.push(obj);
+        }
+        self.selected.ids = (start..self.level.objects.len()).collect();
+        self.selected.anchor = Some(start);
+        let left = self
+            .selected
+            .ids
+            .iter()
+            .any(|&i| self.level.objects[i].pos().x > LIMIT.x - 1.);
+        self.move_selection(if left { -Vec2::X } else { Vec2::X });
+        self.record();
+    }
+    fn insert(&mut self, obj: Object) {
+        if self.level.objects.len() >= 10000 {
+            self.status = "Level is full".into();
+            return;
+        }
+        self.search.clear();
+        self.status = format!("Added {}", obj.name);
+        self.selected.set(Some(self.level.objects.len()));
+        self.brush = None;
+        let player = obj.role == Role::Player;
+        self.level.objects.push(obj);
+        if player {
+            self.make_player(self.level.objects.len() - 1);
+        }
+        self.record();
+    }
+    pub fn delete(&mut self) {
+        if !self.selected.ids.is_empty() {
+            let mut i = 0;
+            self.level.objects.retain(|_| {
+                let keep = !self.selected.ids.contains(&i);
+                i += 1;
+                keep
+            });
+            self.selected.set(None);
+            self.record();
+        }
+    }
+    pub fn toggle_play(&mut self) {
+        if let Some(game) = self.play.take() {
+            if let Some(error) = game.script_error {
+                self.diagnostic = Some(error);
+                self.scripting = true;
+            }
+        } else {
+            self.record();
+            self.diagnostic = None;
+            self.play = Play::start(&self.level);
+            if self.play.is_none() {
+                self.status = "Set a visible object’s game role to Player to play".into();
+            }
+        }
+    }
+    pub fn target(&self) -> Vec2 {
+        self.play.as_ref().map_or(self.focus, |p| {
+            p.pos - vec2(0., 1.4 + self.level.height(p.pos) * (0.8 / 0.6))
+        })
+    }
+    pub fn resolution(&self) -> UVec2 {
+        let factor = self
+            .pixel_size
+            .max(self.viewport.x.div_ceil(1024))
+            .max(self.viewport.y.div_ceil(720));
+        (self.viewport + UVec2::splat(factor - 1)) / factor
+    }
+    pub fn density(&self) -> f32 {
+        (self.resolution().y as f32 / 12.2 * self.zoom).max(1.)
+    }
+    pub fn snapped_focus(&self) -> Vec2 {
+        let scale = vec2(1., 0.6) * self.density();
+        (self.target() * scale).round() / scale
+    }
+}
+
+pub fn simulate(
+    mut editor: ResMut<Editor>,
+    keyboard: Res<ButtonInput<KeyCode>>,
+    time: Res<Time>,
+    mut sample: Local<(f32, u32)>,
+) {
+    use KeyCode::*;
+    let ed = &mut *editor;
+    ed.elapsed = time.elapsed_secs();
+    sample.0 += time.delta_secs();
+    sample.1 += 1;
+    if sample.0 > 0.4 {
+        ed.fps = sample.1 as f32 / sample.0;
+        *sample = (0., 0);
+    }
+    if ed.confirm.is_some() {
+        return;
+    }
+    if let Some(play) = &mut ed.play {
+        let key = |a, b| f32::from(keyboard.any_pressed([a, b]));
+        let dir = vec2(
+            key(KeyD, ArrowRight) - key(KeyA, ArrowLeft),
+            key(KeyS, ArrowDown) - key(KeyW, ArrowUp),
+        );
+        play.update(
+            &ed.level,
+            script::Input {
+                dt: time.delta_secs().min(0.08),
+                dir: dir.normalize_or_zero(),
+                sprint: keyboard.any_pressed([ShiftLeft, ShiftRight]),
+                space: keyboard.pressed(Space),
+                interact: keyboard.just_pressed(KeyE),
+            },
+        );
+    }
+}

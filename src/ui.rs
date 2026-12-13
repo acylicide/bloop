@@ -1,0 +1,1643 @@
+use crate::{editor::Editor, files::Action, icons::*, level::*, render::Canvas, viewport};
+use crate::{
+    script,
+    terrain::{Brush, Surface},
+};
+use bevy::prelude::{Res, ResMut, Result};
+use bevy_egui::{EguiContexts, egui::*};
+
+const PANEL: Color32 = Color32::from_rgb(20, 20, 22);
+const BAR: Color32 = Color32::from_rgb(14, 14, 16);
+const FIELD: Color32 = Color32::from_rgb(9, 9, 11);
+const CONTROL: Color32 = Color32::from_rgb(47, 47, 51);
+const HOVER: Color32 = Color32::from_rgb(60, 60, 65);
+const ACTIVE: Color32 = Color32::from_rgb(76, 76, 82);
+pub const WHITE: Color32 = Color32::from_rgb(249, 249, 250);
+const MUTED: Color32 = Color32::from_rgb(193, 193, 199);
+
+pub struct Tour {
+    initialized: bool,
+    marker: Option<std::path::PathBuf>,
+    step: Option<usize>,
+}
+
+impl Default for Tour {
+    fn default() -> Self {
+        let marker = std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+            })
+            .map(|dir| dir.join("MiniEngine/tour-v1"));
+        let launch = std::env::args_os().any(|a| {
+            matches!(
+                a.to_str(),
+                Some("--open" | "--play" | "--capture" | "--benchmark")
+            )
+        });
+        let show = !launch && !marker.as_ref().is_some_and(|p| p.exists());
+        Self {
+            initialized: false,
+            marker,
+            step: show.then_some(0),
+        }
+    }
+}
+
+impl Tour {
+    fn show(&mut self, ctx: &Context) {
+        let Some(step) = self.step else { return };
+        let pages = [
+            (
+                Kind::Mushroom,
+                "Add your first object",
+                "Click a tile in Add objects below the scene. The object appears in the center of your view. Drag it into place.",
+            ),
+            (
+                Kind::Sign,
+                "Find and edit objects",
+                "Double-click a name in Objects to center the view. Change its size or role in Properties on the right. Press Ctrl+Z to undo.",
+            ),
+            (
+                Kind::Traveler,
+                "Try your level",
+                "Click Play or press F5 to test your level. Move with WASD and press Esc to return. Save your work with Ctrl+S.",
+            ),
+        ];
+        let (kind, heading, body) = pages[step];
+        let last = step + 1 == pages.len();
+        let response = Modal::new(Id::new("quick-tour"))
+            .frame(bar(PANEL, 24, 22).corner_radius(18))
+            .show(ctx, |ui| {
+                ui.set_width(374.);
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(56.), Sense::hover());
+                    ui.painter().rect_filled(r, 12, FIELD);
+                    icon(ui.painter(), r.center(), kind, 4.);
+                    ui.add_space(4.);
+                    ui.vertical(|ui| {
+                        ui.colored_label(
+                            WHITE,
+                            format!("Quick tour    {} / {}", step + 1, pages.len()),
+                        );
+                        ui.heading(heading);
+                    });
+                });
+                ui.add_space(6.);
+                ui.label(RichText::new(body).size(15.).color(MUTED));
+                ui.add_space(10.);
+                ui.horizontal(|ui| {
+                    if plain(ui, "Skip tour").clicked() {
+                        self.step = None;
+                    }
+                    right(ui, |ui| {
+                        if ui
+                            .add_sized(
+                                [100., 34.],
+                                Button::new(
+                                    RichText::new(if last { "Start editing" } else { "Next" })
+                                        .color(FIELD),
+                                )
+                                .fill(WHITE),
+                            )
+                            .clicked()
+                        {
+                            self.step = (!last).then_some(step + 1);
+                        }
+                        if step > 0 && plain(ui, "Back").clicked() {
+                            self.step = Some(step - 1);
+                        }
+                    });
+                });
+            });
+        if response.should_close() {
+            self.step = None;
+        }
+        if self.step.is_none()
+            && let Some(path) = &self.marker
+            && let Some(dir) = path.parent()
+            && let Err(err) =
+                std::fs::create_dir_all(dir).and_then(|_| std::fs::write(path, b"seen"))
+        {
+            bevy::log::warn!("Could not save tour preference: {err}");
+        }
+    }
+}
+
+fn style(ctx: &Context) {
+    let mut fonts = FontDefinitions::default();
+    for (family, name, bytes) in [
+        (
+            FontFamily::Proportional,
+            "Geist",
+            include_bytes!("../assets/fonts/Geist-Regular.ttf").as_slice(),
+        ),
+        (
+            FontFamily::Monospace,
+            "Geist Mono",
+            include_bytes!("../assets/fonts/GeistMono-Regular.ttf").as_slice(),
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), FontData::from_static(bytes).into());
+        fonts
+            .families
+            .get_mut(&family)
+            .unwrap()
+            .insert(0, name.into());
+    }
+    ctx.set_fonts(fonts);
+    ctx.style_mut(|s| {
+        s.spacing.item_spacing = vec2(8., 7.);
+        s.spacing.button_padding = vec2(10., 6.);
+        s.spacing.interact_size.y = 26.;
+        s.text_styles
+            .insert(TextStyle::Body, FontId::proportional(14.));
+        s.text_styles
+            .insert(TextStyle::Button, FontId::proportional(14.));
+        let v = &mut s.visuals;
+        v.panel_fill = PANEL;
+        v.window_fill = PANEL;
+        v.extreme_bg_color = FIELD;
+        v.faint_bg_color = BAR;
+        v.window_stroke = Stroke::NONE;
+        v.window_corner_radius = CornerRadius::same(16);
+        v.menu_corner_radius = CornerRadius::same(12);
+        for widget in [
+            &mut v.widgets.noninteractive,
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.open,
+        ] {
+            widget.corner_radius = CornerRadius::same(9);
+            widget.bg_stroke = Stroke::NONE;
+            widget.fg_stroke.color = WHITE;
+        }
+        v.widgets.inactive.weak_bg_fill = CONTROL;
+        v.widgets.inactive.bg_fill = CONTROL;
+        v.widgets.hovered.weak_bg_fill = HOVER;
+        v.widgets.hovered.bg_fill = HOVER;
+        v.widgets.active.bg_fill = ACTIVE;
+        v.widgets.active.weak_bg_fill = ACTIVE;
+        v.widgets.open.bg_fill = ACTIVE;
+        v.widgets.open.weak_bg_fill = ACTIVE;
+        v.selection.bg_fill = ACTIVE;
+        v.selection.stroke = Stroke::new(1., WHITE);
+        v.slider_trailing_fill = true;
+    });
+}
+fn title(ui: &mut Ui, label: &str) {
+    let kind = match label {
+        "Objects" => Kind::Oak,
+        "Add objects" => Kind::Mushroom,
+        "Properties" => Kind::Sign,
+        "Appearance" => Kind::Mushroom,
+        "Gameplay" => Kind::Traveler,
+        "Environment" => Kind::Pine,
+        "Sculpt" => Kind::Rock,
+        "Paint" => Kind::Particles,
+        _ => Kind::Cube,
+    };
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(24.), Sense::hover());
+        icon(ui.painter(), r.center(), kind, 2.);
+        ui.label(RichText::new(label).color(WHITE).size(16.).strong());
+    });
+}
+fn bar(color: Color32, x: i8, y: i8) -> Frame {
+    Frame::new()
+        .fill(color)
+        .inner_margin(Margin::symmetric(x, y))
+}
+fn right(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
+    ui.with_layout(Layout::right_to_left(Align::Center), draw);
+}
+fn plain(ui: &mut Ui, text: &str) -> Response {
+    ui.add(Button::new(text).frame(false))
+}
+fn tab_button(ui: &mut Ui, text: &str, on: bool) -> Response {
+    ui.add(
+        Button::new(RichText::new(text).color(if on { FIELD } else { MUTED })).fill(if on {
+            WHITE
+        } else {
+            Color32::TRANSPARENT
+        }),
+    )
+}
+fn tab(ui: &mut Ui, text: &str, on: bool) -> bool {
+    tab_button(ui, text, on).clicked()
+}
+
+fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
+    TopBottomPanel::top("main")
+        .exact_height(56.)
+        .frame(bar(BAR, 16, 0))
+        .show(ctx, |ui| {
+            ui.horizontal_centered(|ui| {
+                logo(ui);
+                ui.label(RichText::new("miniengine").size(21.).strong().color(WHITE));
+                ui.add_space(6.);
+                ui.add_space(4.);
+                let playing = ed.play.is_some();
+                if !playing {
+                    ui.menu_button("File", |ui| {
+                        for (label, action) in [
+                            ("New level       Ctrl+N", Action::New),
+                            ("Open…           Ctrl+O", Action::Open(None)),
+                            ("Save                Ctrl+S", Action::Save(false)),
+                            ("Save as…", Action::Save(true)),
+                            ("Import asset…", Action::Import(None)),
+                            ("Load demo", Action::Demo),
+                            ("Exit", Action::Exit),
+                        ] {
+                            if ui.button(label).clicked() {
+                                ed.action(action);
+                                ui.close();
+                            }
+                        }
+                    });
+                    if ui
+                        .add_enabled(ed.can_undo(), Button::new("Undo").frame(false))
+                        .on_hover_text("Undo   Ctrl+Z")
+                        .clicked()
+                    {
+                        ed.history(false);
+                    }
+                    if ui
+                        .add_enabled(ed.can_redo(), Button::new("Redo").frame(false))
+                        .on_hover_text("Redo   Ctrl+Y")
+                        .clicked()
+                    {
+                        ed.history(true);
+                    }
+                    ui.add_space(4.);
+                }
+                ui.add_sized(
+                    [
+                        (ui.max_rect().center().x - ui.cursor().left() - 62.).clamp(20., 185.),
+                        28.,
+                    ],
+                    Label::new(
+                        RichText::new(format!(
+                            "{}{}",
+                            ed.level.name,
+                            if ed.dirty() { " *" } else { "" }
+                        ))
+                        .color(MUTED),
+                    )
+                    .truncate(),
+                );
+                let center = ui.max_rect().center();
+                let r = Rect::from_center_size(center, vec2(98., 32.));
+                if ui
+                    .put(
+                        r,
+                        Button::new(
+                            RichText::new(if playing { "■   Stop" } else { "▶   Play" })
+                                .color(FIELD)
+                                .strong(),
+                        )
+                        .fill(if playing {
+                            Color32::from_rgb(255, 154, 141)
+                        } else {
+                            WHITE
+                        })
+                        .corner_radius(14),
+                    )
+                    .on_hover_text("Toggle play   F5")
+                    .clicked()
+                {
+                    ed.toggle_play();
+                }
+                right(ui, |ui| {
+                    if playing {
+                        if let Some(play) = &ed.play {
+                            ui.colored_label(
+                                WHITE,
+                                format!("{} / {}  sparks", play.score, play.total),
+                            );
+                        }
+                    } else {
+                        if ui
+                            .add_sized([78., 32.], Button::new("Save").corner_radius(11))
+                            .on_hover_text("Save level   Ctrl+S")
+                            .clicked()
+                        {
+                            ed.action(Action::Save(false));
+                        }
+                        if plain(ui, "Quick tour").clicked() {
+                            tour.step = Some(0);
+                        }
+                        if tab(ui, "Script", ed.scripting) {
+                            ed.scripting = !ed.scripting || ed.object_script;
+                            ed.object_script = false;
+                        }
+                    }
+                });
+            });
+        });
+}
+
+fn status(ctx: &Context, ed: &Editor) {
+    TopBottomPanel::bottom("status")
+        .exact_height(29.)
+        .frame(bar(BAR, 14, 0))
+        .show(ctx, |ui| {
+            ui.horizontal_centered(|ui| {
+                let text = if ed.play.is_some() {
+                    "WASD   Move      Shift   Sprint      Esc   Stop"
+                } else if ed.brush.is_some() {
+                    "Drag to paint    ·    Esc to select objects"
+                } else {
+                    &ed.status
+                };
+                let color = if text.starts_with("Error") {
+                    Color32::LIGHT_RED
+                } else {
+                    WHITE
+                };
+                let (r, resp) =
+                    ui.allocate_exact_size(vec2(ui.available_width() * 0.41, 20.), Sense::hover());
+                ui.painter()
+                    .circle_filled(r.left_center() + vec2(4., 0.), 3., color);
+                ui.painter().with_clip_rect(r).text(
+                    r.left_center() + vec2(16., 0.),
+                    Align2::LEFT_CENTER,
+                    text,
+                    FontId::proportional(12.),
+                    color,
+                );
+                resp.on_hover_text(text);
+                right(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!("{:.0} FPS", ed.fps))
+                            .monospace()
+                            .size(12.)
+                            .color(WHITE),
+                    );
+                    ui.add_space(4.);
+                    let res = ed.resolution();
+                    ui.label(
+                        RichText::new(format!("{} × {} px", res.x, res.y))
+                            .color(MUTED)
+                            .size(12.),
+                    );
+                    ui.add_space(4.);
+                    if ed.play.is_some() || ui.available_width() < 215. {
+                        return;
+                    }
+                    ui.label(
+                        RichText::new("Right-drag to pan    ·    Scroll to zoom")
+                            .size(12.)
+                            .color(MUTED),
+                    );
+                });
+            });
+        });
+}
+
+fn shelf(ctx: &Context, ed: &mut Editor) {
+    TopBottomPanel::bottom("assets")
+        .exact_height(150.)
+        .frame(bar(PANEL, 16, 9))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                title(ui, "Add objects");
+                ui.add_space(4.);
+                if tab(ui, "Built-in", !ed.imports_only) {
+                    ed.imports_only = false;
+                }
+                if tab(
+                    ui,
+                    &format!("Imported  {}", ed.level.assets.len()),
+                    ed.imports_only,
+                ) {
+                    ed.imports_only = true;
+                }
+            });
+            let width = ((ui.available_width() - 10. * 8.) / 11.).clamp(83., 142.);
+            ScrollArea::horizontal().id_salt("shelf").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let builtins =
+                        PALETTE
+                            .into_iter()
+                            .take(if ed.imports_only { 0 } else { PALETTE.len() });
+                    let imports = (0..if ed.imports_only {
+                        ed.level.assets.len()
+                    } else {
+                        0
+                    })
+                        .map(Kind::Imported);
+                    for kind in builtins.chain(imports) {
+                        let name = if let Kind::Imported(i) = kind {
+                            &ed.level.assets[i].name
+                        } else {
+                            kind.label()
+                        };
+                        let (r, response) =
+                            ui.allocate_exact_size(vec2(width, 87.), Sense::click());
+                        let hover = response.hovered();
+                        let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+                        p.rect_filled(r, 14, if hover { HOVER } else { BAR });
+                        icon(&p, r.center_top() + vec2(0., 31.), kind, 3.);
+                        p.text(
+                            r.center_bottom() - vec2(0., 17.),
+                            Align2::CENTER_CENTER,
+                            name.chars().take((width / 8.) as usize).collect::<String>(),
+                            FontId::proportional(13.),
+                            WHITE,
+                        );
+                        if response
+                            .on_hover_cursor(CursorIcon::PointingHand)
+                            .on_hover_text(format!("Add {name}"))
+                            .clicked()
+                        {
+                            ed.add(kind);
+                        }
+                    }
+                    let (r, resp) = ui.allocate_exact_size(vec2(width, 87.), Sense::click());
+                    let p = ui.painter();
+                    p.rect_filled(r, 14, if resp.hovered() { HOVER } else { CONTROL });
+                    p.text(
+                        r.center() - vec2(0., 13.),
+                        Align2::CENTER_CENTER,
+                        "+",
+                        FontId::proportional(30.),
+                        WHITE,
+                    );
+                    p.text(
+                        r.center() + vec2(0., 18.),
+                        Align2::CENTER_CENTER,
+                        "Import",
+                        FontId::proportional(13.),
+                        WHITE,
+                    );
+                    if resp.clicked() {
+                        ed.action(Action::Import(None));
+                    }
+                });
+            });
+        });
+}
+
+fn outliner(ctx: &Context, ed: &mut Editor) {
+    SidePanel::left("scene")
+        .resizable(true)
+        .default_width(223.)
+        .width_range(186.0..=340.)
+        .frame(bar(PANEL, 12, 12))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                title(ui, "Objects");
+                right(ui, |ui| {
+                    ui.colored_label(MUTED, ed.level.objects.len().to_string());
+                });
+            });
+            ui.add(
+                TextEdit::singleline(&mut ed.search)
+                    .hint_text("Search objects…")
+                    .margin(Margin::symmetric(10, 7))
+                    .desired_width(f32::INFINITY),
+            );
+            let search = ed.search.to_lowercase();
+            ui.add_space(2.);
+            if ed.level.objects.is_empty() {
+                ui.label(RichText::new("Add objects from the library below.").color(MUTED));
+            }
+            ui.spacing_mut().item_spacing.y = 2.;
+            let filtered = (!search.is_empty()).then(|| {
+                ed.level
+                    .objects
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, o)| o.name.to_lowercase().contains(&search).then_some(i))
+                    .collect::<Vec<_>>()
+            });
+            let count = filtered.as_ref().map_or(ed.level.objects.len(), Vec::len);
+            if count == 0 && !ed.level.objects.is_empty() {
+                ui.colored_label(MUTED, "No matching objects");
+            }
+            ScrollArea::vertical()
+                .id_salt("outliner")
+                .auto_shrink([false, false])
+                .show_rows(ui, 32., count, |ui, range| {
+                    for row in range {
+                        let i = filtered.as_ref().map_or(row, |hits| hits[row]);
+                        let (r, _) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());
+                        let eye = Rect::from_center_size(
+                            r.right_center() - vec2(14., 0.),
+                            Vec2::splat(25.),
+                        );
+                        let hit = ui.interact(
+                            Rect::from_min_max(r.min, pos2(eye.left(), r.bottom())),
+                            ui.id().with(("select", i)),
+                            Sense::click(),
+                        );
+                        if hit.clicked() {
+                            let mods = ui.input(|i| i.modifiers);
+                            ed.selected
+                                .click(i, mods.command, mods.shift, filtered.as_deref());
+                            ed.brush = None;
+                        }
+                        let obj = &mut ed.level.objects[i];
+                        if hit.double_clicked() {
+                            ed.focus = obj.pos();
+                        }
+                        if ui
+                            .interact(eye, ui.id().with(("eye", i)), Sense::click())
+                            .on_hover_text("Toggle visibility")
+                            .clicked()
+                        {
+                            obj.visible = !obj.visible;
+                        }
+                        let p = ui.painter();
+                        let selected = ed.selected.ids.contains(&i);
+                        if selected || hit.hovered() {
+                            p.rect_filled(r, 10, if selected { WHITE } else { HOVER });
+                        }
+                        icon(p, r.left_center() + vec2(20., 0.), obj.kind, 1.);
+                        let detail = if selected { HOVER } else { MUTED };
+                        let color = if !obj.visible {
+                            detail
+                        } else if selected {
+                            FIELD
+                        } else {
+                            WHITE
+                        };
+                        let clip = Rect::from_min_max(r.min, pos2(eye.left(), r.bottom()))
+                            .intersect(ui.clip_rect());
+                        p.with_clip_rect(clip).text(
+                            r.left_center() + vec2(38., 0.),
+                            Align2::LEFT_CENTER,
+                            &obj.name,
+                            FontId::proportional(14.),
+                            color,
+                        );
+                        let c = eye.center();
+                        p.add(Shape::ellipse_stroke(
+                            c,
+                            vec2(7., 4.5),
+                            Stroke::new(1.2, detail),
+                        ));
+                        if obj.visible {
+                            p.circle_filled(c, 2., detail);
+                        } else {
+                            p.line_segment(
+                                [c - vec2(6., 6.), c + vec2(6., 6.)],
+                                Stroke::new(1.4, detail),
+                            );
+                        }
+                    }
+                });
+        });
+}
+fn number(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    speed: f32,
+) -> Response {
+    ui.horizontal(|ui| {
+        ui.colored_label(MUTED, label);
+        right(ui, |ui| {
+            ui.add_sized(
+                [98., 26.],
+                DragValue::new(value)
+                    .speed(speed)
+                    .range(range)
+                    .fixed_decimals(2),
+            );
+        });
+    })
+    .response
+}
+
+fn object_choice<T: Copy + PartialEq + std::fmt::Debug>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut T,
+    choices: &[T],
+) {
+    ui.horizontal(|ui| {
+        ui.colored_label(MUTED, label);
+        right(ui, |ui| {
+            ComboBox::from_id_salt(label)
+                .width(98.)
+                .selected_text(format!("{value:?}"))
+                .show_ui(ui, |ui| {
+                    for &choice in choices {
+                        ui.selectable_value(value, choice, format!("{choice:?}"));
+                    }
+                });
+        });
+    });
+}
+
+fn appearance(ui: &mut Ui, obj: &mut Object) {
+    let settings = &mut obj.settings;
+    ui.add_space(5.);
+    ui.horizontal(|ui| {
+        title(ui, "Appearance");
+        right(ui, |ui| {
+            if plain(ui, "Reset").clicked() {
+                let defaults = ObjectSettings::default();
+                settings.tint = defaults.tint;
+                settings.cast_shadow = defaults.cast_shadow;
+                settings.particle_speed = defaults.particle_speed;
+                obj.effect = Effect::default();
+            }
+        });
+    });
+    ui.horizontal(|ui| {
+        ui.colored_label(MUTED, "Tint");
+        right(ui, |ui| {
+            ui.spacing_mut().interact_size.x = 98.;
+            ui.color_edit_button_srgb(&mut settings.tint)
+                .on_hover_text("Click to tint the original colors. White keeps them unchanged.");
+        });
+    });
+    if obj.kind == Kind::Particles {
+        object_choice(
+            ui,
+            "Effect",
+            &mut obj.effect,
+            &[Effect::Fireflies, Effect::Petals, Effect::Rain],
+        );
+        ui.horizontal(|ui| {
+            ui.colored_label(MUTED, "Effect speed");
+            right(ui, |ui| {
+                ui.add_sized(
+                    [98., 26.],
+                    DragValue::new(&mut settings.particle_speed)
+                        .range(0..=200)
+                        .suffix("%"),
+                )
+                .on_hover_text("0% pauses the effect. 200% doubles its speed.");
+            });
+        });
+    } else {
+        ui.checkbox(&mut settings.cast_shadow, "Cast shadow");
+    }
+}
+
+fn gameplay(ui: &mut Ui, obj: &mut Object) {
+    ui.add_space(5.);
+    ui.horizontal(|ui| {
+        title(ui, "Gameplay");
+        right(ui, |ui| {
+            if plain(ui, "Reset")
+                .on_hover_text("Restore defaults for this role.")
+                .clicked()
+            {
+                let defaults = Object::new(obj.kind, obj.pos());
+                let settings = &mut obj.settings;
+                match obj.role {
+                    Role::Player => {
+                        settings.walk_speed = defaults.settings.walk_speed;
+                        settings.sprint_speed = defaults.settings.sprint_speed;
+                        settings.face_movement = defaults.settings.face_movement;
+                    }
+                    Role::Scenery => {
+                        obj.radius = defaults.radius;
+                        settings.message_radius = defaults.settings.message_radius;
+                        settings.message.clear();
+                    }
+                    Role::Pickup => {
+                        settings.pickup_radius = defaults.settings.pickup_radius;
+                        settings.bob_height = defaults.settings.bob_height;
+                        settings.message.clear();
+                    }
+                }
+            }
+        });
+    });
+    object_choice(
+        ui,
+        "Game role",
+        &mut obj.role,
+        &[Role::Scenery, Role::Player, Role::Pickup],
+    );
+    let settings = &mut obj.settings;
+    match obj.role {
+        Role::Player => {
+            number(ui, "Walk speed", &mut settings.walk_speed, 0.1..=20., 0.05)
+                .on_hover_text("Distance traveled each second using WASD or the arrow keys.");
+            number(
+                ui,
+                "Sprint speed",
+                &mut settings.sprint_speed,
+                0.1..=20.,
+                0.05,
+            )
+            .on_hover_text("Distance traveled each second while holding Shift.");
+            ui.checkbox(&mut settings.face_movement, "Face movement direction")
+                .on_hover_text("Turn this off to keep the rotation you set. Useful for sprites.");
+            return;
+        }
+        Role::Scenery => {
+            number(ui, "Hit radius", &mut obj.radius, 0.0..=10., 0.02).on_hover_text(
+                "The orange outline includes room for the player. Set to zero to walk through.",
+            );
+            ui.colored_label(MUTED, "Message when nearby");
+        }
+        Role::Pickup => {
+            number(
+                ui,
+                "Pickup radius",
+                &mut settings.pickup_radius,
+                0.1..=10.,
+                0.02,
+            )
+            .on_hover_text(
+                "Walk inside the gold outline to collect. Scale also changes this radius.",
+            );
+            number(ui, "Bob height", &mut settings.bob_height, 0.0..=2., 0.01).on_hover_text(
+                "How far the pickup floats up and down. Set to zero to hold it still.",
+            );
+            ui.colored_label(MUTED, "Message on pickup");
+        }
+    }
+    ui.add(
+        TextEdit::singleline(&mut settings.message)
+            .desired_width(f32::INFINITY)
+            .char_limit(160)
+            .hint_text(if obj.role == Role::Pickup {
+                "Try “Found a key!”"
+            } else {
+                "Try “Follow the river”"
+            }),
+    )
+    .on_hover_text("Optional. Leave blank for no message. Script messages take priority.");
+    if obj.role == Role::Scenery && !settings.message.trim().is_empty() {
+        number(
+            ui,
+            "Hint radius",
+            &mut settings.message_radius,
+            0.1..=10.,
+            0.05,
+        )
+        .on_hover_text("Players see this message inside the blue outline.");
+        if obj.hint_range() <= obj.blocking_range() {
+            ui.colored_label(
+                Color32::LIGHT_YELLOW,
+                "Increase the hint radius so players can reach the blue outline.",
+            );
+        }
+    }
+}
+
+fn object_actions(ui: &mut Ui, ed: &mut Editor) {
+    ui.horizontal(|ui| {
+        if ui.button("Duplicate").on_hover_text("Ctrl+D").clicked() {
+            ed.duplicate();
+        }
+        if ui
+            .button(RichText::new("Delete").color(Color32::LIGHT_RED))
+            .clicked()
+        {
+            ed.delete();
+        }
+    });
+}
+
+fn inspector(ctx: &Context, ed: &mut Editor) {
+    SidePanel::right("details")
+        .resizable(true)
+        .default_width(260.)
+        .width_range(246.0..=355.)
+        .frame(bar(PANEL, 15, 12))
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 5.;
+            ScrollArea::vertical()
+                .id_salt(("props", ed.selected.only()))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        title(ui, "Properties");
+                        right(ui, |ui| {
+                            if (ed.brush.is_some() || !ed.selected.ids.is_empty())
+                                && plain(ui, "Level")
+                                    .on_hover_text("Show level settings")
+                                    .clicked()
+                            {
+                                ed.selected.set(None);
+                                ed.brush = None;
+                            }
+                        });
+                    });
+                    if ed.brush.is_some() {
+                        brush_panel(ui, ed);
+                    } else if ed.selected.ids.len() > 1 {
+                        ui.heading(format!("{} objects", ed.selected.ids.len()));
+                        ui.colored_label(MUTED, "Drag or use arrow keys to move.");
+                        ui.horizontal(|ui| {
+                            for (label, visible) in [("Show all", true), ("Hide all", false)] {
+                                if ui.button(label).clicked() {
+                                    for &i in &ed.selected.ids {
+                                        ed.level.objects[i].visible = visible;
+                                    }
+                                }
+                            }
+                        });
+                        object_actions(ui, ed);
+                    } else if let Some(i) = ed.selected.only() {
+                        let obj = &mut ed.level.objects[i];
+                        let was_player = obj.role == Role::Player;
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(35.), Sense::hover());
+                            ui.painter().rect_filled(r, 10, BAR);
+                            icon(ui.painter(), r.center(), obj.kind, 2.);
+                            ui.add(
+                                TextEdit::singleline(&mut obj.name)
+                                    .char_limit(110)
+                                    .margin(Margin::symmetric(8, 7))
+                                    .desired_width(f32::INFINITY),
+                            );
+                        });
+                        ui.add_space(3.);
+                        ui.add_space(4.);
+                        ui.horizontal(|ui| {
+                            title(ui, "Transform");
+                            right(ui, |ui| {
+                                if plain(ui, "Reset").clicked() {
+                                    obj.position = [0.; 3];
+                                    obj.yaw = 0.;
+                                    obj.scale = 1.;
+                                    obj.settings.height = 1.;
+                                }
+                            });
+                        });
+                        ui.label(RichText::new("Position").color(MUTED));
+                        let width = (ui.available_width() - 16.) / 3.;
+                        ui.horizontal(|ui| {
+                            for (axis, value) in ["X", "Y", "Z"].into_iter().zip(&mut obj.position)
+                            {
+                                ui.add_sized(
+                                    [width, 27.],
+                                    DragValue::new(value)
+                                        .speed(0.05)
+                                        .range(-1000.0..=1000.)
+                                        .prefix(format!("{axis}  "))
+                                        .fixed_decimals(2),
+                                );
+                            }
+                        });
+                        number(ui, "Rotation °", &mut obj.yaw, -360.0..=360., 1.);
+                        number(ui, "Scale", &mut obj.scale, 0.05..=10., 0.02);
+                        number(ui, "Height ×", &mut obj.settings.height, 0.1..=5., 0.02)
+                            .on_hover_text(
+                                "Stretch vertically without changing width or hit radius.",
+                            );
+                        if matches!(obj.kind, Kind::Bridge | Kind::Rock | Kind::Cube) {
+                            ui.horizontal(|ui| {
+                                ui.label("Extra sections");
+                                ui.add(DragValue::new(&mut obj.extensions).range(0..=12));
+                            });
+                        }
+                        appearance(ui, obj);
+                        gameplay(ui, obj);
+                        ui.add_space(5.);
+                        if ui
+                            .button(if obj.script.is_empty() {
+                                "Add object script"
+                            } else {
+                                "Edit object script"
+                            })
+                            .clicked()
+                        {
+                            ed.object_script = true;
+                            ed.scripting = true;
+                            ed.diagnostic = None;
+                        }
+                        obj.position[0] =
+                            obj.position[0].clamp(-crate::land::LIMIT.x, crate::land::LIMIT.x);
+                        obj.position[2] =
+                            obj.position[2].clamp(-crate::land::LIMIT.y, crate::land::LIMIT.y);
+                        if !was_player && obj.role == Role::Player {
+                            ed.make_player(i);
+                        }
+                        object_actions(ui, ed);
+                    } else {
+                        ui.label(RichText::new("Level name").color(MUTED));
+                        ui.add(
+                            TextEdit::singleline(&mut ed.level.name)
+                                .char_limit(110)
+                                .desired_width(f32::INFINITY),
+                        );
+                    }
+                    ui.add_space(5.);
+                    ui.add_space(4.);
+                    ui.add_space(3.);
+                    title(ui, "Environment");
+                    ui.horizontal(|ui| {
+                        ui.colored_label(MUTED, "Terrain");
+                        right(ui, |ui| {
+                            ComboBox::from_id_salt("terrain")
+                                .width(120.)
+                                .selected_text(format!("{:?}", ed.level.terrain))
+                                .show_ui(ui, |ui| {
+                                    for t in [
+                                        Terrain::Flat,
+                                        Terrain::Creek,
+                                        Terrain::Meadow,
+                                        Terrain::Studio,
+                                    ] {
+                                        ui.selectable_value(
+                                            &mut ed.level.terrain,
+                                            t,
+                                            format!("{t:?}"),
+                                        );
+                                    }
+                                });
+                        });
+                    });
+                    if ed.level.terrain != Terrain::Flat {
+                        ed.brush = None;
+                    }
+                    ui.horizontal(|ui| {
+                        for t in [Light::Day, Light::Sunset, Light::Night] {
+                            if tab(ui, &format!("{t:?}"), ed.level.light == t) {
+                                ed.level.light = t;
+                            }
+                        }
+                    });
+                    for (name, value) in [
+                        ("Sun rays", &mut ed.level.beams),
+                        ("Wind", &mut ed.level.wind),
+                        ("Haze", &mut ed.level.haze),
+                    ] {
+                        ui.horizontal(|ui| {
+                            ui.colored_label(MUTED, name);
+                            right(ui, |ui| {
+                                ui.spacing_mut().slider_width = 96.;
+                                ui.add(Slider::new(value, 0.0..=2.).fixed_decimals(1));
+                            });
+                        });
+                    }
+                    ui.add_space(4.);
+                    ui.horizontal(|ui| {
+                        ui.colored_label(MUTED, "Pixel size");
+                        right(ui, |ui| {
+                            ComboBox::from_id_salt("pixel")
+                                .width(94.)
+                                .selected_text(format!("{}×", ed.pixel_size))
+                                .show_ui(ui, |ui| {
+                                    for size in 1..=5 {
+                                        ui.selectable_value(
+                                            &mut ed.pixel_size,
+                                            size,
+                                            format!("{size}×"),
+                                        );
+                                    }
+                                });
+                        });
+                    });
+                });
+        });
+}
+
+fn shortcuts(ctx: &Context, ed: &mut Editor) {
+    if ed.confirm.is_some() || ed.busy {
+        return;
+    }
+    let typing = ctx.wants_keyboard_input();
+    ctx.input(|i| {
+        if i.key_pressed(Key::F5) || (ed.play.is_some() && i.key_pressed(Key::Escape)) {
+            ed.toggle_play();
+            return;
+        }
+        if ed.play.is_some() {
+            return;
+        }
+        if typing {
+            if i.modifiers.command && i.key_pressed(Key::S) {
+                ed.action(Action::Save(i.modifiers.shift));
+            }
+            return;
+        }
+        if i.modifiers.command {
+            if i.key_pressed(Key::A) {
+                ed.select_all();
+            }
+            if i.key_pressed(Key::Z) {
+                ed.history(i.modifiers.shift);
+            }
+            if i.key_pressed(Key::Y) {
+                ed.history(true);
+            }
+            if i.key_pressed(Key::D) {
+                ed.duplicate();
+            }
+            if i.key_pressed(Key::S) {
+                ed.action(Action::Save(i.modifiers.shift));
+            }
+            if i.key_pressed(Key::O) {
+                ed.action(Action::Open(None));
+            }
+            if i.key_pressed(Key::N) {
+                ed.action(Action::New);
+            }
+            if i.key_pressed(Key::I) {
+                ed.action(Action::Import(None));
+            }
+        } else {
+            if i.key_pressed(Key::Delete) {
+                ed.delete();
+            }
+            if i.key_pressed(Key::Escape) {
+                ed.selected.set(None);
+                ed.brush = None;
+            }
+            if i.key_pressed(Key::F) && !ed.selected.ids.is_empty() {
+                ed.focus = ed
+                    .selected
+                    .ids
+                    .iter()
+                    .map(|&i| ed.level.objects[i].pos())
+                    .sum::<bevy::math::Vec2>()
+                    / ed.selected.ids.len() as f32;
+            }
+            if i.key_pressed(Key::G) {
+                ed.grid = !ed.grid;
+            }
+            if !ed.selected.ids.is_empty() {
+                let key = |key| f32::from(i.key_pressed(key));
+                let step = if ed.snap || i.modifiers.shift {
+                    0.5
+                } else {
+                    0.1
+                };
+                let delta = bevy::math::vec2(
+                    key(Key::ArrowRight) - key(Key::ArrowLeft),
+                    key(Key::ArrowDown) - key(Key::ArrowUp),
+                ) * step;
+                if delta != bevy::math::Vec2::ZERO {
+                    ed.move_selection(delta);
+                }
+            }
+        }
+    });
+}
+
+fn section_tab(ui: &mut Ui, label: &str, pixels: &[&str], active: bool) -> Response {
+    let id = Id::new(label);
+    let text = RichText::new(label)
+        .size(16.)
+        .strong()
+        .color(if active { FIELD } else { WHITE });
+    let button = Button::new((Atom::custom(id, Vec2::splat(24.)), text))
+        .selected(active)
+        .fill(if active { WHITE } else { CONTROL })
+        .atom_ui(ui);
+    if let Some(rect) = button.rect(id) {
+        paint_pixels(ui.painter(), rect.center(), pixels, 2.);
+    }
+    button.response
+}
+
+fn tool_option(ui: &mut Ui, label: &str, pixels: &[&str], enabled: &mut bool) -> Response {
+    let glyph = Id::new(label);
+    let switch = glyph.with("switch");
+    let mut button = Button::new((
+        Atom::custom(glyph, Vec2::splat(18.)),
+        RichText::new(label).color(if *enabled { WHITE } else { MUTED }),
+        Atom::custom(switch, vec2(24., 14.)),
+    ))
+    .frame_when_inactive(false)
+    .atom_ui(ui);
+    if button.response.clicked() {
+        *enabled = !*enabled;
+        button.response.mark_changed();
+    }
+    if let Some(rect) = button.rect(glyph) {
+        paint_pixels(ui.painter(), rect.center(), pixels, 2.);
+    }
+    if let Some(rect) = button.rect(switch) {
+        let p = ui.painter();
+        p.rect_filled(rect, 7., if *enabled { WHITE } else { ACTIVE });
+        let knob = rect.center() + vec2(if *enabled { 5. } else { -5. }, 0.);
+        p.circle_filled(knob, 5., if *enabled { FIELD } else { MUTED });
+    }
+    button.response
+}
+
+fn toolbar(ctx: &Context, ed: &mut Editor) {
+    let width = ctx.available_rect().width() - 20.;
+    let stacked = width < 680.;
+    let narrow = width < 450.;
+    TopBottomPanel::top("tools")
+        .exact_height(if narrow { 120. } else if stacked { 84. } else { 48. })
+        .frame(bar(PANEL, 10, 4))
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing = vec2(6., 0.);
+            ui.spacing_mut().button_padding = vec2(7., 5.);
+            let options = |ui: &mut Ui, ed: &mut Editor| {
+                tool_option(ui, "Grid", GRID, &mut ed.grid).on_hover_text("Show the ground grid (G)");
+                tool_option(ui, "Snap", MAGNET, &mut ed.snap).on_hover_text("Move objects in half-unit steps");
+            };
+            ui.allocate_ui_with_layout(vec2(width, 40.), Layout::left_to_right(Align::Center), |ui| {
+                if section_tab(ui, "Select", CURSOR, ed.brush.is_none())
+                    .on_hover_text("Select and move objects (Esc to leave Terrain)").clicked() {
+                    ed.brush = None;
+                }
+                if section_tab(ui, "Terrain", GRASS_BLOCK, ed.brush.is_some())
+                    .on_hover_text("Switch to flat terrain to paint or sculpt. Restore a preset in Environment.")
+                    .clicked() && ed.brush.is_none() {
+                    ed.selected.set(None);
+                    ed.level.terrain = Terrain::Flat;
+                    ed.brush = Some(Brush::Paint(Surface::Grass));
+                }
+                if !narrow {
+                    ui.add(Separator::default().vertical().spacing(18.));
+                    options(ui, ed);
+                }
+                if !stacked {
+                    camera_controls(ui, ed);
+                }
+            });
+            if narrow {
+                ui.horizontal(|ui| { options(ui, ed); });
+            }
+            if stacked {
+                ui.horizontal(|ui| camera_controls(ui, ed));
+            }
+        });
+}
+
+fn camera_controls(ui: &mut Ui, ed: &mut Editor) {
+    right(ui, |ui| {
+        if plain(
+            ui,
+            if ui.available_width() < 220. {
+                "Home"
+            } else {
+                "Reset view"
+            },
+        )
+        .on_hover_text("Reset camera position and zoom")
+        .clicked()
+        {
+            ed.focus = bevy::math::vec2(0., -0.98);
+            ed.zoom = 1.;
+        }
+        if plain(ui, "+").clicked() {
+            ed.zoom = (ed.zoom * 1.1).min(4.);
+        }
+        ui.label(RichText::new(format!("{:.0}%", ed.zoom * 100.)).color(MUTED));
+        if plain(ui, "−").clicked() {
+            ed.zoom = (ed.zoom / 1.1).max(0.55);
+        }
+    });
+}
+
+pub fn draw(
+    mut contexts: EguiContexts,
+    mut tour: bevy::prelude::Local<Tour>,
+    canvas: Res<Canvas>,
+    mut editor: ResMut<Editor>,
+    mut exit: bevy::prelude::MessageWriter<bevy::prelude::AppExit>,
+) -> Result {
+    let Some(texture) = contexts.image_id(&canvas.output) else {
+        return Ok(());
+    };
+    let ctx = contexts.ctx_mut()?;
+    let ed = &mut *editor;
+    if !tour.initialized {
+        tour.initialized = true;
+        style(ctx);
+    }
+    if ed.standalone {
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            exit.write(bevy::prelude::AppExit::Success);
+        }
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            viewport::draw(ui, ed, texture);
+            script_hud(ui, ed);
+            if let Some(play) = &ed.play
+                && play.total > 0
+            {
+                let origin = ui.max_rect().left_top() + vec2(22., 22.);
+                ui.painter().rect_filled(
+                    Rect::from_min_size(origin, vec2(106., 40.)),
+                    8,
+                    Color32::from_black_alpha(155),
+                );
+                icon(ui.painter(), origin + vec2(20., 20.), Kind::Spark, 2.);
+                ui.painter().text(
+                    origin + vec2(68., 20.),
+                    Align2::CENTER_CENTER,
+                    format!("{} / {}", play.score, play.total),
+                    FontId::proportional(19.),
+                    WHITE,
+                );
+            }
+        });
+        return Ok(());
+    }
+    if tour.step.is_none() {
+        shortcuts(ctx, ed);
+    }
+    header(ctx, ed, &mut tour);
+    status(ctx, ed);
+    if ed.play.is_none() {
+        shelf(ctx, ed);
+        outliner(ctx, ed);
+        inspector(ctx, ed);
+        toolbar(ctx, ed);
+    }
+    CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+        viewport::draw(ui, ed, texture);
+        script_hud(ui, ed);
+    });
+    if ed.play.is_none() && ed.scripting {
+        script_window(ctx, ed);
+    }
+    if !ed.busy && ed.confirm.is_none() && ed.play.is_none() {
+        tour.show(ctx);
+    }
+    if ed.busy {
+        Modal::new(Id::new("pending")).show(ctx, |ui| {
+            ui.label("Working…");
+        });
+    }
+    if ed.confirm.is_some() {
+        let response = Modal::new(Id::new("unsaved")).show(ctx, |ui| {
+            ui.set_width(320.);
+            ui.heading("Discard unsaved changes?");
+            ui.label("Your current level has edits that haven't been saved.");
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    ed.confirm = None;
+                }
+                if ui
+                    .button(RichText::new("Discard").color(Color32::LIGHT_RED))
+                    .clicked()
+                {
+                    ed.request = ed.confirm.take();
+                }
+            });
+        });
+        if response.should_close() {
+            ed.confirm = None;
+        }
+    }
+    if ed.play.is_none() && !ctx.input(|i| i.pointer.any_down()) && !ctx.wants_keyboard_input() {
+        ed.record();
+    }
+    Ok(())
+}
+
+fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
+    title(ui, "Sculpt");
+    ui.horizontal_wrapped(|ui| {
+        for (name, brush) in [
+            ("Raise", Brush::Raise),
+            ("Lower", Brush::Lower),
+            ("Flatten", Brush::Flatten),
+        ] {
+            if tab(ui, name, ed.brush == Some(brush)) {
+                ed.brush = Some(brush);
+            }
+        }
+    });
+    title(ui, "Paint");
+    ui.columns(2, |cols| {
+        for (i, (surface, color)) in [
+            (Surface::Ground, 0xb6ce60),
+            (Surface::Grass, 0x68a13e),
+            (Surface::Sand, 0xf5c481),
+            (Surface::Water, 0x56cadd),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let ui = &mut cols[i % 2];
+            let selected = ed.brush == Some(Brush::Paint(surface));
+            let (r, response) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::click());
+            let p = ui.painter();
+            p.rect_filled(
+                r,
+                10,
+                if selected {
+                    WHITE
+                } else if response.hovered() {
+                    HOVER
+                } else {
+                    FIELD
+                },
+            );
+            p.rect_filled(
+                Rect::from_center_size(r.left_center() + vec2(16., 0.), Vec2::splat(13.)),
+                3,
+                Color32::from_rgb((color >> 16) as u8, (color >> 8) as u8, color as u8),
+            );
+            p.text(
+                r.left_center() + vec2(30., 0.),
+                Align2::LEFT_CENTER,
+                format!("{surface:?}"),
+                FontId::proportional(14.),
+                if selected { FIELD } else { WHITE },
+            );
+            if response.clicked() {
+                ed.brush = Some(Brush::Paint(surface));
+            }
+        }
+    });
+    ui.add_space(3.);
+    number(ui, "Brush radius", &mut ed.radius, 0.2..=4., 0.025);
+    if matches!(ed.brush, Some(Brush::Raise | Brush::Lower)) {
+        number(ui, "Height per stroke", &mut ed.strength, 0.05..=1., 0.01);
+    }
+    ui.colored_label(
+        MUTED,
+        match ed.brush {
+            Some(Brush::Paint(Surface::Water)) => {
+                "Water levels the ground and blocks movement. Place a bridge to cross."
+            }
+            Some(Brush::Flatten) => "Return the land to its starting height.",
+            Some(Brush::Paint(Surface::Ground)) => "Replace grass, sand or water with bare ground.",
+            _ => "Drag in the scene to brush. Ctrl+Z undoes a stroke.",
+        },
+    );
+}
+
+fn script_window(ctx: &Context, ed: &mut Editor) {
+    let selected = ed.selected.only();
+    if selected.is_none() {
+        ed.object_script = false;
+    }
+    Window::new("Scripts · Lua")
+        .open(&mut ed.scripting)
+        .default_size([580., 410.])
+        .min_width(380.)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui.selectable_label(!ed.object_script, "Level").clicked() {
+                    ed.object_script = false;
+                }
+                if let Some(i) = selected {
+                    let label = format!("#{} {}", i + 1, ed.level.objects[i].name);
+                    if ui.selectable_label(ed.object_script, label).clicked() {
+                        ed.object_script = true;
+                    }
+                }
+            });
+            let target = selected.filter(|_| ed.object_script);
+            ui.horizontal(|ui| {
+                if ui.button("Check all").on_hover_text("Load scripts and test one frame").clicked() {
+                    ed.diagnostic = Some(script::check(&ed.level));
+                }
+                let source = match target {
+                    Some(i) => &mut ed.level.objects[i].script,
+                    None => &mut ed.level.script,
+                };
+                let empty = source.trim().is_empty();
+                if ui.add_enabled(empty, Button::new("Insert example"))
+                    .on_disabled_hover_text("Clear the script to insert an example")
+                    .clicked()
+                {
+                    *source = if target.is_some() {
+                        script::OBJECT_EXAMPLE.into()
+                    } else {
+                        script::EXAMPLE.into()
+                    };
+                    ed.diagnostic = None;
+                }
+
+                right(ui, |ui| {
+                    let bytes = source.len();
+                    ui.colored_label(if bytes > script::MAX_BYTES { Color32::LIGHT_RED } else { MUTED },
+                        format!("{:.1} / 64 KiB", bytes as f32 / 1024.));
+                });
+            });
+            ui.collapsing("Scripting reference", |ui| {
+                ui.label("Object scripts run after the level in scene order. Use update(dt, game, this) with this.id, name, x, z, taken, hidden and extensions.");
+                ui.label("The engine calls update(dt, game) before movement each frame. dt is seconds. Locals outside the function persist during play.");
+                ui.monospace("game.dx, dz, sprint, space, interact (E)\ngame.surface, score, total, objects");
+                ui.label("Set game.speed (0–8), x, z, lift or message. Look up objects by name. Give scripted objects unique names.");
+                ui.monospace("local gate = game.objects['Gate']\ngame.hidden[gate.id] = game.score > 0");
+            });
+            if let Some(msg) = &ed.diagnostic {
+                let color = if msg.starts_with("Error") { Color32::LIGHT_RED } else { WHITE };
+                ui.colored_label(color, msg);
+            }
+            ui.add_space(4.);
+            ScrollArea::both().auto_shrink([false,false]).show(ui, |ui| {
+                let source = match target {
+                    Some(i) => &mut ed.level.objects[i].script,
+                    None => &mut ed.level.script,
+                };
+                let edit = TextEdit::multiline(source).id_salt(("lua", target))
+                    .code_editor().font(FontId::monospace(15.)).desired_rows(16).desired_width(f32::INFINITY)
+                    .hint_text("function update(dt, game)\n    -- Your mechanics here\nend")
+                    .char_limit(script::MAX_BYTES);
+                if ui.add(edit).changed() {
+                    ed.diagnostic = None;
+                }
+            });
+        });
+}
+
+fn script_hud(ui: &mut Ui, ed: &Editor) {
+    let Some(game) = &ed.play else {
+        return;
+    };
+    let (msg, color) = if let Some(err) = &game.script_error {
+        (format!("Script stopped · {err}"), Color32::LIGHT_RED)
+    } else {
+        let message = game.hud_message(&ed.level);
+        if message.is_empty() {
+            return;
+        }
+        (message.to_owned(), WHITE)
+    };
+    let p = ui.painter();
+    let text = p.layout(
+        msg,
+        FontId::proportional(17.),
+        color,
+        ui.max_rect().width() * 0.76,
+    );
+    let at = ui.max_rect().center_bottom() - vec2(text.size().x / 2., text.size().y + 28.);
+    p.rect_filled(
+        Rect::from_min_size(at, text.size()).expand2(vec2(16., 9.)),
+        7,
+        Color32::from_black_alpha(195),
+    );
+    p.galley(at, text, color);
+}
+
+#[cfg(test)]
+#[test]
+fn inspector_shows_only_relevant_controls() {
+    let ctx = Context::default();
+    style(&ctx);
+    let mut ed = Editor::new(Level::empty(), None);
+    for (kind, role) in [
+        (Kind::Traveler, Role::Player),
+        (Kind::Sign, Role::Scenery),
+        (Kind::Spark, Role::Pickup),
+        (Kind::Particles, Role::Scenery),
+    ] {
+        ed.add(kind);
+        let obj = ed.level.objects.last_mut().unwrap();
+        obj.settings.message = "Try this".into();
+        let frame = |ed: &mut Editor| {
+            ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000., 1200.))),
+                    ..Default::default()
+                },
+                |ctx| inspector(ctx, ed),
+            )
+        };
+        frame(&mut ed);
+        let output = frame(&mut ed);
+        let has = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == label))
+        };
+        assert!(has("Tint") && has("Height ×"));
+        assert_eq!(has("Cast shadow"), kind != Kind::Particles);
+        assert_eq!(has("Effect speed"), kind == Kind::Particles);
+        assert_eq!(has("Walk speed"), role == Role::Player);
+        assert_eq!(has("Hit radius"), role == Role::Scenery);
+        assert_eq!(has("Hint radius"), role == Role::Scenery);
+        assert_eq!(has("Pickup radius"), role == Role::Pickup);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn tour_navigation_and_dismissal() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("seen");
+    let mut tour = Tour {
+        initialized: true,
+        marker: Some(marker.clone()),
+        step: Some(0),
+    };
+    let ctx = Context::default();
+    let frame = |tour: &mut Tour, events| {
+        ctx.run(
+            RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| tour.show(ctx),
+        )
+    };
+    for (label, expected) in [
+        ("Next", Some(1)),
+        ("Back", Some(0)),
+        ("Next", Some(1)),
+        ("Next", Some(2)),
+        ("Start editing", None),
+        ("Skip tour", None),
+    ] {
+        if tour.step.is_none() {
+            tour.step = Some(0);
+        }
+        frame(&mut tour, vec![]);
+        let output = frame(&mut tour, vec![]);
+        let pos = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() * 0.5),
+                _ => None,
+            })
+            .unwrap();
+        for pressed in [true, false] {
+            frame(
+                &mut tour,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert_eq!(tour.step, expected, "{label}");
+        assert_eq!(marker.exists(), expected.is_none());
+        if marker.exists() {
+            std::fs::remove_file(&marker).unwrap();
+        }
+    }
+}
+
+#[test]
+fn toolbar_keeps_options_independent_of_sections() {
+    for width in [285., 470., 700., 940.] {
+        let ctx = Context::default();
+        style(&ctx);
+        let mut ed = Editor::new(Level::empty(), None);
+        let frame = |ed: &mut Editor, events| {
+            ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 400.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| toolbar(ctx, ed),
+            )
+        };
+        frame(&mut ed, vec![]);
+        let click = |ed: &mut Editor, label: &str| {
+            let output = frame(ed, vec![]);
+            let pos = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    Shape::Text(t) if t.galley.text() == label => {
+                        let rect = Rect::from_min_size(t.pos, t.galley.size());
+                        assert!(
+                            rect.right() <= width && s.clip_rect.contains_rect(rect),
+                            "{label} at {width}: {rect:?}"
+                        );
+                        Some(rect.center())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing {label} at {width}"));
+            for pressed in [true, false] {
+                frame(
+                    ed,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+        };
+        click(&mut ed, "Terrain");
+        assert!(ed.brush.is_some());
+        ed.brush = Some(Brush::Raise);
+        click(&mut ed, "Terrain");
+        click(&mut ed, "Grid");
+        assert!(ed.grid && !ed.snap);
+        click(&mut ed, "Snap");
+        assert_eq!(ed.brush, Some(Brush::Raise));
+        click(&mut ed, "Select");
+        assert!(ed.brush.is_none() && ed.grid && ed.snap);
+        click(&mut ed, "+");
+        assert!(ed.zoom > 1.);
+    }
+}

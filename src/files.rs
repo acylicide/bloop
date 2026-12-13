@@ -1,0 +1,267 @@
+use crate::{
+    editor::Editor,
+    import::{self, Decoded},
+    level::*,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use bevy::{
+    prelude::*,
+    window::{FileDragAndDrop, WindowCloseRequested},
+};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    sync::{Arc, mpsc},
+    thread,
+};
+
+#[derive(Debug)]
+pub enum Action {
+    New,
+    Demo,
+    Open(Option<PathBuf>),
+    Save(bool),
+    Import(Option<PathBuf>),
+    Exit,
+}
+impl Action {
+    pub fn replaces_level(&self) -> bool {
+        matches!(self, Self::New | Self::Demo | Self::Open(_) | Self::Exit)
+    }
+}
+enum Response {
+    Opened(PathBuf, Level, Vec<Decoded>),
+    Saved(PathBuf, Level),
+    Imported(AssetFile, Decoded),
+    Cancelled,
+}
+type Job = Result<Response, String>;
+const LEVEL_LIMIT: u64 = 64 * 1024 * 1024;
+fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    let len = path.metadata().map_err(|e| e.to_string())?.len();
+    if len > limit {
+        return Err(format!("File exceeds {} MiB", limit >> 20));
+    }
+    std::fs::read(path).map_err(|e| e.to_string())
+}
+fn extension(path: &Path) -> String {
+    path.extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase()
+}
+fn save(path: &Path, level: &Level) -> Result<(), String> {
+    level.validate()?;
+    let data = serde_json::to_vec_pretty(level).map_err(|e| e.to_string())?;
+    if data.len() as u64 > LEVEL_LIMIT {
+        return Err("Level exceeds 64 MiB".into());
+    }
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))
+        .map_err(|e| e.to_string())?;
+    tmp.write_all(&data)
+        .and_then(|_| tmp.as_file().sync_all())
+        .map_err(|e| e.to_string())?;
+    tmp.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+fn open(path: PathBuf) -> Job {
+    let level: Level =
+        serde_json::from_slice(&read(&path, LEVEL_LIMIT)?).map_err(|e| e.to_string())?;
+    level.validate()?;
+    let mut decoded = vec![];
+    for asset in &level.assets {
+        let bytes = STANDARD
+            .decode(asset.data.as_bytes())
+            .map_err(|e| e.to_string())?;
+        decoded.push(import::decode(&asset.format, &bytes)?);
+    }
+    Ok(Response::Opened(path, level, decoded))
+}
+fn attach(level: &mut Level, decoded: Vec<Decoded>, meshes: &mut Assets<Mesh>) {
+    for (file, d) in level.assets.iter_mut().zip(decoded) {
+        let file = Arc::get_mut(file).unwrap();
+        file.mesh = meshes.add(d.mesh);
+        file.bounds = d.bounds;
+    }
+}
+
+pub fn load(path: PathBuf, meshes: &mut Assets<Mesh>, standalone: bool) -> Result<Editor, String> {
+    let Response::Opened(path, mut level, decoded) = open(path)? else {
+        unreachable!()
+    };
+    attach(&mut level, decoded, meshes);
+    let mut ed = Editor::new(level, Some(path));
+    if standalone {
+        ed.toggle_play();
+        if ed.play.is_none() {
+            return Err("This level needs a visible Player to play.".into());
+        }
+        ed.standalone = true;
+    }
+    Ok(ed)
+}
+
+fn run(action: Action, level: Level, path: Option<PathBuf>) -> Job {
+    let dialog = || rfd::FileDialog::new().add_filter("MiniEngine level", &["json"]);
+    match action {
+        Action::Open(path) => {
+            if let Some(path) = path.or_else(|| dialog().pick_file()) {
+                return open(path);
+            }
+        }
+        Action::Save(save_as) => {
+            let target = path
+                .filter(|_| !save_as)
+                .or_else(|| dialog().set_file_name("level.mini.json").save_file());
+            if let Some(path) = target {
+                save(&path, &level)?;
+                return Ok(Response::Saved(path, level));
+            }
+        }
+        Action::Import(path) => {
+            if level.assets.len() >= 256 {
+                return Err("Asset library is full".into());
+            }
+            let pick = || {
+                rfd::FileDialog::new()
+                    .add_filter("Meshes and sprites", &["obj", "glb", "png"])
+                    .pick_file()
+            };
+            if let Some(path) = path.or_else(pick) {
+                let bytes = read(&path, import::MAX_BYTES as u64)?;
+                let format = extension(&path);
+                let name = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                let data = STANDARD.encode(&bytes);
+                if level.assets.iter().map(|a| a.data.len()).sum::<usize>() + data.len()
+                    > 60 * 1024 * 1024
+                {
+                    return Err("Level asset budget is 60 MiB encoded".into());
+                }
+                let decoded = import::decode(&format, &bytes)?;
+                let file = AssetFile {
+                    name,
+                    format,
+                    data: data.into(),
+                    mesh: default(),
+                    bounds: decoded.bounds,
+                };
+                return Ok(Response::Imported(file, decoded));
+            }
+        }
+        _ => unreachable!(),
+    }
+    Ok(Response::Cancelled)
+}
+
+#[derive(Default)]
+pub struct Worker(Option<std::sync::Mutex<mpsc::Receiver<Job>>>);
+
+pub fn files(
+    mut editor: ResMut<Editor>,
+    mut worker: Local<Worker>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut drops: MessageReader<FileDragAndDrop>,
+    mut close: MessageReader<WindowCloseRequested>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let ed = &mut *editor;
+    if close.read().next().is_some() {
+        ed.action(Action::Exit);
+    }
+    for drop in drops.read() {
+        if let FileDragAndDrop::DroppedFile { path_buf, .. } = drop
+            && !ed.standalone
+            && ed.play.is_none()
+            && ed.request.is_none()
+        {
+            ed.action(if extension(path_buf) == "json" {
+                Action::Open(Some(path_buf.clone()))
+            } else {
+                Action::Import(Some(path_buf.clone()))
+            });
+        }
+    }
+    if let Some(rx) = &worker.0 {
+        let result = rx.lock().unwrap().try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return;
+        }
+        worker.0 = None;
+        ed.busy = false;
+        match result.unwrap_or_else(|_| Err("File operation failed".into())) {
+            Ok(Response::Imported(mut asset, decoded)) => {
+                asset.mesh = meshes.add(decoded.mesh);
+                let i = ed.level.assets.len();
+                ed.level.assets.push(Arc::new(asset));
+                ed.add(Kind::Imported(i));
+                ed.imports_only = true;
+            }
+            Ok(Response::Opened(path, mut level, decoded)) => {
+                attach(&mut level, decoded, &mut meshes);
+                *ed = Editor::new(level, Some(path));
+                ed.status = "Level opened".into();
+            }
+            Ok(Response::Saved(path, level)) => {
+                ed.saved(path, level);
+                ed.status = "Level saved".into();
+            }
+            Ok(Response::Cancelled) => ed.status = "Ready".into(),
+            Err(e) => ed.status = format!("Error · {e}"),
+        }
+    }
+    let Some(action) = ed.request.take() else {
+        return;
+    };
+    match action {
+        Action::Exit => {
+            exit.write(AppExit::Success);
+        }
+        Action::New => *ed = Editor::new(Level::empty(), None),
+        Action::Demo => *ed = Editor::default(),
+        _ => {
+            let (tx, rx) = mpsc::channel();
+            let level = ed.level.clone();
+            let path = ed.path.clone();
+            ed.busy = true;
+            ed.status = "Working…".into();
+            worker.0 = Some(std::sync::Mutex::new(rx));
+            thread::spawn(move || {
+                let _ = tx.send(run(action, level, path));
+            });
+        }
+    }
+}
+
+#[test]
+fn portable_level_roundtrip_and_overwrite() {
+    let dir = tempfile::tempdir().unwrap();
+    let obj = dir.path().join("triangle.obj");
+    std::fs::write(&obj, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+    let mut level = Level::demo();
+    let Response::Imported(asset, _) =
+        run(Action::Import(Some(obj.clone())), level.clone(), None).unwrap()
+    else {
+        panic!()
+    };
+    level.assets.push(Arc::new(asset));
+    level
+        .objects
+        .push(Object::new(Kind::Imported(0), Vec2::ZERO));
+    let path = dir.path().join("level.json");
+    save(&path, &level).unwrap();
+    std::fs::remove_file(obj).unwrap();
+    level.light = Light::Sunset;
+    save(&path, &level).unwrap();
+    let ed = load(path.clone(), &mut Assets::default(), true).unwrap();
+    assert!(ed.standalone && ed.play.is_some());
+    assert_eq!(ed.level.light, Light::Sunset);
+    assert_eq!(ed.level.assets[0].bounds, vec3(1., 2., 0.04));
+    assert_eq!(ed.level.objects, level.objects);
+    level.version = 0;
+    assert!(save(&path, &level).is_err());
+    assert!(open(path).is_ok());
+}
