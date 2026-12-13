@@ -6,6 +6,9 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+const SWING_CENTER: Vec2 = vec2(2.185, 0.32);
+const SWING_HALF_SIZE: Vec2 = vec2(0.88, 0.53);
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
 pub enum Kind {
     Traveler,
@@ -95,6 +98,7 @@ pub struct ObjectSettings {
     pub walk_speed: f32,
     pub sprint_speed: f32,
     pub face_movement: bool,
+    pub bloom_on_completion: bool,
     pub pickup_radius: f32,
     pub bob_height: f32,
     pub message: String,
@@ -111,6 +115,7 @@ impl Default for ObjectSettings {
             walk_speed: 3.75,
             sprint_speed: 6.5,
             face_movement: true,
+            bloom_on_completion: false,
             pickup_radius: 0.87,
             bob_height: 0.13,
             message: String::new(),
@@ -230,6 +235,10 @@ impl Object {
         let local = Vec2::from_angle(self.yaw.to_radians()).rotate(p - self.pos());
         let dx = (local.x.abs() - self.extra_half() * self.scale).max(0.);
         dx * dx + local.y * local.y
+    }
+    fn swing_depth(&self, p: Vec2) -> f32 {
+        let local = Vec2::from_angle(self.yaw.to_radians()).rotate(p - self.pos()) / self.scale;
+        (SWING_HALF_SIZE - (local - SWING_CENTER).abs()).min_element()
     }
     fn deck(&self, p: Vec2) -> Option<f32> {
         if self.kind != Kind::Bridge || self.role != Role::Scenery || !self.visible {
@@ -418,6 +427,9 @@ impl SpatialGrid {
                 if o.kind == Kind::Bridge {
                     radius = radius.max(2.56 * o.scale);
                 }
+                if o.kind == Kind::Oak && o.radius > 0. {
+                    radius = radius.max((SWING_CENTER + SWING_HALF_SIZE).length() * o.scale);
+                }
                 radius = radius.max(o.blocking_range());
             }
             if radius == 0. {
@@ -448,11 +460,12 @@ impl SpatialGrid {
 
 impl Object {
     pub fn blocks(&self, from: Vec2, to: Vec2) -> bool {
-        self.visible
-            && self.role != Role::Pickup
-            && self.radius > 0.
-            && self.distance_sq(to) < self.blocking_range().powi(2)
-            && self.distance_sq(to) < self.distance_sq(from)
+        if !self.visible || self.role == Role::Pickup || self.radius == 0. {
+            return false;
+        }
+        let distance = self.distance_sq(to);
+        (distance < self.blocking_range().powi(2) && distance < self.distance_sq(from))
+            || (self.kind == Kind::Oak && self.swing_depth(to) > self.swing_depth(from).max(0.))
     }
 }
 
@@ -461,7 +474,9 @@ pub struct Play {
     pub player: usize,
     pub pos: Vec2,
     pub yaw: f32,
-    pub taken: Vec<bool>,
+    picked_at: Vec<Option<f32>>,
+    elapsed: f32,
+    completed_at: Option<f32>,
     pub score: usize,
     pub total: usize,
     pub stride: f32,
@@ -494,7 +509,9 @@ impl Play {
             player,
             pos: hero.pos(),
             yaw: hero.yaw.to_radians(),
-            taken: vec![false; level.objects.len()],
+            picked_at: vec![None; level.objects.len()],
+            elapsed: 0.,
+            completed_at: None,
             score: 0,
             total: level
                 .objects
@@ -520,6 +537,7 @@ impl Play {
             .any(|i| !self.hidden[i] && level.objects[i].blocks(from, to))
     }
     pub fn update(&mut self, level: &Level, input: script::Input) {
+        self.elapsed += input.dt;
         let mut speed = 1.;
         if let Some(runtime) = self.script.take() {
             match runtime.tick(level, self, input) {
@@ -547,6 +565,13 @@ impl Play {
             settings.walk_speed
         };
         self.walk(level, input.dir * base * speed * input.dt);
+    }
+    pub fn pickup_age(&self, index: usize) -> Option<f32> {
+        self.picked_at[index].map(|time| self.elapsed - time)
+    }
+    pub fn completion_growth(&self) -> Option<f32> {
+        self.completed_at
+            .map(|time| ((self.elapsed - time) * 2.2).clamp(0.001, 1.))
     }
     pub fn hud_message<'a>(&'a self, level: &'a Level) -> &'a str {
         if !self.message.is_empty() {
@@ -606,11 +631,14 @@ impl Play {
             let o = &level.objects[i];
             if o.role == Role::Pickup
                 && !self.hidden[i]
-                && !self.taken[i]
+                && self.picked_at[i].is_none()
                 && o.distance_sq(self.pos) < o.pickup_range().powi(2)
             {
-                self.taken[i] = true;
+                self.picked_at[i] = Some(self.elapsed);
                 self.score += 1;
+                if self.score == self.total {
+                    self.completed_at = Some(self.elapsed);
+                }
                 if !o.settings.message.trim().is_empty() {
                     self.pickup_notice = Some((i, 2.));
                 }

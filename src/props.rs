@@ -142,6 +142,16 @@ fn sun() -> Mesh {
     m.finish()
 }
 
+pub fn blossom() -> Mesh {
+    let mut m = Batch::default();
+    for i in 0..8 {
+        let petal = Vec2::from_angle(TAU * i as f32 / 8.) * 0.153;
+        m.oval(petal.extend(0.), vec3(0.103, 0.103, 0.071), 0xffcf19, HERO);
+    }
+    m.oval(Vec3::Z * 0.053, vec3(0.126, 0.126, 0.067), 0xe57611, HERO);
+    m.finish()
+}
+
 // Shared quads carry a stable phase per particle. The vertex shader animates
 // them in local space so resizing and rotating emitters works like other props.
 fn particles(effect: Effect) -> Mesh {

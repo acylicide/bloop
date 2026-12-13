@@ -1,6 +1,6 @@
 # Lua scripting
 
-![The Lua editor and terrain brushes in Firefly Crossing](firefly-crossing.png)
+![Firefly Crossing open in MiniEngine, with the Script button in the header](firefly-crossing.png)
 
 Open **Script** in the header. **Insert example** fills an empty script. **Check all** runs the setup code and, when there is a visible player, one test frame. **F5** starts a fresh session. Script errors appear in play and in the editor when you stop. The script is saved inside the level.
 

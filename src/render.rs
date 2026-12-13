@@ -23,7 +23,7 @@ use bevy::{
 };
 use bevy::{image::ImageSampler, light::NotShadowCaster};
 use bevy_egui::{EguiGlobalSettings, EguiTextureHandle, EguiUserTextures, PrimaryEguiContext};
-use std::collections::HashMap;
+use std::{collections::HashMap, f32::consts::TAU};
 
 const MEADOW: Handle<Shader> = uuid_handle!("e02760ae-6367-4e27-ba41-a5e651fc92db");
 const PIXELS: Handle<Shader> = uuid_handle!("08000f94-ad0f-494e-a3bb-dd59354e45c0");
@@ -114,6 +114,7 @@ struct Library {
     terrain: Option<Terrain>,
     scenery: Vec<Entity>,
     instances: Vec<(Entity, AssetId<Mesh>, AssetId<Paint>)>,
+    bloom: Option<Entity>,
 }
 
 fn setup(
@@ -297,6 +298,7 @@ fn sync_scene(
         commands.entity(lib.instances.pop().unwrap().0).despawn();
     }
     let t = editor.elapsed;
+    let mut bloom = None;
     for (i, obj) in level.objects.iter().enumerate() {
         let mesh = match obj.kind {
             Kind::Imported(k) => &level.assets[k].mesh,
@@ -319,7 +321,19 @@ fn sync_scene(
         ]));
         let cast_shadow = obj.kind != Kind::Particles && obj.settings.cast_shadow;
         if let Some(game) = &editor.play {
-            visible &= !game.taken[i] && !game.hidden[i];
+            visible &= !game.hidden[i];
+            if let Some(age) = game.pickup_age(i) {
+                if obj.kind == Kind::Spark && age < 0.45 {
+                    let center = Vec3::Y * 0.88;
+                    let pivot = tf.transform_point(center) + Vec3::Y * (age * 2.);
+                    tf.rotation =
+                        Quat::from_axis_angle(vec3(0., 0.6, 0.8), age * TAU) * tf.rotation;
+                    tf.scale *= 1. - age / 0.45;
+                    tf.translation = pivot - tf.rotation * (tf.scale * center);
+                } else {
+                    visible = false;
+                }
+            }
             if game.player == i {
                 let step = if game.walking { game.stride.sin() } else { 0. };
                 tf.translation = at(
@@ -335,6 +349,21 @@ fn sync_scene(
                 if obj.settings.face_movement {
                     tf.rotation = Quat::from_rotation_y(game.yaw - 0.30 * game.yaw.sin())
                         * Quat::from_rotation_z(0.085 * step);
+                }
+                if obj.kind == Kind::Traveler
+                    && obj.settings.bloom_on_completion
+                    && let Some(growth) = game.completion_growth()
+                {
+                    bloom = Some(
+                        Transform::from_translation(
+                            tf.translation + vec3(0.028, 2.025, 0.) * tf.scale,
+                        )
+                        .with_rotation(
+                            Quat::from_rotation_x(-0.644)
+                                * Quat::from_rotation_z(0.19 * (t * 3.).sin()),
+                        )
+                        .with_scale(tf.scale * growth),
+                    );
                 }
             }
         }
@@ -391,6 +420,24 @@ fn sync_scene(
             }
             lib.instances.push((id, mesh.id(), material.id()));
         }
+    }
+    if let Some(transform) = bloom {
+        if let Some(entity) = lib.bloom {
+            commands.entity(entity).insert(transform);
+        } else {
+            lib.bloom = Some(
+                commands
+                    .spawn((
+                        Mesh3d(meshes.add(props::blossom())),
+                        MeshMaterial3d(canvas.actor.clone()),
+                        transform,
+                        NotShadowCaster,
+                    ))
+                    .id(),
+            );
+        }
+    } else if let Some(entity) = lib.bloom.take() {
+        commands.entity(entity).despawn();
     }
 }
 

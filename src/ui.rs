@@ -701,6 +701,7 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
                         settings.walk_speed = defaults.settings.walk_speed;
                         settings.sprint_speed = defaults.settings.sprint_speed;
                         settings.face_movement = defaults.settings.face_movement;
+                        settings.bloom_on_completion = defaults.settings.bloom_on_completion;
                     }
                     Role::Scenery => {
                         obj.radius = defaults.radius;
@@ -737,6 +738,10 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
             .on_hover_text("Distance traveled each second while holding Shift.");
             ui.checkbox(&mut settings.face_movement, "Face movement direction")
                 .on_hover_text("Turn this off to keep the rotation you set. Useful for sprites.");
+            if obj.kind == Kind::Traveler {
+                ui.checkbox(&mut settings.bloom_on_completion, "Bloom after all pickups")
+                    .on_hover_text("Grow a flower when the Traveler collects every pickup.");
+            }
             return;
         }
         Role::Scenery => {

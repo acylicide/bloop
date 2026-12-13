@@ -65,8 +65,15 @@ fn save(path: &Path, level: &Level) -> Result<(), String> {
     Ok(())
 }
 fn open(path: PathBuf) -> Job {
-    let level: Level =
-        serde_json::from_slice(&read(&path, LEVEL_LIMIT)?).map_err(|e| e.to_string())?;
+    let (level, decoded) = decode_level(&read(&path, LEVEL_LIMIT)?)?;
+    Ok(Response::Opened(path, level, decoded))
+}
+
+fn decode_level(data: &[u8]) -> Result<(Level, Vec<Decoded>), String> {
+    if data.len() as u64 > LEVEL_LIMIT {
+        return Err("Level exceeds 64 MiB".into());
+    }
+    let level: Level = serde_json::from_slice(data).map_err(|e| e.to_string())?;
     level.validate()?;
     let mut decoded = vec![];
     for asset in &level.assets {
@@ -75,7 +82,7 @@ fn open(path: PathBuf) -> Job {
             .map_err(|e| e.to_string())?;
         decoded.push(import::decode(&asset.format, &bytes)?);
     }
-    Ok(Response::Opened(path, level, decoded))
+    Ok((level, decoded))
 }
 fn attach(level: &mut Level, decoded: Vec<Decoded>, meshes: &mut Assets<Mesh>) {
     for (file, d) in level.assets.iter_mut().zip(decoded) {
@@ -86,11 +93,26 @@ fn attach(level: &mut Level, decoded: Vec<Decoded>, meshes: &mut Assets<Mesh>) {
 }
 
 pub fn load(path: PathBuf, meshes: &mut Assets<Mesh>, standalone: bool) -> Result<Editor, String> {
-    let Response::Opened(path, mut level, decoded) = open(path)? else {
+    let Response::Opened(path, level, decoded) = open(path)? else {
         unreachable!()
     };
+    launch(level, decoded, meshes, Some(path), standalone)
+}
+
+pub fn load_embedded(data: &[u8], meshes: &mut Assets<Mesh>) -> Result<Editor, String> {
+    let (level, decoded) = decode_level(data)?;
+    launch(level, decoded, meshes, None, true)
+}
+
+fn launch(
+    mut level: Level,
+    decoded: Vec<Decoded>,
+    meshes: &mut Assets<Mesh>,
+    path: Option<PathBuf>,
+    standalone: bool,
+) -> Result<Editor, String> {
     attach(&mut level, decoded, meshes);
-    let mut ed = Editor::new(level, Some(path));
+    let mut ed = Editor::new(level, path);
     if standalone {
         ed.toggle_play();
         if ed.play.is_none() {

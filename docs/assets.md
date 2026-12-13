@@ -18,4 +18,4 @@ Save with **Ctrl+S**. MiniEngine writes a versioned JSON scene with the terrain,
 miniengine --play "My Level.mini.json"
 ~~~
 
-Use **File → Open** or pass `--open` to continue editing. MiniEngine keeps up to 64 undo states while editing and writes a temporary file before replacing a saved level.
+You can also [bundle the level](development.md#bundle-a-level) in the executable. Use **File → Open** or pass `--open` to continue editing. MiniEngine keeps up to 64 undo states while editing and writes a temporary file before replacing a saved level.

@@ -320,6 +320,10 @@ pub fn simulate(
     if ed.confirm.is_some() {
         return;
     }
+    if ed.standalone && keyboard.just_pressed(KeyR) {
+        ed.play = Play::start(&ed.level);
+        return;
+    }
     if let Some(play) = &mut ed.play {
         let key = |a, b| f32::from(keyboard.any_pressed([a, b]));
         let dir = vec2(

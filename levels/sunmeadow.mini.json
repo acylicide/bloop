@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "name": "Sunmeadow",
+  "terrain": "Creek",
+  "light": "Day",
+  "beams": 1,
+  "wind": 1,
+  "haze": 1,
+  "objects": [
+    {"name":"Traveler","kind":"Traveler","role":"Player","position":[0,0,2.1],"yaw":0,"scale":1,"radius":0,"visible":true,"settings":{"bloom_on_completion":true}},
+    {"name":"Old oak","kind":"Oak","role":"Scenery","position":[-4.65,0,-0.65],"yaw":0,"scale":1,"radius":1.02,"visible":true},
+    {"name":"Wooden bridge","kind":"Bridge","role":"Scenery","position":[6.2,0,-1.85],"yaw":0,"scale":1,"radius":0,"visible":true},
+    {"name":"Signpost","kind":"Sign","role":"Scenery","position":[2.87,0,-0.4],"yaw":0,"scale":1,"radius":0.28,"visible":true},
+    {"name":"Path spark","kind":"Spark","role":"Pickup","position":[3.84,0,1.91],"yaw":0,"scale":1,"radius":0,"visible":true,"settings":{"cast_shadow":false}},
+    {"name":"South meadow spark","kind":"Spark","role":"Pickup","position":[-5.4,0,6.6],"yaw":0,"scale":1,"radius":0,"visible":true,"settings":{"cast_shadow":false}},
+    {"name":"Northwest spark","kind":"Spark","role":"Pickup","position":[-11.6,0,-4.65],"yaw":0,"scale":1,"radius":0,"visible":true,"settings":{"cast_shadow":false}},
+    {"name":"North meadow spark","kind":"Spark","role":"Pickup","position":[1.66,0,-6.55],"yaw":0,"scale":1,"radius":0,"visible":true,"settings":{"cast_shadow":false}},
+    {"name":"East bank spark","kind":"Spark","role":"Pickup","position":[12,0,2.25],"yaw":0,"scale":1,"radius":0,"visible":true,"settings":{"cast_shadow":false}},
+    {"name":"Boulder 1","kind":"Rock","role":"Scenery","position":[-7.3,0,3.8],"yaw":0,"scale":0.81,"radius":1,"visible":true},
+    {"name":"Boulder 2","kind":"Rock","role":"Scenery","position":[-6.48,0,4.2],"yaw":0,"scale":0.47,"radius":1,"visible":true},
+    {"name":"Boulder 3","kind":"Rock","role":"Scenery","position":[-8.1,0,-5.7],"yaw":0,"scale":0.93,"radius":1,"visible":true},
+    {"name":"Boulder 4","kind":"Rock","role":"Scenery","position":[4.5,0,6.65],"yaw":0,"scale":0.68,"radius":1,"visible":true},
+    {"name":"Boulder 5","kind":"Rock","role":"Scenery","position":[3.77,0,7.14],"yaw":0,"scale":0.39,"radius":1,"visible":true},
+    {"name":"Boulder 6","kind":"Rock","role":"Scenery","position":[-1.6,0,-5.8],"yaw":0,"scale":0.73,"radius":1,"visible":true},
+    {"name":"Boulder 7","kind":"Rock","role":"Scenery","position":[10.43,0,4.2],"yaw":0,"scale":0.78,"radius":1,"visible":true},
+    {"name":"Boulder 8","kind":"Rock","role":"Scenery","position":[12,0,-5.73],"yaw":0,"scale":1.1,"radius":1,"visible":true},
+    {"name":"Boulder 9","kind":"Rock","role":"Scenery","position":[-11.5,0,1.35],"yaw":0,"scale":1.03,"radius":1,"visible":true}
+  ],
+  "assets": []
+}

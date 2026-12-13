@@ -5,6 +5,82 @@ use level::*;
 use std::io::Cursor;
 
 #[test]
+fn sunmeadow_plays_from_the_embedded_level_and_restarts() {
+    use KeyCode::*;
+    use std::{path::Path, time::Duration};
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("levels/sunmeadow.mini.json");
+    let mut meshes = Assets::default();
+    let editable = files::load(path.clone(), &mut meshes, false).unwrap();
+    let embedded = files::load_embedded(&std::fs::read(path).unwrap(), &mut meshes).unwrap();
+    assert_eq!(editable.level, embedded.level);
+    assert!(editable.play.is_none());
+    assert!(embedded.standalone);
+    assert_eq!(embedded.play.as_ref().unwrap().total, 5);
+
+    let mut app = App::new();
+    let mut clock = Time::<()>::default();
+    clock.advance_by(Duration::from_secs_f32(1. / 60.));
+    app.insert_resource(clock)
+        .insert_resource(embedded)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, editor::simulate);
+
+    fn press(app: &mut App, keys: &[KeyCode]) {
+        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        input.reset_all();
+        for &key in keys {
+            input.press(key);
+        }
+        app.update();
+    }
+
+    let start = vec2(0., 2.1);
+    for (key, axis, destination) in [
+        (KeyD, 0, 3.8),
+        (KeyA, 0, 0.),
+        (ArrowDown, 1, 6.6),
+        (ArrowLeft, 0, -8.92),
+        (KeyW, 1, -3.3),
+        (KeyA, 0, -11.6),
+        (KeyW, 1, -4.65),
+        (KeyS, 1, -3.27),
+        (ArrowRight, 0, 1.66),
+        (ArrowUp, 1, -6.55),
+        (KeyS, 1, land::BRIDGE_Z),
+        (KeyD, 0, 12.),
+        (KeyS, 1, 2.2),
+    ] {
+        let distance = |app: &App| {
+            let play = app.world().resource::<Editor>().play.as_ref().unwrap();
+            (play.pos[axis] - destination).abs()
+        };
+        for _ in 0..250 {
+            if distance(&app) < 0.06 {
+                break;
+            }
+            press(&mut app, &[key, ShiftLeft]);
+        }
+        assert!(
+            distance(&app) < 0.06,
+            "blocked heading {key:?} to {destination}"
+        );
+    }
+
+    let ed = app.world().resource::<Editor>();
+    let play = ed.play.as_ref().unwrap();
+    assert_eq!(play.score, 5);
+    assert!(ed.level.objects[play.player].settings.bloom_on_completion);
+    assert!(play.completion_growth().is_some());
+
+    press(&mut app, &[KeyR]);
+    let play = app.world().resource::<Editor>().play.as_ref().unwrap();
+    assert_eq!(play.pos, start);
+    assert_eq!(play.score, 0);
+    assert_eq!(play.completion_growth(), None);
+}
+
+#[test]
 fn editor_history_and_play_are_independent() {
     let mut ed = Editor::new(Level::empty(), None);
     ed.toggle_play();

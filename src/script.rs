@@ -157,7 +157,7 @@ impl Runtime {
                 this.set("name", o.name.as_str())?;
                 this.set("x", o.position[0])?;
                 this.set("z", o.position[2])?;
-                this.set("taken", play.taken[i])?;
+                this.set("taken", play.pickup_age(i).is_some())?;
                 this.set("hidden", play.hidden[i])?;
                 this.set("extensions", o.extensions)?;
                 update.call::<()>((input.dt, game.clone(), this))?;

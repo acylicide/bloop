@@ -25,9 +25,30 @@ The executable is `target/release/miniengine.exe` on Windows and `target/release
 | `--benchmark` | Disable VSync, warm up for 120 frames, then measure frame rate for roughly five seconds. |
 | `--benchmark --reference` | Benchmark the same scene with full-viewport resolve and ten shadow samples for light scattering. |
 
+## Bundle a level
+
+A Rust binary can embed a saved MiniEngine level and launch it directly with `miniengine::run_game`. Create a Cargo binary project, save or copy a level such as [Sunmeadow](../levels/sunmeadow.mini.json) into its root as `my-level.mini.json`, and add this dependency to its `Cargo.toml`.
+
+```toml
+[dependencies]
+miniengine = { git = "https://github.com/unikqqe/miniengine.git", tag = "v0.2.0" }
+```
+
+Set `src/main.rs` to:
+
+```rust
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+fn main() -> std::process::ExitCode {
+    miniengine::run_game("My Game", include_bytes!("../my-level.mini.json"))
+}
+```
+
+Build with `cargo build --release`. The executable contains the level, its scripts, and its imported assets. Save changes in the editor and rebuild to update the embedded level. Players can press **R** to restart and **Esc** to exit.
+
 ## How the engine fits together
 
-- [`main.rs`](../src/main.rs) configures the Bevy app, starts the editor or player, and handles capture and benchmark arguments.
+- [`lib.rs`](../src/lib.rs) configures the Bevy app and exposes `run_editor` and `run_game`. [`main.rs`](../src/main.rs) launches the editor binary, which accepts level paths and capture or benchmark arguments.
 - [`ui.rs`](../src/ui.rs), [`viewport.rs`](../src/viewport.rs), and [`editor.rs`](../src/editor.rs) manage the editor, brush input, selection, and undo history.
 - [`level.rs`](../src/level.rs) defines the saved scene and the play session. A session tracks movement, pickup state, and collisions separately from the editor.
 - [`files.rs`](../src/files.rs) validates and saves level JSON. [`import.rs`](../src/import.rs) converts supported asset formats into meshes and reconstructs meshes from data embedded in saved levels.
