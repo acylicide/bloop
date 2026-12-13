@@ -3,9 +3,10 @@
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var scene:texture_2d<f32>;
 // light preset, elapsed time, beam strength, logical pixels per unit
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var<uniform> state:vec4<f32>;
-// camera XZ
+// camera XZ, ambient firefly density, lightning strength
 @group(#{MATERIAL_BIND_GROUP}) @binding(2) var<uniform> offset:vec4<f32>;
 
+@group(#{MATERIAL_BIND_GROUP}) @binding(3) var<uniform> weather:vec4<f32>;
 fn hash(p:vec2<f32>)->f32{
     return fract(52.982*fract(dot(p,vec2(0.06711056,0.00583715))));
 }
@@ -14,6 +15,20 @@ fn sample_at(p:vec2<i32>)->vec4<f32>{
 }
 fn shaft(x:f32,center:f32,width:f32)->f32{
     return 1.-smoothstep(width*0.43,width,abs(x-center));
+}
+
+fn kink(y:f32,seed:f32)->f32{
+    let i=floor(y);
+    return mix(hash(vec2(i,seed)),hash(vec2(i+1.,seed)),fract(y))-0.5;
+}
+
+fn lightning(uv:vec2<f32>,x:f32,seed:f32,dims:vec2<f32>)->f32{
+    let y=uv.y;
+    let path=x+0.14*y+0.034*kink(32.*y,seed)+0.011*kink(102.*y,seed+7.);
+    let fork=path-0.53*(y-0.086)+0.008*kink(85.*y,seed+5.);
+    let branch=step(0.086,y)*(1.-smoothstep(0.11,0.21,y))*shaft(uv.x,fork,1.1/dims.x);
+    let core=shaft(uv.x,path,1.6/dims.x)+0.28*shaft(uv.x,path,7./dims.x);
+    return (core+0.67*branch)*(1.-smoothstep(0.06,0.27,y));
 }
 
 fn sunlight(pos:vec2<f32>,uv:vec2<f32>,t:f32)->f32{
@@ -29,8 +44,9 @@ fn sunlight(pos:vec2<f32>,uv:vec2<f32>,t:f32)->f32{
     return (far+oak+open+water)*fade*1.52+0.19*pow(1.-uv.y,3.)*smoothstep(0.19,1.,uv.x);
 }
 
-fn dust(pos:vec2<f32>,t:f32)->f32{
+fn fireflies(pos:vec2<f32>,t:f32,amount:f32)->f32{
     let cell=floor(pos*0.72);
+    if amount<1. && hash(cell+vec2(17.3,91.7))>=amount {return 0.;}
     let seed=hash(cell);
     let d=fract(pos*0.72)-vec2(0.5)-vec2(0.35*sin(5.3*seed+t*0.7),0.38*cos(t*0.53+31.*seed));
     let pulse=smoothstep(0.05,0.92,sin(t*1.6+seed*55.));
@@ -79,15 +95,44 @@ fn fragment(in:VertexOutput)->@location(0) vec4<f32>{
     col*=1.-smoothstep(0.135,0.52,edge)*vec3(0.38,0.22,0.12);
     let t=state.y;
     let visibility=clamp((a.a-0.76)/0.24,0.,1.);
-    let beams=state.z*sunlight(world,uv,t)*(0.23+0.85*visibility);
+    let storm=weather.z;
+    let rain=max(weather.x,storm);
+    let overcast=clamp(rain*1.1+weather.y*0.78+weather.w*0.73,0.,1.);
+    let beams=state.z*(1.-overcast)*sunlight(world,uv,t)*(0.23+0.85*visibility);
     col=mix(col,vec3(1.25,1.14,0.78),beams);
-    col+=vec3(1.,0.91,0.52)*dust(world,t)*0.84;
+    if offset.z>0. {
+        var light=fireflies(world,t,offset.z);
+        if offset.z>1. {
+            light+=fireflies(world+vec2(37.4,61.8),t+3.7,offset.z-1.);
+        }
+        col+=vec3(1.,0.91,0.52)*light*0.84*(1.-overcast);
+    }
     if state.x>1.5 {
         col=col*vec3(0.38,0.49,0.78)+vec3(0.031,0.032,0.105);
         if spark || hero {col+=avg.rgb*0.58;}
         col+=glow*vec3(0.64,0.36,0.05);
     } else if state.x>0.5 {
         col=col*vec3(1.13,0.78,0.67)+vec3(0.073,0.014,0.07);
+    }
+    // Cool the shadows and soften sunlight as cloud cover increases.
+    let luminance=dot(col,vec3(0.25,0.64,0.11));
+    col=mix(col,vec3(luminance),overcast*0.16);
+    col*=1.-storm*vec3(0.33,0.265,0.155)-rain*vec3(0.15,0.10,0.048);
+    col+=overcast*vec3(0.004,0.016,0.038);
+    if storm>0. && offset.w>0. {
+        let cycle=t*(0.059+storm*0.098);
+        let seed=floor(cycle);
+        let phase=(fract(cycle)-0.58*hash(vec2(seed,7.)))/(0.059+storm*0.098);
+        if phase>0. && phase<0.92 {
+            let second=max(phase-0.18,0.);
+            let flash=storm*offset.w*(exp(-phase*9.)+step(0.18,phase)*0.46*exp(-second*13.));
+            let x=0.16+0.68*hash(vec2(seed,13.));
+            let sky=1.-smoothstep(0.,0.87,length((uv-vec2(x,0.))*vec2(0.82,1.)));
+            col+=flash*(0.2+0.38*sky)*vec3(0.71,0.79,1.);
+            if !hero && !spark && uv.y<0.27 {
+                col+=flash*lightning(uv,x,seed,dims)*vec3(0.75,0.87,1.);
+            }
+        }
     }
     // Resolve selection after lighting so it stays legible at night.
     let selection=vec3(1.0);

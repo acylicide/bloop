@@ -1,7 +1,14 @@
-use crate::{editor::Editor, files::Action, icons::*, level::*, render::Canvas, viewport};
+use crate::{
+    editor::{Editor, Shelf},
+    files::Action,
+    icons::*,
+    level::*,
+    render::Canvas,
+    viewport,
+};
 use crate::{
     script,
-    terrain::{Brush, Surface},
+    terrain::{Brush, MAX_SIZE, MIN_SIZE, Surface},
 };
 use bevy::prelude::{Res, ResMut, Result};
 use bevy_egui::{EguiContexts, egui::*};
@@ -249,6 +256,8 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
                             ("Open…           Ctrl+O", Action::Open(None)),
                             ("Save                Ctrl+S", Action::Save(false)),
                             ("Save as…", Action::Save(true)),
+                            ("Copy level code", Action::CopyCode),
+                            ("Paste level code", Action::PasteCode),
                             ("Import asset…", Action::Import(None)),
                             ("Load demo", Action::Demo),
                             ("Exit", Action::Exit),
@@ -407,79 +416,93 @@ fn shelf(ctx: &Context, ed: &mut Editor) {
             ui.horizontal(|ui| {
                 title(ui, "Add objects");
                 ui.add_space(4.);
-                if tab(ui, "Built-in", !ed.imports_only) {
-                    ed.imports_only = false;
-                }
-                if tab(
-                    ui,
-                    &format!("Imported  {}", ed.level.assets.len()),
-                    ed.imports_only,
-                ) {
-                    ed.imports_only = true;
+                for (shelf, label) in [
+                    (Shelf::BuiltIn, "Built-in"),
+                    (Shelf::Trees, "Trees"),
+                    (Shelf::Rocks, "Rocks"),
+                    (
+                        Shelf::Imported,
+                        &format!("Imported  {}", ed.level.assets.len()),
+                    ),
+                ] {
+                    if tab(ui, label, ed.shelf == shelf) {
+                        ed.shelf = shelf;
+                    }
                 }
             });
-            let width = ((ui.available_width() - 10. * 8.) / 11.).clamp(83., 142.);
-            ScrollArea::horizontal().id_salt("shelf").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let builtins =
-                        PALETTE
-                            .into_iter()
-                            .take(if ed.imports_only { 0 } else { PALETTE.len() });
-                    let imports = (0..if ed.imports_only {
-                        ed.level.assets.len()
-                    } else {
-                        0
-                    })
-                        .map(Kind::Imported);
-                    for kind in builtins.chain(imports) {
-                        let name = if let Kind::Imported(i) = kind {
-                            &ed.level.assets[i].name
+            let width = ((ui.available_width() - 10. * 8.) / 11.).clamp(98., 142.);
+            ScrollArea::horizontal()
+                .id_salt(("shelf", ed.shelf))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let shelf = ed.shelf;
+                        let builtins = PALETTE.into_iter().filter(|kind| match shelf {
+                            Shelf::BuiltIn => true,
+                            Shelf::Trees => matches!(
+                                kind,
+                                Kind::Oak | Kind::Pine | Kind::Tree(_) | Kind::DeadTree(_)
+                            ),
+                            Shelf::Rocks => kind.is_rock(),
+                            Shelf::Imported => false,
+                        });
+                        let imports = (0..if shelf == Shelf::Imported {
+                            ed.level.assets.len()
                         } else {
-                            kind.label()
-                        };
-                        let (r, response) =
-                            ui.allocate_exact_size(vec2(width, 87.), Sense::click());
-                        let hover = response.hovered();
-                        let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
-                        p.rect_filled(r, 14, if hover { HOVER } else { BAR });
-                        icon(&p, r.center_top() + vec2(0., 31.), kind, 3.);
+                            0
+                        })
+                            .map(Kind::Imported);
+                        for kind in builtins.chain(imports) {
+                            let name = if let Kind::Imported(i) = kind {
+                                &ed.level.assets[i].name
+                            } else {
+                                kind.label()
+                            };
+                            let (r, response) =
+                                ui.allocate_exact_size(vec2(width, 87.), Sense::click());
+                            let hover = response.hovered();
+                            let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+                            p.rect_filled(r, 14, if hover { HOVER } else { BAR });
+                            icon(&p, r.center_top() + vec2(0., 31.), kind, 3.);
+                            p.text(
+                                r.center_bottom() - vec2(0., 17.),
+                                Align2::CENTER_CENTER,
+                                name.chars().take((width / 8.) as usize).collect::<String>(),
+                                FontId::proportional(13.),
+                                WHITE,
+                            );
+                            if response
+                                .on_hover_cursor(CursorIcon::PointingHand)
+                                .on_hover_text(format!("Add {name}"))
+                                .clicked()
+                            {
+                                ed.add(kind);
+                            }
+                        }
+                        if matches!(shelf, Shelf::Trees | Shelf::Rocks) {
+                            return;
+                        }
+                        let (r, resp) = ui.allocate_exact_size(vec2(width, 87.), Sense::click());
+                        let p = ui.painter();
+                        p.rect_filled(r, 14, if resp.hovered() { HOVER } else { CONTROL });
                         p.text(
-                            r.center_bottom() - vec2(0., 17.),
+                            r.center() - vec2(0., 13.),
                             Align2::CENTER_CENTER,
-                            name.chars().take((width / 8.) as usize).collect::<String>(),
+                            "+",
+                            FontId::proportional(30.),
+                            WHITE,
+                        );
+                        p.text(
+                            r.center() + vec2(0., 18.),
+                            Align2::CENTER_CENTER,
+                            "Import",
                             FontId::proportional(13.),
                             WHITE,
                         );
-                        if response
-                            .on_hover_cursor(CursorIcon::PointingHand)
-                            .on_hover_text(format!("Add {name}"))
-                            .clicked()
-                        {
-                            ed.add(kind);
+                        if resp.clicked() {
+                            ed.action(Action::Import(None));
                         }
-                    }
-                    let (r, resp) = ui.allocate_exact_size(vec2(width, 87.), Sense::click());
-                    let p = ui.painter();
-                    p.rect_filled(r, 14, if resp.hovered() { HOVER } else { CONTROL });
-                    p.text(
-                        r.center() - vec2(0., 13.),
-                        Align2::CENTER_CENTER,
-                        "+",
-                        FontId::proportional(30.),
-                        WHITE,
-                    );
-                    p.text(
-                        r.center() + vec2(0., 18.),
-                        Align2::CENTER_CENTER,
-                        "Import",
-                        FontId::proportional(13.),
-                        WHITE,
-                    );
-                    if resp.clicked() {
-                        ed.action(Action::Import(None));
-                    }
+                    });
                 });
-            });
         });
 }
 
@@ -661,6 +684,24 @@ fn appearance(ui: &mut Ui, obj: &mut Object) {
                 .on_hover_text("Click to tint the original colors. White keeps them unchanged.");
         });
     });
+    if let Kind::Tree(species) | Kind::DeadTree(species) = obj.kind {
+        let mut dead = matches!(obj.kind, Kind::DeadTree(_));
+        if ui
+            .checkbox(&mut dead, "Dead tree")
+            .on_hover_text("Keep the branches and remove all foliage.")
+            .changed()
+        {
+            let kind = if dead {
+                Kind::DeadTree(species)
+            } else {
+                Kind::Tree(species)
+            };
+            if obj.name == obj.kind.label() {
+                obj.name = kind.label().into();
+            }
+            obj.kind = kind;
+        }
+    }
     if obj.kind == Kind::Particles {
         object_choice(
             ui,
@@ -745,9 +786,19 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
             return;
         }
         Role::Scenery => {
-            number(ui, "Hit radius", &mut obj.radius, 0.0..=10., 0.02).on_hover_text(
-                "The orange outline includes room for the player. Set to zero to walk through.",
-            );
+            match obj.kind {
+                Kind::Waterfall => ui.colored_label(
+                    MUTED,
+                    "Rotate to aim the pool. Moving the falls restores the original terrain.",
+                ),
+                Kind::Cave | Kind::Overhang => ui.colored_label(
+                    MUTED,
+                    "The walls block movement. Leave enough headroom to walk through.",
+                ),
+                _ => number(ui, "Hit radius", &mut obj.radius, 0.0..=10., 0.02).on_hover_text(
+                    "The orange outline includes room for the player. Set to zero to walk through.",
+                ),
+            };
             ui.colored_label(MUTED, "Message when nearby");
         }
         Role::Pickup => {
@@ -836,6 +887,8 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                         });
                     });
                     if ed.brush.is_some() {
+                        terrain_size(ui, ed);
+                        ui.add_space(4.);
                         brush_panel(ui, ed);
                     } else if ed.selected.ids.len() > 1 {
                         ui.heading(format!("{} objects", ed.selected.ids.len()));
@@ -851,6 +904,7 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                         });
                         object_actions(ui, ed);
                     } else if let Some(i) = ed.selected.only() {
+                        let limit = ed.level.field.limit();
                         let obj = &mut ed.level.objects[i];
                         let was_player = obj.role == Role::Player;
                         ui.horizontal(|ui| {
@@ -898,7 +952,7 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                             .on_hover_text(
                                 "Stretch vertically without changing width or hit radius.",
                             );
-                        if matches!(obj.kind, Kind::Bridge | Kind::Rock | Kind::Cube) {
+                        if obj.kind.is_rock() || matches!(obj.kind, Kind::Bridge | Kind::Cube) {
                             ui.horizontal(|ui| {
                                 ui.label("Extra sections");
                                 ui.add(DragValue::new(&mut obj.extensions).range(0..=12));
@@ -920,9 +974,9 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                             ed.diagnostic = None;
                         }
                         obj.position[0] =
-                            obj.position[0].clamp(-crate::land::LIMIT.x, crate::land::LIMIT.x);
+                            obj.position[0].clamp(-limit.x, limit.x);
                         obj.position[2] =
-                            obj.position[2].clamp(-crate::land::LIMIT.y, crate::land::LIMIT.y);
+                            obj.position[2].clamp(-limit.y, limit.y);
                         if !was_player && obj.role == Role::Player {
                             ed.make_player(i);
                         }
@@ -961,6 +1015,7 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                                 });
                         });
                     });
+                    if ed.brush.is_none() { terrain_size(ui, ed); }
                     if ed.level.terrain != Terrain::Flat {
                         ed.brush = None;
                     }
@@ -974,16 +1029,38 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                     for (name, value) in [
                         ("Sun rays", &mut ed.level.beams),
                         ("Wind", &mut ed.level.wind),
+                        ("Rain", &mut ed.level.rain),
+                        ("Snowfall", &mut ed.level.snowfall),
+                        ("Storm", &mut ed.level.storm),
+                        ("Lightning", &mut ed.level.lightning),
+                        ("Fog", &mut ed.level.fog),
                         ("Haze", &mut ed.level.haze),
                     ] {
                         ui.horizontal(|ui| {
                             ui.colored_label(MUTED, name);
                             right(ui, |ui| {
                                 ui.spacing_mut().slider_width = 96.;
-                                ui.add(Slider::new(value, 0.0..=2.).fixed_decimals(1));
+                                let slider = ui.add(Slider::new(value, 0.0..=2.).fixed_decimals(1));
+                                match name {
+                                    "Storm" => { slider.on_hover_text("Adds storm clouds, gusts and heavier rain."); }
+                                    "Lightning" => { slider.on_hover_text("Flash strength during storms. Set to zero to disable flashes."); }
+                                    _ => {}
+                                }
                             });
                         });
                     }
+                    ui.checkbox(&mut ed.level.fireflies, "Fireflies");
+                    ui.add_enabled_ui(ed.level.fireflies, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.colored_label(MUTED, "Amount");
+                            right(ui, |ui| {
+                                ui.spacing_mut().slider_width = 96.;
+                                ui.add(
+                                    Slider::new(&mut ed.level.firefly_amount, 0..=200).suffix("%"),
+                                );
+                            });
+                        });
+                    });
                     ui.add_space(4.);
                     ui.horizontal(|ui| {
                         ui.colored_label(MUTED, "Pixel size");
@@ -1195,7 +1272,7 @@ fn camera_controls(ui: &mut Ui, ed: &mut Editor) {
         }
         ui.label(RichText::new(format!("{:.0}%", ed.zoom * 100.)).color(MUTED));
         if plain(ui, "−").clicked() {
-            ed.zoom = (ed.zoom / 1.1).max(0.55);
+            ed.zoom = (ed.zoom / 1.1).max(ed.fit_zoom().min(0.55));
         }
     });
 }
@@ -1297,6 +1374,52 @@ pub fn draw(
     Ok(())
 }
 
+fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
+    let current = ed.level.field.size();
+    ui.horizontal(|ui| {
+        ui.colored_label(MUTED, "Terrain size");
+        right(ui, |ui| {
+            if plain(ui, "Fit")
+                .on_hover_text("Center and fit the terrain in the viewport")
+                .clicked()
+            {
+                ed.focus = bevy::math::Vec2::ZERO;
+                ed.zoom = ed.fit_zoom();
+            }
+            ui.label(format!("{} × {}", current[0], current[1]));
+        });
+    });
+    ui.horizontal(|ui| {
+        let w = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
+        for (i, label) in ["Width", "Depth"].into_iter().enumerate() {
+            ui.add_sized(
+                [w, 27.],
+                DragValue::new(&mut ed.terrain_size[i])
+                    .range(MIN_SIZE[i]..=MAX_SIZE[i])
+                    .speed(0.25)
+                    .prefix(format!("{label}  ")),
+            )
+            .on_hover_text(format!("{} to {} world units", MIN_SIZE[i], MAX_SIZE[i]));
+        }
+    });
+    if current != ed.terrain_size {
+        if (0..2).any(|i| ed.terrain_size[i] < current[i]) {
+            ui.colored_label(
+                Color32::LIGHT_YELLOW,
+                "Shrinking crops terrain outside the new edges.",
+            );
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Resize terrain").clicked() {
+                ed.resize_terrain();
+            }
+            if plain(ui, "Cancel").clicked() {
+                ed.terrain_size = current;
+            }
+        });
+    }
+}
+
 fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
     title(ui, "Sculpt");
     ui.horizontal_wrapped(|ui| {
@@ -1315,6 +1438,7 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
         for (i, (surface, color)) in [
             (Surface::Ground, 0xb6ce60),
             (Surface::Grass, 0x68a13e),
+            (Surface::Snow, 0xe4f6ff),
             (Surface::Sand, 0xf5c481),
             (Surface::Water, 0x56cadd),
         ]
@@ -1366,7 +1490,12 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
                 "Water levels the ground and blocks movement. Place a bridge to cross."
             }
             Some(Brush::Flatten) => "Return the land to its starting height.",
-            Some(Brush::Paint(Surface::Ground)) => "Replace grass, sand or water with bare ground.",
+            Some(Brush::Paint(Surface::Snow)) => {
+                "Lay raised snow. Walk across it in Play to leave footprints."
+            }
+            Some(Brush::Paint(Surface::Ground)) => {
+                "Replace grass, snow, sand or water with bare ground."
+            }
             _ => "Drag in the scene to brush. Ctrl+Z undoes a stroke.",
         },
     );
@@ -1645,4 +1774,69 @@ fn toolbar_keeps_options_independent_of_sections() {
         click(&mut ed, "+");
         assert!(ed.zoom > 1.);
     }
+}
+
+#[test]
+fn terrain_and_scenery_controls_work_in_the_inspector() {
+    let ctx = Context::default();
+    style(&ctx);
+    let mut ed = Editor::new(Level::empty(), None);
+    let frame = |ed: &mut Editor, events| {
+        ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1250., 950.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                shelf(ctx, ed);
+                inspector(ctx, ed);
+            },
+        )
+    };
+    let click = |ed: &mut Editor, label: &str| {
+        frame(ed, vec![]);
+        let output = frame(ed, vec![]);
+        let pos = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == label => {
+                    let rect = Rect::from_min_size(t.pos, t.galley.size());
+                    assert!(s.clip_rect.contains_rect(rect), "{label} is clipped");
+                    Some(rect.center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {label}"));
+        for pressed in [true, false] {
+            frame(
+                ed,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+    };
+    ed.brush = Some(Brush::Raise);
+    ed.terrain_size = MAX_SIZE;
+    click(&mut ed, "Resize terrain");
+    assert_eq!(ed.level.field.size(), MAX_SIZE);
+    click(&mut ed, "Fit");
+    let span = ed.level.field.extent() * bevy::math::vec2(2., 1.2) * ed.density();
+    assert!(span.cmplt(ed.resolution().as_vec2()).all());
+    click(&mut ed, "Trees");
+    click(&mut ed, "Maple");
+    assert_eq!(ed.level.objects[0].kind, Kind::Tree(Species::Maple));
+    click(&mut ed, "Dead tree");
+    assert_eq!(ed.level.objects[0].kind, Kind::DeadTree(Species::Maple));
+    click(&mut ed, "Rocks");
+    click(&mut ed, "River rock");
+    assert_eq!(ed.level.objects[1].kind, Kind::RiverRock);
 }

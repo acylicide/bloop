@@ -1,6 +1,6 @@
 //! Each play session owns an isolated Lua state. Only plain values cross into
 //! the simulation. Never expose the editor, filesystem, or the real globals.
-use crate::{land::LIMIT, level::*};
+use crate::level::*;
 use bevy::math::{Vec2, vec2};
 use mlua::{ChunkMode, Error, Function, HookTriggers, Lua, Result, StdLib, Table};
 
@@ -144,7 +144,7 @@ impl Runtime {
         game.set("interact", input.interact)?;
         game.set("score", play.score)?;
         game.set("total", play.total)?;
-        game.set("surface", format!("{:?}", level.surface(play.pos)))?;
+        game.set("surface", format!("{:?}", play.surface(level, play.pos)))?;
         game.set("objects", self.objects.clone())?;
         let hide = self.lua.create_table()?;
         game.set("hidden", hide.clone())?;
@@ -174,7 +174,8 @@ impl Runtime {
                 Err(Error::runtime(format!("Invalid game.{name}")))
             }
         };
-        let pos = vec2(number("x")?, number("z")?).clamp(-LIMIT, LIMIT);
+        let limit = level.field.limit();
+        let pos = vec2(number("x")?, number("z")?).clamp(-limit, limit);
         let speed = number("speed")?.clamp(0., 8.);
         let lift = number("lift")?.clamp(-3., 10.);
         let message = game

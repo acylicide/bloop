@@ -2824,6 +2824,7 @@ dependencies = [
  "base64",
  "bevy",
  "bevy_egui",
+ "flate2",
  "gltf",
  "image",
  "mlua",

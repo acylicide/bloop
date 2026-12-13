@@ -5,7 +5,8 @@ use crate::{
     land,
     level::*,
     props,
-    terrain::Bridge,
+    rocks::Placement,
+    terrain::{Bridge, Falls, Field},
 };
 use bevy::{
     asset::{load_internal_asset, uuid_handle},
@@ -54,6 +55,14 @@ pub struct Paint {
     player: Vec4,
     #[uniform(1)]
     climate: Vec4,
+    #[uniform(2)]
+    walk_cycle: f32,
+    #[uniform(3)]
+    tracks: [Vec4; 32],
+    #[uniform(4)]
+    weather: Vec4,
+    #[uniform(5)]
+    view_info: Vec4,
 }
 
 impl Material for Paint {
@@ -83,6 +92,8 @@ struct Pixels {
     state: Vec4,
     #[uniform(2)]
     offset: Vec4,
+    #[uniform(3)]
+    weather: Vec4,
 }
 impl Material2d for Pixels {
     fn fragment_shader() -> ShaderRef {
@@ -107,8 +118,11 @@ pub struct Canvas {
 }
 #[derive(Resource, Default)]
 struct Library {
+    rocks: HashMap<usize, (Placement, Option<Handle<Mesh>>)>,
     models: HashMap<(Kind, Effect, u8), Handle<Mesh>>,
     field: Option<std::sync::Arc<crate::terrain::Field>>,
+    surface: Option<std::sync::Arc<Field>>,
+    falls: Vec<Falls>,
     bridges: Vec<Bridge>,
     backgrounds: HashMap<Terrain, Vec<(Handle<Mesh>, bool)>>,
     terrain: Option<Terrain>,
@@ -176,6 +190,7 @@ fn setup(
         scene: scene.clone(),
         state: Vec4::ZERO,
         offset: Vec4::ZERO,
+        weather: Vec4::ZERO,
     });
     commands.spawn((
         Camera2d,
@@ -213,17 +228,33 @@ fn setup(
     commands.init_resource::<Library>();
 }
 
-fn background(terrain: Terrain, meshes: &mut Assets<Mesh>) -> Vec<(Handle<Mesh>, bool)> {
+fn background(
+    terrain: Terrain,
+    extent: Vec2,
+    meshes: &mut Assets<Mesh>,
+    field: Option<&Field>,
+    bridges: &[Bridge],
+    falls: &[Falls],
+) -> Vec<(Handle<Mesh>, bool)> {
     let river = terrain == Terrain::Creek;
-    let mut ground = Batch::default();
-    land::terrain(&mut ground, river);
-    let mut result = vec![(meshes.add(ground.finish()), false)];
-    if terrain != Terrain::Studio {
+    let mut result = Vec::new();
+    if let Some(field) = field {
+        let (ground, decor) = field.scene_mesh(bridges, falls, terrain);
+        result.push((meshes.add(ground), false));
+        if let Some(mesh) = decor {
+            result.push((meshes.add(mesh), true));
+        }
+    } else {
+        let mut ground = Batch::default();
+        land::terrain(&mut ground, river, extent);
+        result.push((meshes.add(ground.finish()), false));
+    }
+    if matches!(terrain, Terrain::Creek | Terrain::Meadow) {
         let mut r = Rng(463977);
         let mut grass = Batch::default();
         let mut decor = Batch::default();
-        land::meadow(&mut grass, &mut decor, &mut r, river);
-        forest::forest(&mut decor, &mut r);
+        land::meadow(&mut grass, &mut decor, &mut r, river, falls, extent);
+        forest::forest(&mut decor, &mut r, extent);
         result.push((meshes.add(grass.finish()), false));
         result.push((meshes.add(decor.finish()), true));
     }
@@ -247,47 +278,78 @@ fn sync_scene(
     let level = &editor.level;
     let paint = MeshMaterial3d(canvas.paint.clone());
     let flat = level.terrain == Terrain::Flat;
+    let hidden = editor.play.as_ref().map(|g| g.hidden.as_slice());
+    let falls = || Falls::active(level, hidden);
     let bridges = || {
         level
             .objects
             .iter()
-            .filter(|o| o.kind == Kind::Bridge && o.visible && o.role == Role::Scenery)
-            .map(|o| Bridge {
+            .enumerate()
+            .filter(|(i, o)| {
+                o.kind == Kind::Bridge
+                    && o.visible
+                    && o.role == Role::Scenery
+                    && !hidden.is_some_and(|h| h[*i])
+            })
+            .map(|(_, o)| Bridge {
                 center: o.pos(),
                 rotation: Vec2::from_angle(o.yaw.to_radians()),
                 scale: o.scale,
                 extra: o.extra_half(),
             })
     };
-    if lib.terrain != Some(level.terrain)
-        || (flat && bridges().ne(lib.bridges.iter().copied()))
+    let resized = lib
+        .field
+        .as_ref()
+        .is_none_or(|old| old.size() != level.field.size());
+    if resized {
+        lib.backgrounds.clear();
+    }
+    if resized
+        || lib.terrain != Some(level.terrain)
+        || falls().ne(lib.falls.iter().copied())
+        || ((flat || !lib.falls.is_empty()) && bridges().ne(lib.bridges.iter().copied()))
         || (flat
             && lib
                 .field
                 .as_ref()
                 .is_none_or(|old| !std::sync::Arc::ptr_eq(old, &level.field)))
     {
+        lib.rocks.clear();
         for entity in lib.scenery.drain(..) {
             commands.entity(entity).despawn();
         }
-        if flat {
-            lib.field = Some(level.field.clone());
-            lib.bridges.clear();
-            lib.bridges.extend(bridges());
-            let (ground, decor) = level.field.mesh(&lib.bridges);
-            let mut parts = vec![(meshes.add(ground), false)];
-            if let Some(mesh) = decor {
-                parts.push((meshes.add(mesh), true));
-            }
-            lib.backgrounds.insert(Terrain::Flat, parts);
-        }
-        let parts = lib
-            .backgrounds
-            .entry(level.terrain)
-            .or_insert_with(|| background(level.terrain, &mut meshes));
+        lib.field = Some(level.field.clone());
+        lib.falls = falls().collect();
+        lib.bridges = bridges().collect();
+        lib.surface = Field::with_falls(level, &lib.falls);
+        let parts = if let Some(field) = &lib.surface {
+            background(
+                level.terrain,
+                level.field.extent(),
+                &mut meshes,
+                Some(field),
+                &lib.bridges,
+                &lib.falls,
+            )
+        } else {
+            lib.backgrounds
+                .entry(level.terrain)
+                .or_insert_with(|| {
+                    background(
+                        level.terrain,
+                        level.field.extent(),
+                        &mut meshes,
+                        None,
+                        &[],
+                        &[],
+                    )
+                })
+                .clone()
+        };
         for (mesh, shadow) in parts {
-            let mut item = commands.spawn((Mesh3d(mesh.clone()), paint.clone()));
-            if !*shadow {
+            let mut item = commands.spawn((Mesh3d(mesh), paint.clone()));
+            if !shadow {
                 item.insert(NotShadowCaster);
             }
             lib.scenery.push(item.id());
@@ -295,20 +357,35 @@ fn sync_scene(
         lib.terrain = Some(level.terrain);
     }
     while lib.instances.len() > level.objects.len() {
+        lib.rocks.remove(&(lib.instances.len() - 1));
         commands.entity(lib.instances.pop().unwrap().0).despawn();
     }
     let t = editor.elapsed;
     let mut bloom = None;
     for (i, obj) in level.objects.iter().enumerate() {
-        let mesh = match obj.kind {
+        let fitted = if obj.kind.is_rock() && obj.role == Role::Scenery {
+            let placement = Placement::from(obj);
+            if lib.rocks.get(&i).is_none_or(|(old, _)| *old != placement) {
+                let mesh = placement
+                    .fitted(lib.surface.as_deref(), level.terrain)
+                    .map(|m| meshes.add(m));
+                lib.rocks.insert(i, (placement, mesh));
+            }
+            lib.rocks[&i].1.as_ref()
+        } else {
+            lib.rocks.remove(&i);
+            None
+        };
+        let mesh = fitted.unwrap_or_else(|| match obj.kind {
             Kind::Imported(k) => &level.assets[k].mesh,
             kind => lib
                 .models
                 .entry((kind, obj.effect, obj.extensions))
                 .or_insert_with(|| meshes.add(props::mesh(kind, obj.effect, obj.extensions))),
-        };
+        });
         let mut tf = obj.transform();
-        tf.translation.y += level.height(obj.pos()) + obj.bob_offset(t, i);
+        tf.translation.y +=
+            lib.surface.as_ref().map_or(0., |f| f.height(obj.pos())) + obj.bob_offset(t, i);
         let mut visible = obj.visible;
         // Pack per-instance appearance without cloning meshes or materials.
         // Untagged terrain has tag zero, so store the inverse tint.
@@ -335,13 +412,11 @@ fn sync_scene(
                 }
             }
             if game.player == i {
-                let step = if game.walking { game.stride.sin() } else { 0. };
+                let step = game.walk_cycle();
                 tf.translation = at(
                     game.pos,
-                    obj.position[1]
-                        + game
-                            .deck_height(level, game.pos)
-                            .unwrap_or_else(|| level.height(game.pos))
+                    game.offset
+                        + game.floor
                         + game.lift
                         + 0.11 * step.abs()
                         + 0.024 * (t * 3.1).sin(),
@@ -480,7 +555,9 @@ fn camera(
         proj.scale = 0.5 / density;
     }
     let focus = editor.snapped_focus();
-    rig.1.translation = CAMERA_OFFSET + at(focus, 0.);
+    // At map scale the near edge can extend behind the usual camera.
+    let distance = (grid.y as f32 / density * (0.8 / 1.2) + 10.).max(CAMERA_OFFSET.length());
+    rig.1.translation = CAMERA_OFFSET.normalize() * distance + at(focus, 0.);
     let level = &editor.level;
     let hero = editor
         .play
@@ -488,13 +565,28 @@ fn camera(
         .map(|p| p.pos)
         .or_else(|| level.player().map(|i| level.objects[i].pos()))
         .unwrap_or(Vec2::splat(500.));
+    let weather = vec4(level.rain, level.snowfall, level.storm, level.fog) * 0.5;
+    let hero_y = level.player().map_or(0., |i| {
+        editor.play.as_ref().map_or_else(
+            || level.objects[i].position[1] + level.height(hero),
+            |g| g.floor + g.offset + g.lift,
+        )
+    });
     for (handle, actor) in [
         (&canvas.paint, 0.),
         (&canvas.actor, 1.),
         (&canvas.selected, 2.),
     ] {
         let m = materials.paint.get_mut(handle).unwrap();
+        m.weather = weather;
+        m.view_info = vec4(hero_y, density, 0., 0.);
+        m.tracks = editor.play.as_ref().map_or([Vec4::ZERO; 32], |g| g.tracks);
         m.player = vec4(hero.x, hero.y, actor, time.elapsed_secs());
+        m.walk_cycle = if handle == &canvas.actor {
+            editor.play.as_ref().map_or(0., Play::walk_cycle)
+        } else {
+            0.
+        };
         m.climate = vec4(
             level.wind,
             level.haze,
@@ -511,5 +603,11 @@ fn camera(
         level.beams,
         density,
     );
-    p.offset = vec4(focus.x, focus.y, 0., 0.);
+    let amount = if level.fireflies {
+        f32::from(level.firefly_amount) / 100.
+    } else {
+        0.
+    };
+    p.weather = weather;
+    p.offset = vec4(focus.x, focus.y, amount, level.lightning);
 }

@@ -9,7 +9,7 @@ use bevy::{
     window::{FileDragAndDrop, WindowCloseRequested},
 };
 use std::{
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
@@ -21,12 +21,17 @@ pub enum Action {
     Demo,
     Open(Option<PathBuf>),
     Save(bool),
+    CopyCode,
+    PasteCode,
     Import(Option<PathBuf>),
     Exit,
 }
 impl Action {
     pub fn replaces_level(&self) -> bool {
-        matches!(self, Self::New | Self::Demo | Self::Open(_) | Self::Exit)
+        matches!(
+            self,
+            Self::New | Self::Demo | Self::Open(_) | Self::PasteCode | Self::Exit
+        )
     }
 }
 enum Response {
@@ -34,9 +39,51 @@ enum Response {
     Saved(PathBuf, Level),
     Imported(AssetFile, Decoded),
     Cancelled,
+    Code(String),
+    Shared(Level, Vec<Decoded>),
 }
 type Job = Result<Response, String>;
 const LEVEL_LIMIT: u64 = 64 * 1024 * 1024;
+const PREFIX: &str = "MINI1:";
+const CODE_LIMIT: usize = 1024 * 1024;
+
+fn encode_code(level: &Level) -> Result<String, String> {
+    level.validate()?;
+    let data = serde_json::to_vec(level).map_err(|e| e.to_string())?;
+    if data.len() as u64 > LEVEL_LIMIT {
+        return Err("Level exceeds 64 MiB".into());
+    }
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&data).map_err(|e| e.to_string())?;
+    let bytes = encoder.finish().map_err(|e| e.to_string())?;
+    if PREFIX.len() + bytes.len().div_ceil(3) * 4 > CODE_LIMIT {
+        return Err("Code too large. Share the saved .mini.json file instead.".into());
+    }
+    Ok(format!("{PREFIX}{}", STANDARD.encode(bytes)))
+}
+
+fn decode_code(text: &str) -> Job {
+    let code = text.trim();
+    if code.len() > CODE_LIMIT {
+        return Err("Level code exceeds 1 MiB".into());
+    }
+    let payload = code
+        .strip_prefix(PREFIX)
+        .ok_or("Copy a MINI1 level code first")?;
+    let bytes = STANDARD.decode(payload).map_err(|_| "Invalid level code")?;
+    let mut decoder = flate2::bufread::GzDecoder::new(bytes.as_slice());
+    let mut data = Vec::new();
+    decoder
+        .by_ref()
+        .take(LEVEL_LIMIT + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| "Damaged or incomplete level code")?;
+    if !decoder.into_inner().is_empty() {
+        return Err("Unexpected data after level code".into());
+    }
+    let (level, decoded) = decode_level(&data)?;
+    Ok(Response::Shared(level, decoded))
+}
 fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     let len = path.metadata().map_err(|e| e.to_string())?.len();
     if len > limit {
@@ -126,6 +173,7 @@ fn launch(
 fn run(action: Action, level: Level, path: Option<PathBuf>) -> Job {
     let dialog = || rfd::FileDialog::new().add_filter("MiniEngine level", &["json"]);
     match action {
+        Action::CopyCode => return encode_code(&level).map(Response::Code),
         Action::Open(path) => {
             if let Some(path) = path.or_else(|| dialog().pick_file()) {
                 return open(path);
@@ -185,6 +233,7 @@ pub struct Worker(Option<std::sync::Mutex<mpsc::Receiver<Job>>>);
 pub fn files(
     mut editor: ResMut<Editor>,
     mut worker: Local<Worker>,
+    mut clipboard: ResMut<bevy_egui::EguiClipboard>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut drops: MessageReader<FileDragAndDrop>,
     mut close: MessageReader<WindowCloseRequested>,
@@ -220,7 +269,7 @@ pub fn files(
                 let i = ed.level.assets.len();
                 ed.level.assets.push(Arc::new(asset));
                 ed.add(Kind::Imported(i));
-                ed.imports_only = true;
+                ed.shelf = crate::editor::Shelf::Imported;
             }
             Ok(Response::Opened(path, mut level, decoded)) => {
                 attach(&mut level, decoded, &mut meshes);
@@ -230,6 +279,19 @@ pub fn files(
             Ok(Response::Saved(path, level)) => {
                 ed.saved(path, level);
                 ed.status = "Level saved".into();
+            }
+            Ok(Response::Code(code)) => {
+                clipboard.set_text(&code);
+                ed.status = if clipboard.get_text().as_deref() == Some(&code) {
+                    format!("Level code copied ({} characters)", code.len())
+                } else {
+                    "Could not copy level code".into()
+                };
+            }
+            Ok(Response::Shared(mut level, decoded)) => {
+                attach(&mut level, decoded, &mut meshes);
+                *ed = Editor::from_code(level);
+                ed.status = "Shared level opened. Save to keep a copy.".into();
             }
             Ok(Response::Cancelled) => ed.status = "Ready".into(),
             Err(e) => ed.status = format!("Error · {e}"),
@@ -251,8 +313,14 @@ pub fn files(
             ed.busy = true;
             ed.status = "Working…".into();
             worker.0 = Some(std::sync::Mutex::new(rx));
+            let paste = matches!(action, Action::PasteCode).then(|| clipboard.get_text());
             thread::spawn(move || {
-                let _ = tx.send(run(action, level, path));
+                let result = match paste {
+                    Some(Some(text)) => decode_code(&text),
+                    Some(None) => Err("No clipboard text available".into()),
+                    None => run(action, level, path),
+                };
+                let _ = tx.send(result);
             });
         }
     }
@@ -283,7 +351,20 @@ fn portable_level_roundtrip_and_overwrite() {
     assert_eq!(ed.level.light, Light::Sunset);
     assert_eq!(ed.level.assets[0].bounds, vec3(1., 2., 0.04));
     assert_eq!(ed.level.objects, level.objects);
+    let code = encode_code(&level).unwrap();
+    let Response::Shared(shared, decoded) = decode_code(&code).unwrap() else {
+        panic!()
+    };
+    assert_eq!(decoded.len(), 1);
+    let mut copy = Editor::from_code(shared);
+    assert!(copy.path.is_none() && copy.dirty());
+    assert_eq!(copy.level.objects, level.objects);
+    copy.action(Action::PasteCode);
+    assert!(copy.confirm.is_some());
+    assert!(decode_code(&code[..code.len() - 4]).is_err());
+    assert!(decode_code("MINI2:abc").is_err());
     level.version = 0;
+    assert!(encode_code(&level).is_err());
     assert!(save(&path, &level).is_err());
     assert!(open(path).is_ok());
 }

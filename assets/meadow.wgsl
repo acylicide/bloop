@@ -11,6 +11,13 @@
 // Wind strength, haze, studio floor and reference sampling mode.
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var<uniform> climate: vec4<f32>;
 
+@group(#{MATERIAL_BIND_GROUP}) @binding(2) var<uniform> walk_cycle: f32;
+@group(#{MATERIAL_BIND_GROUP}) @binding(3) var<uniform> tracks:array<vec4<f32>,32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(4) var<uniform> weather:vec4<f32>;
+// Player floor and logical pixels per unit.
+@group(#{MATERIAL_BIND_GROUP}) @binding(5) var<uniform> view_info:vec4<f32>;
+
+const SOLID = 0u;
 const GROUND = 1u;
 const GRASS = 2u;
 const LEAF = 3u;
@@ -24,6 +31,15 @@ const WOOD = 10u;
 const FIREFLY = 11u;
 const PETAL_FALL = 12u;
 const RAIN = 13u;
+const BOOT = 14u;
+const SNOW = 15u;
+const CASCADE = 16u;
+const FOAM = 17u;
+const SPRAY = 18u;
+
+fn particle(kind: u32) -> bool {
+    return kind >= FIREFLY && kind <= RAIN;
+}
 
 @vertex
 fn vertex(v: Vertex) -> VertexOutput {
@@ -34,8 +50,42 @@ fn vertex(v: Vertex) -> VertexOutput {
     let tag = mesh_functions::get_tag(v.instance_index);
     let tint = vec3(1.0) - unpack4x8unorm(tag).rgb;
     let speed = f32(tag >> 24u) * 0.01;
-    let time = select(player.w, player.w * speed, kind >= FIREFLY);
-    if kind >= FIREFLY {
+    let time = select(player.w, player.w * speed, particle(kind));
+    if kind == SNOW && v.uv.y>0. {
+        var compression=0.;
+        for(var i=0u;i<32u;i++){
+            let foot=tracks[i];
+            let d=p.xz-foot.xy;
+            if dot(d,d)<0.04 && dot(foot.zw,foot.zw)>0.5 {
+                compression=max(compression,1.-smoothstep(0.42,1.22,sole(d,foot.zw)));
+            }
+        }
+        p.y-=0.076*compression;
+    }
+    if kind == CASCADE {
+        let drop = smoothstep(1.35,4.7,v.uv.y);
+        p += matrix[2] * (drop*0.036*sin(v.position.x*14.+v.uv.y*4.-time*9.));
+        // The last row meets the brush waterline even on stretched cliffs.
+        p.y = mix(p.y,-0.23,smoothstep(4.4,4.75,v.uv.y));
+    }
+    if kind == FOAM || kind == SPRAY {
+        let size = length(matrix[0].xyz);
+        p.y = -0.215 + v.position.y*size;
+        if kind == FOAM {
+            p.y += size*0.044*sin(time*5.2+v.position.x*11.+v.position.z*8.);
+            p += matrix[2]*(0.052*sin(time*4.+v.position.x*8.));
+        } else {
+            let age = fract(v.uv.y+time*(1.12+0.69*fract(v.uv.y*27.)));
+            p.y += size*age*(1.-age)*(0.65+1.54*fract(v.uv.y*31.));
+            p += matrix[2]*(age*0.49)+matrix[0]*(age*0.26*sin(v.uv.y*46.));
+        }
+    }
+    if kind == BOOT {
+        let step = sign(v.position.x) * walk_cycle;
+        let local = v.position + vec3(0., 0.14 * max(step, 0.), 0.21 * step);
+        p = mesh_functions::mesh_position_local_to_world(matrix, vec4(local, 1.));
+    }
+    if particle(kind) {
         let seed = v.uv.y;
         let phase = seed * 137.0 + time;
         var local = v.position;
@@ -45,17 +95,18 @@ fn vertex(v: Vertex) -> VertexOutput {
             local.z += 0.2*cos(phase);
         } else {
             let rain = kind == RAIN;
-            let age = fract(seed + time * select(0.27,1.96,rain));
+            let age = fract(seed + time * select(0.27,3.8+0.91*fract(seed*11.),rain));
             local.y += (1.0-age-seed)*2.2;
-            local.x += select(0.31*sin(phase*2.2),-0.34*age,rain);
+            local.x += select(0.31*sin(phase*2.2),climate.x*0.16*(1.1-local.y),rain);
         }
         p = mesh_functions::mesh_position_local_to_world(matrix, vec4(local,1.0));
     }
     if kind == GRASS || kind == LEAF {
-        let wind = climate.x * (sin(p.x*1.1 + p.z*0.68 + time*2.7) + 0.42*sin(time*3.4 - p.z*2.3));
+        let gust = weather.z*(0.74+0.53*sin(time*1.7-p.x*0.72));
+        let wind = climate.x * (gust + sin(p.x*1.1 + p.z*0.68 + time*2.7) + 0.42*sin(time*3.4 - p.z*2.3));
         if kind == GRASS {
             let away = p.xz-player.xy;
-            let push = 1.0-smoothstep(0.13,0.82,length(away));
+            let push = (1.0-smoothstep(0.13,0.82,length(away)))*(1.-smoothstep(0.55,1.,abs(p.y-view_info.x)));
             p.x += v.uv.y * (wind*0.065 + away.x*push*0.8);
             p.y -= v.uv.y * push * 0.12;
             p.z += v.uv.y * away.y*push*0.8;
@@ -71,10 +122,17 @@ fn vertex(v: Vertex) -> VertexOutput {
     out.world_position = p;
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal,v.instance_index);
     out.color = vec4(v.color.rgb * tint, speed);
+    if kind == CASCADE { out.color.a = v.position.x; }
     out.uv = v.uv;
     return out;
 }
 
+fn sole(delta:vec2<f32>,dir:vec2<f32>)->f32{
+    let q=vec2(dot(delta,vec2(-dir.y,dir.x)),dot(delta,dir));
+    let toe=length((q-vec2(0.,0.046))/vec2(0.099,0.113));
+    let heel=length((q+vec2(0.,0.064))/vec2(0.081,0.086));
+    return min(toe,heel);
+}
 fn hash(p:vec2<f32>)->f32{
     var t=fract(vec3(p.xyx)*vec3(0.1031,0.11369,0.13787));
     t+=dot(t,t.yzx+19.19);
@@ -103,12 +161,16 @@ fn grassland(p:vec2<f32>,path:f32)->vec3<f32>{
     return mix(vec3(0.36,0.635,0.235),vec3(0.724,0.845,0.292),bands(region+fleck*0.19-0.11,4.));
 }
 
+fn water_palette(depth:f32,reflected:f32)->vec3<f32>{
+    return mix(vec3(0.322,0.855,0.761),vec3(0.097,0.553,0.651),bands(depth*0.85+reflected*0.29,4.));
+}
+
 fn brook(p:vec2<f32>,bank:f32,t:f32)->vec3<f32>{
     let current = p*vec2(3.1,14.4)+vec2(0.25*sin(p.y*6.0+t),-t*1.05);
     let ripples = noise(current);
     let depth = smoothstep(0.,1.22,bank+0.24*(ripples-0.5));
     let reflected = noise(p*1.8+vec2(0.0,0.4*ripples));
-    var c = mix(vec3(0.322,0.855,0.761),vec3(0.097,0.553,0.651),bands(depth*0.85+reflected*0.29,4.));
+    var c = water_palette(depth,reflected);
     if bank < 0.097 + 0.092*ripples { c = vec3(0.75,0.97,0.81); }
     if ripples>0.79 || noise(current*vec2(0.59,1.21)-t*0.3)>0.885 {
         c=mix(c,vec3(0.84,1.,0.97),0.86);
@@ -124,6 +186,65 @@ fn shade(c:vec3<f32>,light:f32)->vec3<f32>{
     return mix(dark,sun,bands(light,4.));
 }
 
+// Sample world-space curtains along the orthographic view ray. A roof or
+// tree occludes the layers behind it. The closest layer fades in at the
+// surface and the far end of each ray fades out between slices.
+fn precipitation(p:vec3<f32>,t:f32,wind:f32,rain:f32,snow:f32,base:vec3<f32>)->vec3<f32>{
+    var c=base;
+    let pixel=1./max(10.,view_info.y);
+    let slice=floor(p.z/2.2);
+    for(var i=1;i<=5;i++){
+        let k=slice+f32(i);
+        let seed=hash(vec2(k,8.19));
+        let z=k*2.2;
+        let dz=z-p.z;
+        let h=p.y+0.75*dz;
+        let fade=smoothstep(0.,0.46,dz)*(1.-smoothstep(8.8,11.,dz))*(1.-smoothstep(6.5,10.,h));
+        let drift=wind*(0.62+0.73*seed);
+        if rain>0. {
+            let speed=8.6+seed*4.8;
+            let grid=vec2(p.x-drift*t+17.1*k,h+speed*t)*vec2(1.95,0.46);
+            let id=floor(grid);
+            let r=hash(id+17.4);
+            let d=(fract(grid)-vec2(0.18+0.64*hash(id),0.17+0.66*hash(id+6.32)))/vec2(1.95,0.46);
+            let width=max(0.009+seed*0.006,pixel*0.56);
+            let len=0.125+0.18*hash(id+37.);
+            let streak=(1.-smoothstep(width*0.45,width*1.35,abs(d.x+d.y*drift/speed)))
+                *(1.-smoothstep(0.32*len,len,abs(d.y)))*(0.8-0.2*d.y/len);
+            if r<rain*0.82 {
+                c=mix(c,vec3(0.84,0.93,1.),clamp(streak,0.,1.)*fade*(0.49+seed*0.38));
+            }
+        }
+        if snow>0. {
+            let gust=drift*(t*0.56+0.17*sin(t*1.2+seed*6.));
+            let grid=vec2(p.x-gust+13.8*k,h+(0.67+seed*0.72)*t)*vec2(1.26,1.);
+            let id=floor(grid);
+            let r=hash(id+8.94);
+            let phase=t*(1.34+seed)+r*47.;
+            let d=fract(grid)-vec2(0.23+0.54*hash(id)+0.15*sin(phase),0.16+0.68*hash(id+3.1)+0.064*cos(phase));
+            let size=max(pixel*0.67,0.012+0.028*seed)*(0.75+0.55*hash(id+6.));
+            let flake=1.-smoothstep(size*0.63,size*1.24,length(d)*0.8);
+            if r<snow*0.69 {
+                c=mix(c,vec3(0.96,0.985,1.),flake*fade*(0.61+seed*0.38));
+            }
+        }
+    }
+    return c;
+}
+
+fn raindrops(p:vec2<f32>,t:f32,rain:f32,water:bool)->f32{
+    let grid=p*select(2.9,1.84,water);
+    let id=floor(grid);
+    let cycle=t*select(4.5,2.4,water)+hash(id);
+    let seed=id+floor(cycle)*13.2;
+    if hash(seed+3.)>rain*0.59 {return 0.;}
+    let age=fract(cycle);
+    let d=fract(grid)-vec2(0.32+0.36*hash(seed),0.32+0.36*hash(seed+9.));
+    let radius=age*select(0.19,0.34,water);
+    let edge=abs(length(d)-radius);
+    return (1.-age)*(1.-smoothstep(0.013,0.075,edge));
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let kind=u32(round(in.uv.x));
@@ -131,11 +252,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let v=position_world_to_view(p);
     let n=normalize(in.world_normal);
     let t=player.w;
-    let hero=kind==HERO || kind==RIBBON;
+    let hero=kind==HERO || kind==RIBBON || kind==BOOT;
     let delta=p.xz-player.xy;
     // Open a dithered sightline when the character walks behind a trunk.
-    let gap=length(vec2(delta.x,0.8*(p.y-0.89)-0.6*delta.y));
-    if player.z<0.5 && !hero && kind!=GROUND && kind!=SPARK && delta.y>0.43 && gap<1.46 && p.y>0.38 {
+    let gap=length(vec2(delta.x,0.8*(p.y-view_info.x-0.89)-0.6*delta.y));
+    let in_front=0.8*delta.y + 0.6*(p.y-view_info.x-0.89);
+    let overhead=p.y>view_info.x+1.68 && delta.y > -0.63;
+    if player.z<0.5 && !hero && kind!=GROUND && kind!=SNOW && kind!=SPARK && (in_front>0.34 || overhead) && gap<1.46 && p.y>view_info.x+0.38 {
         let grid=floor(vec2(p.x,0.8*p.y-0.6*p.z)*20.);
         if gap<0.93 || hash(grid)>smoothstep(0.93,1.46,gap){discard;}
     }
@@ -147,7 +270,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let breeze=vec2(0.085*sin(t*0.76+projected.y),0.047*cos(t+projected.x));
     let canopy=noise(projected*0.48+breeze)*0.63+noise(projected*1.95+breeze)*0.27+noise(projected*6.)*0.1;
     let dapple=smoothstep(0.36,0.47,canopy+0.02*p.y);
-    let lit=shadow*(0.39+0.61*dapple);
+    let rain=max(weather.x,weather.z);
+    let cloud=clamp(rain*0.85+weather.y*0.59+weather.w*0.31,0.,1.);
+    let lit=mix(shadow*(0.39+0.61*dapple),0.27+0.26*shadow,cloud);
     var color=in.color.rgb;
     var l=0.135+lit*(0.44+0.55*diffuse)+0.085*diffuse;
     // Sample sun visibility in the air between this surface and the viewer.
@@ -185,11 +310,64 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     } else if kind==WATER {
         color=brook(p.xz,in.uv.y,t);
         l=0.31+shadow*0.5+0.11*dapple;
+        if in.color.r<1. {
+            let ripple=noise(p.xz*7.4+t*0.62);
+            let dist=in.color.r+0.076*(ripple-0.5);
+            let rings=smoothstep(0.82,0.98,sin(dist*28.-t*6.7));
+            let bubbles=1.-smoothstep(0.08,0.39,dist+ripple*0.11);
+            let wake=clamp(bubbles+rings*(1.-in.color.r)*smoothstep(0.22,0.61,ripple),0.,1.);
+            color=mix(color,vec3(0.82,1.,0.93),wake);
+            l+=wake*0.32;
+        }
+    } else if kind==CASCADE {
+        let x=in.color.a;
+        let flow=in.uv.y;
+        let lane=noise(vec2(x*8.,flow*0.49-t*0.94));
+        let streak=noise(vec2(x*24.+lane*0.86,flow*2.15-t*6.8));
+        let depth=0.22+lane*0.64;
+        color=water_palette(depth,streak)*in.color.rgb;
+        let lip=1.-smoothstep(0.,0.22,abs(flow-1.6)+0.14*lane);
+        let froth=smoothstep(3.83,4.8,flow+streak*0.35);
+        let strands=bands(smoothstep(0.57,0.90,streak*0.84+lane*0.16),4.);
+        color=mix(color,vec3(0.85,1.,0.95),clamp(0.66*lip+froth+0.73*strands,0.,1.));
+        l=0.53+shadow*0.32+0.09*dapple;
     } else if kind==PETAL {
         l=0.65+0.35*lit;
     }
     color=shade(color,l);
-    if player.z<0.5 && p.y<0.31 && !hero {
+    if kind==SNOW || (kind==GROUND && in.color.r<0.99) {
+        let soil=color;
+        let grain=hash(floor(p.xz*32.));
+        let powder=noise(p.xz*2.1)*0.58+noise(p.xz*6.6)*0.42;
+        let light=bands(0.08+lit*0.64+diffuse*0.16+(powder-0.5)*0.25,6.);
+        color=mix(vec3(0.54,0.68,0.85),vec3(1.,0.99,0.965),light);
+        color+=0.041*bands(grain,3.);
+        if grain>0.986 && lit>0.6 {color+=0.13;}
+        if kind==GROUND {
+            // Feather snow into neighboring cells in small uneven clumps.
+            let coverage=1.-in.color.r+(noise(p.xz*12.)-0.5)*0.28;
+            color=mix(soil,color,smoothstep(0.19,0.31,coverage));
+        }
+    }
+    if kind==SNOW {
+        var dent=0.;
+        var rim=0.;
+        for(var i=0u;i<32u;i++){
+            let foot=tracks[i];
+            let d=p.xz-foot.xy;
+            if dot(d,d)<0.04 && dot(foot.zw,foot.zw)>0.5 {
+                let r=sole(d,foot.zw);
+                dent=max(dent,(1.-smoothstep(0.67,1.,r))*(0.31+dot(d,vec2(0.88,-0.77))));
+                rim=max(rim,0.12*(1.-smoothstep(0.,0.25,abs(r-1.04))));
+            }
+        }
+        color=color*(1.-dent*vec3(1.,0.82,0.55))+rim;
+    }
+    if kind==FOAM || kind==SPRAY {
+        let bubbles=noise(p.xz*15.+vec2(0.,-t*3.1));
+        color=mix(vec3(0.39,0.80,0.79),in.color.rgb,bands(0.53+0.29*n.y+0.38*bubbles,4.));
+    }
+    if player.z<0.5 && abs(p.y-view_info.x)<0.31 && !hero {
         let contact=smoothstep(0.12,0.59,length(delta));
         color*=0.54+contact*0.46;
     }
@@ -208,12 +386,39 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color=in.color.rgb;
         tag=0.5;
     }
-    if kind >= FIREFLY {
+    if particle(kind) {
         color = in.color.rgb;
         if kind == FIREFLY {
             color *= 0.8 + 0.2*sin(t*in.color.a*3.1+in.uv.y*137.);
             tag=0.5;
         }
+    }
+    if rain>0. && n.y>0.56 && (kind==WATER || kind==GROUND || kind==WOOD || kind==SOLID) {
+        let wet=rain*smoothstep(0.21,0.86,noise(p.xz*2.2));
+        if kind!=WATER {color*=1.-wet*vec3(0.21,0.16,0.09);}
+        let splash=raindrops(p.xz,t,rain,kind==WATER);
+        color=mix(color,vec3(0.78,0.93,0.97),splash*select(0.48,0.84,kind==WATER));
+    }
+    if weather.y>0. && (kind==LEAF || kind==WOOD || kind==SOLID || kind==GRASS || kind==GROUND) {
+        // A light dusting on exposed upper faces. Only painted snow is deep
+        // enough to change the walkable surface and hold impressions.
+        let up=select(smoothstep(0.31,0.94,n.y),in.uv.y,kind==GRASS);
+        let cover=noise(p.xz*2.7+p.y)*0.64+noise(p.xz*9.1)*0.36;
+        let dust=smoothstep(0.89,1.15,cover+weather.y*0.68)*up;
+        let frost=mix(vec3(0.54,0.70,0.85),vec3(0.97,0.98,1.),lit);
+        color=mix(color,frost,dust*weather.y*select(0.6,0.96,kind==LEAF || kind==WOOD));
+    }
+    if weather.w>0. {
+        let drift=vec2(t*climate.x*0.18,t*0.038);
+        let bankMist=noise(p.xz*0.29-drift)*0.66+noise(p.xz*0.66-drift*1.43)*0.34;
+        let low=1.-smoothstep(0.,3.7,p.y+0.86-1.82*bankMist);
+        let depth=smoothstep(21.,41.,-v.z);
+        let density=weather.w*(depth*1.38+low*bankMist*0.72)*smoothstep(17.,31.,-v.z);
+        let fog=mix(vec3(0.74,0.84,0.87),vec3(0.56,0.67,0.74),rain);
+        color=mix(color,fog,(1.-exp(-density))*select(1.,0.44,hero));
+    }
+    if rain>0. || weather.y>0. {
+        color=precipitation(p,t,climate.x*(1.65+weather.z*1.52),rain,weather.y,color);
     }
     if player.z>1.5 { tag=0.02; }
     // The alpha channel carries pixel-outline IDs into the resolve pass.

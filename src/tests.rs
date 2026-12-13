@@ -5,6 +5,22 @@ use level::*;
 use std::io::Cursor;
 
 #[test]
+fn ambient_fireflies_preserve_old_levels_and_disabled_amount() {
+    let mut level: Level =
+        serde_json::from_str(include_str!("../levels/sunmeadow.mini.json")).unwrap();
+    assert!(level.fireflies);
+    assert_eq!(level.firefly_amount, 100);
+    assert_eq!(level.lightning, 1.);
+    level.fireflies = false;
+    level.firefly_amount = 175;
+    let saved = serde_json::to_string(&level).unwrap();
+    assert_eq!(serde_json::from_str::<Level>(&saved).unwrap(), level);
+    level.validate().unwrap();
+    level.firefly_amount = 201;
+    assert!(level.validate().is_err());
+}
+
+#[test]
 fn sunmeadow_plays_from_the_embedded_level_and_restarts() {
     use KeyCode::*;
     use std::{path::Path, time::Duration};
@@ -815,5 +831,403 @@ fn extended_props_follow_rotation_and_scale() {
         }
         let mesh = props::mesh(kind, Effect::default(), 6);
         assert!(mesh.count_vertices() > 0);
+    }
+}
+
+#[test]
+fn snowy_walk_and_weather_roundtrip() {
+    let mut level = Level::empty();
+    level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+    terrain::Stroke::new(&level.field, Vec2::ZERO).apply(
+        &mut level.field,
+        Vec2::ZERO,
+        terrain::Brush::Paint(terrain::Surface::Snow),
+        2.,
+        1.,
+    );
+    level.rain = 0.4;
+    level.snowfall = 1.;
+    level.storm = 0.3;
+    level.lightning = 0.6;
+    level.fog = 0.8;
+    assert_eq!(level.height(Vec2::ZERO), 0.23);
+    let mut play = Play::start(&level).unwrap();
+    play.walk(&level, Vec2::X);
+    assert!(play.tracks[0].y * play.tracks[1].y < 0.);
+    assert_eq!(
+        serde_json::from_str::<Level>(&serde_json::to_string(&level).unwrap()).unwrap(),
+        level
+    );
+    level.fog = 3.;
+    assert!(level.validate().is_err());
+    level.fog = 0.;
+    level.lightning = -1.;
+    assert!(level.validate().is_err());
+}
+
+#[test]
+fn high_path_supports_two_crossing_routes() {
+    let mut level = Level::empty();
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, vec2(-3.2, 0.)));
+    level.objects.push(Object::new(Kind::Path, Vec2::ZERO));
+    let mut play = Play::start(&level).unwrap();
+    play.walk(&level, Vec2::X * 3.2);
+    assert_eq!(play.deck_height(&level, play.pos), Some(2.4));
+    play.walk(&level, Vec2::X * 3.2);
+    assert!(play.pos.x > 3.);
+    level.objects[0].position = [0., 0., -2.];
+    let mut play = Play::start(&level).unwrap();
+    play.walk(&level, Vec2::Y * 2.);
+    assert_eq!(play.deck_height(&level, play.pos), None);
+    play.walk(&level, Vec2::Y * 2.);
+    assert!(play.pos.y > 1.9);
+}
+
+#[test]
+fn waterfall_carves_a_rotated_basin_and_restores_the_original_field() {
+    use terrain::{Brush, Stroke, Surface};
+    let mut level = Level::empty();
+    let mut fall = Object::new(Kind::Waterfall, Vec2::ZERO);
+    fall.yaw = 90.;
+    fall.scale = 1.5;
+    level
+        .objects
+        .extend([Object::new(Kind::Traveler, Vec2::X * 5.), fall]);
+    let p = Vec2::X * 2.;
+    Stroke::new(&level.field, p).apply(&mut level.field, p, Brush::Raise, 1., 0.6);
+    level.script = "function update(dt,g) g.hidden[2] = g.space end".into();
+    let original = level.field.clone();
+    let mut game = Play::start(&level).unwrap();
+    assert_eq!(game.surface(&level, p), Surface::Water);
+    assert_eq!(game.surface(&level, -p), Surface::Ground);
+    game.walk(&level, -Vec2::X * 4.);
+    assert!(game.pos.x > 3.);
+    game.update(
+        &level,
+        script::Input {
+            space: true,
+            ..default()
+        },
+    );
+    assert_eq!(game.surface(&level, p), Surface::Ground);
+    game.walk(&level, p - game.pos);
+    assert!((game.floor - 0.6).abs() < 0.001);
+    assert_eq!(level.field, original);
+    game.update(&level, default());
+    assert_eq!(game.surface(&level, p), Surface::Water);
+    assert_eq!(game.floor, 0.);
+}
+
+#[test]
+fn rotating_a_cave_rotates_the_opening_and_overhang_has_one_wall() {
+    let mut level = Level::empty();
+    let mut cave = Object::new(Kind::Cave, Vec2::ZERO);
+    cave.yaw = 90.;
+    level
+        .objects
+        .extend([Object::new(Kind::Traveler, -Vec2::X * 3.), cave]);
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, Vec2::X * 6.);
+    assert!(game.pos.x > 2.9);
+    level.objects[0].position = [0., 0., -3.];
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, Vec2::Y * 6.);
+    assert!(game.pos.y < -2.);
+    level.objects[1].kind = Kind::Overhang;
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, Vec2::Y * 6.);
+    assert!((0.9..1.1).contains(&game.pos.y));
+    level.objects[1].settings.height = 0.7;
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, Vec2::Y * 6.);
+    assert!(game.pos.y < -1.25);
+}
+
+#[test]
+fn stacked_bridge_and_path_keep_obstacles_and_pickups_on_their_floor() {
+    let mut level = Level::empty();
+    let mut bridge = Object::new(Kind::Bridge, Vec2::ZERO);
+    bridge.yaw = 90.;
+    let mut high = Object::new(Kind::Spark, Vec2::ZERO);
+    high.position[1] = 2.4;
+    level.objects.extend([
+        Object::new(Kind::Traveler, -Vec2::X * 3.2),
+        Object::new(Kind::Path, Vec2::ZERO),
+        bridge,
+        Object::new(Kind::Spark, Vec2::ZERO),
+        high,
+        Object::new(Kind::Cube, Vec2::X),
+    ]);
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, Vec2::X * 3.2);
+    assert_eq!(game.floor, 2.4);
+    assert!(game.pickup_age(4).is_some() && game.pickup_age(3).is_none());
+    game.walk(&level, Vec2::X * 3.2);
+    assert!(game.pos.x > 3.);
+    level.objects[0].position = [0., 0., -3.];
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, Vec2::Y * 3.);
+    assert!((game.floor - land::bridge_height(6.2)).abs() < 0.001);
+    assert!(game.pickup_age(3).is_some() && game.pickup_age(4).is_none());
+    game.walk(&level, Vec2::Y * 3.);
+    assert!(game.pos.y > 2.9);
+    level.objects[0].position = [0., 2.4, 0.];
+    let mut game = Play::start(&level).unwrap();
+    assert_eq!(game.floor, 2.4);
+    game.walk(&level, Vec2::X * 3.2);
+    assert_eq!(game.floor + game.offset, 0.);
+}
+
+#[test]
+fn snow_tracks_keep_spacing_on_diagonals_and_skip_water_and_decks() {
+    use terrain::{Brush, Stroke, Surface};
+    let mut level = Level::empty();
+    level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+    Stroke::new(&level.field, Vec2::ZERO).apply(
+        &mut level.field,
+        Vec2::ZERO,
+        Brush::Paint(Surface::Snow),
+        4.,
+        0.,
+    );
+    let mut game = Play::start(&level).unwrap();
+    let d = Vec2::ONE.normalize();
+    game.walk(&level, d * 2.5);
+    for (i, track) in game.tracks[..5].iter().enumerate() {
+        assert!((track.xy().dot(d) - (i + 1) as f32 * 0.48).abs() < 0.001);
+        assert!(track.zw().abs_diff_eq(d, 0.001));
+        assert_eq!(track.xy().dot(d.perp()) > 0., i % 2 == 0);
+    }
+    let water = vec2(0.125, 0.125);
+    Stroke::new(&level.field, water).apply(
+        &mut level.field,
+        water,
+        Brush::Paint(Surface::Water),
+        0.2,
+        0.,
+    );
+    assert_eq!(level.height(Vec2::ZERO), 0.);
+    level.objects.push(Object::new(Kind::Bridge, Vec2::ZERO));
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, Vec2::X * 1.6);
+    assert!(game.pos.x > 1.5);
+    assert!(game.tracks.iter().all(|t| *t == Vec4::ZERO));
+}
+
+#[test]
+fn resize_preserves_world_samples_and_is_undoable() {
+    use terrain::{Brush, Stroke, Surface};
+    let mut ed = Editor::new(Level::empty(), None);
+    let at = vec2(-4.75, 3.5);
+    for brush in [Brush::Paint(Surface::Sand), Brush::Raise] {
+        Stroke::new(&ed.level.field, at).apply(&mut ed.level.field, at, brush, 1., 0.8);
+    }
+    let old = ed.level.clone();
+    let mut legacy = serde_json::to_value(&old).unwrap();
+    legacy["field"].as_object_mut().unwrap().remove("size");
+    assert_eq!(serde_json::from_value::<Level>(legacy).unwrap(), old);
+    ed.terrain_size = [55, 32];
+    ed.resize_terrain();
+    assert_eq!(ed.level.height(at), 0.8);
+    assert_eq!(ed.level.surface(at), Surface::Sand);
+    assert_eq!(ed.level.surface(vec2(24., 12.)), Surface::Ground);
+    assert_eq!(ed.level.field.resized([28, 19]).unwrap(), *old.field);
+    ed.history(false);
+    assert_eq!(ed.level, old);
+    assert_eq!(ed.terrain_size, [28, 19]);
+    ed.history(true);
+    assert_eq!(ed.terrain_size, [55, 32]);
+    ed.focus = vec2(24., 12.);
+    ed.add(Kind::Tree(Species::Willow));
+    ed.terrain_size = [28, 19];
+    ed.resize_terrain();
+    assert_eq!(ed.level.field.size(), [55, 32]);
+    assert!(ed.status.contains("Willow"));
+    ed.delete();
+    ed.resize_terrain();
+    assert_eq!(ed.level, old);
+    assert_eq!(ed.focus, ed.level.field.limit());
+}
+
+#[test]
+fn enlarged_terrain_paints_saves_and_plays_to_the_new_edges() {
+    use terrain::{Brush, Falls, Field, MAX_SIZE, Stroke, Surface};
+    let mut ed = Editor::new(Level::empty(), None);
+    ed.terrain_size = MAX_SIZE;
+    ed.resize_terrain();
+    let saved = serde_json::to_string(&ed.level).unwrap();
+    let mut level: Level = serde_json::from_str(&saved).unwrap();
+    assert_eq!(level.field.size(), MAX_SIZE);
+    assert!(level.field.resized([65, 19]).is_none());
+    assert!(level.field.resized([28, 0]).is_none());
+    let p = vec2(22., 16.);
+    Stroke::new(&level.field, p).apply(&mut level.field, p, Brush::Paint(Surface::Snow), 1.5, 0.);
+    assert_eq!(level.surface(p), Surface::Snow);
+    assert_eq!(level.height(p), 0.23);
+    level.objects.extend([
+        Object::new(Kind::Traveler, p),
+        Object::new(Kind::Spark, p + Vec2::X),
+        Object::new(Kind::Basalt, p + Vec2::X * 3.),
+        Object::new(Kind::Waterfall, -p),
+    ]);
+    level.script = "function update(dt,g) if g.space then g.x=90 g.z=-90 end end".into();
+    let level: Level = serde_json::from_slice(&serde_json::to_vec(&level).unwrap()).unwrap();
+    level.validate().unwrap();
+    let falls: Vec<_> = Falls::active(&level, None).collect();
+    let field = Field::with_falls(&level, &falls).unwrap();
+    assert_eq!(field.surface(-p + Vec2::Y), Surface::Water);
+    assert!(
+        field
+            .scene_mesh(&[], &falls, Terrain::Flat)
+            .0
+            .count_vertices()
+            > 0
+    );
+    let mut play = Play::start(&level).unwrap();
+    play.walk(&level, Vec2::X * 6.);
+    assert_eq!(play.score, 1);
+    assert!((23.8..24.1).contains(&play.pos.x));
+    play.update(
+        &level,
+        script::Input {
+            space: true,
+            ..default()
+        },
+    );
+    assert_eq!(play.pos, level.field.limit() * vec2(1., -1.));
+    let edge = play.pos;
+    play.walk(&level, vec2(2., -2.));
+    assert_eq!(play.pos, edge);
+}
+
+#[test]
+fn tree_pairs_share_branch_geometry_and_only_live_crowns_have_leaves() {
+    use geometry::{BARK, LEAF};
+    let mut foliage = None;
+    for species in [
+        Species::Birch,
+        Species::Maple,
+        Species::Willow,
+        Species::Cypress,
+    ] {
+        let living = Kind::Tree(species);
+        let dead = Kind::DeadTree(species);
+        let mut scene = Level::empty();
+        for kind in [living, dead] {
+            assert!(PALETTE.contains(&kind));
+            scene.objects.push(Object::new(kind, Vec2::ZERO));
+        }
+        let decoded: Level = serde_json::from_slice(&serde_json::to_vec(&scene).unwrap()).unwrap();
+        assert_eq!(decoded, scene);
+        assert!(scene.objects[0].radius > 0.);
+        assert_eq!(scene.objects[0].radius, scene.objects[1].radius);
+        let tree = props::mesh(living, Effect::default(), 0);
+        let bare = props::mesh(dead, Effect::default(), 0);
+        let kinds = |mesh: &Mesh| {
+            let Some(VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+            else {
+                panic!()
+            };
+            uv.iter().map(|v| v[0]).collect::<Vec<_>>()
+        };
+        let Some(VertexAttributeValues::Float32x4(colors)) = tree.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!()
+        };
+        let materials = kinds(&tree);
+        assert!(materials.contains(&LEAF));
+        for (&kind, &[r, g, b, _]) in materials.iter().zip(colors) {
+            if kind == LEAF {
+                // Brightness varies across the crown, but all four trees share one hue.
+                let hue = vec3(r, g, b).normalize();
+                assert!(hue.abs_diff_eq(*foliage.get_or_insert(hue), 1e-5));
+            }
+        }
+        assert!(kinds(&bare).iter().all(|&k| k == BARK));
+        assert!(mesh_positions(&tree).starts_with(mesh_positions(&bare)));
+    }
+}
+
+fn mesh_positions(mesh: &Mesh) -> &[[f32; 3]] {
+    let Some(VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        panic!()
+    };
+    p
+}
+
+#[test]
+fn rock_library_has_six_distinct_profiles_with_one_material() {
+    let mut heights = Vec::new();
+    for kind in PALETTE.into_iter().filter(|k| k.is_rock()) {
+        let mesh = props::mesh(kind, Effect::default(), 0);
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!()
+        };
+        let stone = geometry::rgb(rocks::STONE).extend(1.).to_array();
+        assert!(colors.iter().all(|c| *c == stone), "{kind:?}");
+        let size = mesh_positions(&mesh)
+            .iter()
+            .map(|&v| Vec3::from(v).abs())
+            .fold(Vec3::ZERO, Vec3::max);
+        assert!(size.cmple(kind.bounds(&Level::empty())).all(), "{kind:?}");
+        assert!(!heights.contains(&size.y));
+        heights.push(size.y);
+    }
+    assert!(heights.len() >= 6);
+}
+
+#[test]
+fn fitted_rocks_follow_each_rotated_section_and_water_depth() {
+    use terrain::{Brush, Stroke, Surface};
+    let center = vec2(3., 1.);
+    for kind in PALETTE.into_iter().filter(|k| k.is_rock()) {
+        let mut level = Level::empty();
+        let spacing = rocks::spacing(kind);
+        let end = center - Vec2::Y * spacing * 2.;
+        Stroke::new(&level.field, end).apply(&mut level.field, end, Brush::Raise, 2.4, 1.);
+        let mut o = Object::new(kind, center);
+        o.yaw = 90.;
+        o.scale = 2.;
+        o.settings.height = 0.5;
+        o.extensions = 2;
+        let mesh = rocks::Placement::from(&o)
+            .fitted(Some(&level.field), level.terrain)
+            .unwrap();
+        let p = mesh_positions(&mesh);
+        let height = |x: f32| {
+            p.iter()
+                .filter(|v| (v[0] - x).abs() < 0.65)
+                .map(|v| v[1])
+                .fold(f32::NEG_INFINITY, f32::max)
+        };
+        assert!(height(spacing) > height(-spacing) + 0.4, "{kind:?}");
+        assert!(p.iter().flatten().all(|v| v.is_finite()));
+        assert!(o.radius > 0.);
+    }
+    let o = Object::new(Kind::RiverRock, Vec2::ZERO);
+    let placement = rocks::Placement::from(&o);
+    let mut flat = Level::empty();
+    assert!(placement.fitted(Some(&flat.field), flat.terrain).is_none());
+    let peak = |mesh: &Mesh| {
+        mesh_positions(mesh)
+            .iter()
+            .map(|v| v[1])
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    let dry = peak(&rocks::mesh(o.kind, 0));
+    for (radius, depth) in [(0.2, 0.035), (3., 0.215)] {
+        let p = Vec2::splat(0.125);
+        Stroke::new(&flat.field, p).apply(
+            &mut flat.field,
+            p,
+            Brush::Paint(Surface::Water),
+            radius,
+            0.,
+        );
+        let wet = placement.fitted(Some(&flat.field), flat.terrain).unwrap();
+        assert!((dry - peak(&wet) - depth).abs() < 0.001);
     }
 }

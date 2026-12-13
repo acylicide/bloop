@@ -1,6 +1,6 @@
 use crate::{
     land, script,
-    terrain::{Field, Surface},
+    terrain::{Falls, Field, Surface},
 };
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -10,42 +10,119 @@ const SWING_CENTER: Vec2 = vec2(2.185, 0.32);
 const SWING_HALF_SIZE: Vec2 = vec2(0.88, 0.53);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
+pub enum Species {
+    Birch,
+    Maple,
+    Willow,
+    Cypress,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
 pub enum Kind {
     Traveler,
     Oak,
     Pine,
+    Tree(Species),
+    DeadTree(Species),
     Rock,
+    RiverRock,
+    Sandstone,
+    Basalt,
+    Crag,
+    Cobbles,
     Mushroom,
+    Cattails,
+    Lavender,
+    BerryBush,
+    Stump,
     Sign,
     Bridge,
+    Cave,
+    Overhang,
+    Path,
+    Waterfall,
     Spark,
     Cube,
     Particles,
     Imported(usize),
 }
 
-pub const PALETTE: [Kind; 10] = [
+pub const PALETTE: [Kind; 31] = [
     Kind::Traveler,
     Kind::Oak,
     Kind::Pine,
     Kind::Rock,
     Kind::Mushroom,
+    Kind::Cattails,
+    Kind::Lavender,
+    Kind::BerryBush,
+    Kind::Stump,
     Kind::Sign,
     Kind::Bridge,
+    Kind::Cave,
+    Kind::Overhang,
+    Kind::Path,
+    Kind::Waterfall,
     Kind::Spark,
     Kind::Cube,
     Kind::Particles,
+    Kind::Tree(Species::Birch),
+    Kind::Tree(Species::Maple),
+    Kind::Tree(Species::Willow),
+    Kind::Tree(Species::Cypress),
+    Kind::DeadTree(Species::Birch),
+    Kind::DeadTree(Species::Maple),
+    Kind::DeadTree(Species::Willow),
+    Kind::DeadTree(Species::Cypress),
+    Kind::RiverRock,
+    Kind::Sandstone,
+    Kind::Basalt,
+    Kind::Crag,
+    Kind::Cobbles,
 ];
 
 impl Kind {
+    pub fn is_rock(self) -> bool {
+        matches!(
+            self,
+            Self::Rock
+                | Self::RiverRock
+                | Self::Sandstone
+                | Self::Basalt
+                | Self::Crag
+                | Self::Cobbles
+        )
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Traveler => "Traveler",
             Self::Oak => "Old oak",
             Self::Pine => "Pine",
+            Self::Tree(Species::Birch) => "Birch",
+            Self::Tree(Species::Maple) => "Maple",
+            Self::Tree(Species::Willow) => "Willow",
+            Self::Tree(Species::Cypress) => "Cypress",
+            Self::DeadTree(Species::Birch) => "Dead birch",
+            Self::DeadTree(Species::Maple) => "Dead maple",
+            Self::DeadTree(Species::Willow) => "Dead willow",
+            Self::DeadTree(Species::Cypress) => "Dead cypress",
             Self::Rock => "Boulder",
+            Self::RiverRock => "River rock",
+            Self::Sandstone => "Sandstone",
+            Self::Basalt => "Basalt",
+            Self::Crag => "Crag",
+            Self::Cobbles => "Cobbles",
             Self::Mushroom => "Mushroom",
+            Self::Cattails => "Cattails",
+            Self::Lavender => "Lavender",
+            Self::BerryBush => "Berry bush",
+            Self::Stump => "Stump",
             Self::Bridge => "Bridge",
+            Self::Cave => "Cave",
+            Self::Overhang => "Overhang",
+            Self::Path => "High path",
+            Self::Waterfall => "Waterfall",
             Self::Sign => "Signpost",
             Self::Spark => "Spark",
             Self::Cube => "Block",
@@ -60,9 +137,32 @@ impl Kind {
             Self::Traveler => vec3(0.54, 2., 0.5),
             Self::Oak => vec3(4.8, 8.5, 2.7),
             Self::Pine => vec3(1.34, 4.5, 1.34),
-            Self::Rock => vec3(1., 1., 0.85),
+            Self::Tree(species) | Self::DeadTree(species) => {
+                let bare = matches!(self, Self::DeadTree(_));
+                let (live, dead) = match species {
+                    Species::Birch => ((1.65, 6.1), (1.22, 5.4)),
+                    Species::Maple => ((2.68, 5.25), (1.95, 4.35)),
+                    Species::Willow => ((2.88, 5.1), (2.28, 4.25)),
+                    Species::Cypress => ((1.05, 6.75), (0.83, 6.25)),
+                };
+                let (width, height) = if bare { dead } else { live };
+                vec3(width, height, width)
+            }
+            Self::Rock
+            | Self::RiverRock
+            | Self::Sandstone
+            | Self::Basalt
+            | Self::Crag
+            | Self::Cobbles => crate::rocks::bounds(self),
             Self::Mushroom => vec3(0.5, 1., 0.5),
+            Self::Cattails => vec3(0.55, 1.55, 0.55),
+            Self::Lavender => vec3(0.5, 0.95, 0.5),
+            Self::BerryBush => vec3(0.89, 1.05, 0.89),
+            Self::Stump => vec3(0.7, 0.72, 0.7),
             Self::Sign => vec3(0.6, 1.35, 0.12),
+            Self::Cave | Self::Overhang => vec3(2.54, 2.8, 1.58),
+            Self::Path => vec3(3., 2.92, 0.87),
+            Self::Waterfall => vec3(2.35, 3.32, 1.8),
             Self::Bridge => vec3(2.46, 0.98, 1.12),
             Self::Spark => vec3(0.38, 1.32, 0.29),
             Self::Particles => vec3(0.9, 2.2, 0.9),
@@ -165,7 +265,19 @@ impl Object {
         let radius = match kind {
             Kind::Oak => 1.,
             Kind::Pine => 0.34,
+            Kind::Stump => 0.46,
+            Kind::Tree(species) | Kind::DeadTree(species) => match species {
+                Species::Birch => 0.23,
+                Species::Maple => 0.39,
+                Species::Willow => 0.51,
+                Species::Cypress => 0.27,
+            },
             Kind::Rock => 0.94,
+            Kind::RiverRock => 0.83,
+            Kind::Sandstone => 1.,
+            Kind::Basalt => 0.82,
+            Kind::Crag => 1.14,
+            Kind::Cobbles => 0.51,
             Kind::Sign => 0.24,
             Kind::Cube => 0.53,
             _ => 0.,
@@ -202,7 +314,7 @@ impl Object {
         self.extensions as f32
             * match self.kind {
                 Kind::Bridge => 0.7,
-                Kind::Rock => 0.725,
+                kind if kind.is_rock() => crate::rocks::spacing(kind) * 0.5,
                 Kind::Cube => 0.5,
                 _ => 0.,
             }
@@ -240,18 +352,28 @@ impl Object {
         let local = Vec2::from_angle(self.yaw.to_radians()).rotate(p - self.pos()) / self.scale;
         (SWING_HALF_SIZE - (local - SWING_CENTER).abs()).min_element()
     }
+    fn local(&self, p: Vec2) -> Vec2 {
+        Vec2::from_angle(self.yaw.to_radians()).rotate(p - self.pos()) / self.scale
+    }
     fn deck(&self, p: Vec2) -> Option<f32> {
-        if self.kind != Kind::Bridge || self.role != Role::Scenery || !self.visible {
+        if self.role != Role::Scenery || !self.visible {
             return None;
         }
-        let local = Vec2::from_angle(self.yaw.to_radians()).rotate(p - self.pos()) / self.scale;
-        (local.x.abs() < 2.4 + self.extra_half() && local.y.abs() < 0.86).then(|| {
-            self.position[1]
-                + self.scale
-                    * self.settings.height
-                    * land::bridge_height(local.x * 2.4 / (2.4 + self.extra_half()) + 6.2)
-        })
+        let q = self.local(p).abs();
+        let h = match self.kind {
+            Kind::Bridge if q.x < 2.4 + self.extra_half() && q.y < 0.86 => {
+                land::bridge_height(q.x * 2.4 / (2.4 + self.extra_half()) + 6.2)
+            }
+            Kind::Path if q.x <= 3. && q.y <= 0.8 => path_height(q.x),
+            Kind::Overhang | Kind::Cave if q.x <= 2. && q.y <= 1.3 => 2.4,
+            _ => return None,
+        };
+        Some(self.position[1] + self.scale * self.settings.height * h)
     }
+}
+
+pub fn path_height(x: f32) -> f32 {
+    (3. - x.abs()).clamp(0., 1.5) * 1.6
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
@@ -279,6 +401,18 @@ pub struct AssetFile {
     pub bounds: Vec3,
 }
 
+fn default_fireflies() -> bool {
+    true
+}
+
+fn default_firefly_amount() -> u8 {
+    100
+}
+
+fn default_lightning() -> f32 {
+    1.
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Level {
     pub version: u8,
@@ -291,7 +425,21 @@ pub struct Level {
     pub light: Light,
     pub beams: f32,
     pub wind: f32,
+    #[serde(default)]
+    pub rain: f32,
+    #[serde(default)]
+    pub snowfall: f32,
+    #[serde(default)]
+    pub fog: f32,
+    #[serde(default)]
+    pub storm: f32,
+    #[serde(default = "default_lightning")]
+    pub lightning: f32,
     pub haze: f32,
+    #[serde(default = "default_fireflies")]
+    pub fireflies: bool,
+    #[serde(default = "default_firefly_amount")]
+    pub firefly_amount: u8,
     pub objects: Vec<Object>,
     pub assets: Vec<Arc<AssetFile>>,
 }
@@ -307,7 +455,14 @@ impl Level {
             light: Light::Day,
             beams: 1.,
             wind: 1.,
+            rain: 0.,
+            snowfall: 0.,
+            fog: 0.,
+            storm: 0.,
+            lightning: default_lightning(),
             haze: 1.,
+            fireflies: default_fireflies(),
+            firefly_amount: default_firefly_amount(),
             objects: vec![],
             assets: vec![],
         }
@@ -339,6 +494,25 @@ impl Level {
         for &(p, r) in land::ROCKS {
             add(Kind::Rock, p, r);
         }
+        add(Kind::Cattails, vec2(5.75, 1.00), 1.00);
+        add(Kind::Cattails, vec2(5.96, 1.65), 0.72);
+        add(Kind::Cattails, vec2(8.35, 4.00), 0.90);
+        add(Kind::Cattails, vec2(5.08, 5.00), 0.85);
+        add(Kind::Cattails, vec2(8.46, -4.50), 1.00);
+        add(Kind::Lavender, vec2(-2.00, 2.00), 0.95);
+        add(Kind::Lavender, vec2(-2.62, 2.38), 0.68);
+        add(Kind::Lavender, vec2(2.80, 5.90), 1.10);
+        add(Kind::Lavender, vec2(10.94, 3.54), 0.80);
+        add(Kind::Lavender, vec2(-7.20, -4.95), 1.00);
+        add(Kind::BerryBush, vec2(-6.22, 0.96), 1.00);
+        add(Kind::BerryBush, vec2(-8.50, 3.40), 0.77);
+        add(Kind::BerryBush, vec2(11.00, -5.10), 0.94);
+        add(Kind::BerryBush, vec2(1.00, -4.00), 0.79);
+        add(Kind::Stump, vec2(-9.60, -1.60), 1.00);
+        add(Kind::Stump, vec2(11.80, 5.40), 0.83);
+        add(Kind::Mushroom, vec2(-9.03, -1.30), 0.50);
+        add(Kind::Mushroom, vec2(-8.80, -1.70), 0.36);
+        add(Kind::Mushroom, vec2(-5.79, 1.60), 0.42);
         level
     }
     pub fn validate(&self) -> Result<(), String> {
@@ -346,13 +520,23 @@ impl Level {
             return Err("Script exceeds 64 KiB".into());
         }
         if self.version != 1
+            || self.firefly_amount > 200
             || self.objects.len() > 10000
             || self.assets.len() > 256
             || !self.field.valid()
             || self.name.len() > 512
-            || ![self.wind, self.beams, self.haze]
-                .iter()
-                .all(|v| (0.0..=2.0).contains(v))
+            || ![
+                self.wind,
+                self.rain,
+                self.snowfall,
+                self.fog,
+                self.storm,
+                self.lightning,
+                self.beams,
+                self.haze,
+            ]
+            .iter()
+            .all(|v| (0.0..=2.0).contains(v))
         {
             return Err("Invalid or unsupported level settings".into());
         }
@@ -369,7 +553,7 @@ impl Level {
                 || !(0.05..=10.).contains(&o.scale)
                 || !(0.0..=10.).contains(&o.radius)
                 || o.yaw.abs() > 360.
-                || o.pos().abs().cmpgt(land::LIMIT).any()
+                || o.pos().abs().cmpgt(self.field.limit()).any()
                 || o.position.iter().any(|v| !v.is_finite() || v.abs() > 1000.)
             {
                 return Err("Invalid object transform or missing mesh".into());
@@ -401,17 +585,19 @@ impl Level {
 // The play snapshot is immutable. Index every touched half-unit cell once
 // and visit only nearby footprints during movement and pickup checks.
 struct SpatialGrid {
+    limit: Vec2,
     width: usize,
     cells: Vec<Vec<u16>>,
     max_step: f32,
 }
 
 impl SpatialGrid {
-    fn cell(p: Vec2) -> UVec2 {
-        ((p.clamp(-land::LIMIT, land::LIMIT) + land::LIMIT) * 2.).as_uvec2()
+    fn cell(p: Vec2, limit: Vec2) -> UVec2 {
+        ((p.clamp(-limit, limit) + limit) * 2.).as_uvec2()
     }
     fn build(level: &Level, player: usize) -> Self {
-        let size = Self::cell(land::LIMIT) + UVec2::ONE;
+        let limit = level.field.limit();
+        let size = Self::cell(limit, limit) + UVec2::ONE;
         let width = size.x as usize;
         let mut max_step = 0.075_f32;
         let mut cells = vec![Vec::new(); (size.x * size.y) as usize];
@@ -424,6 +610,12 @@ impl SpatialGrid {
                 radius = o.pickup_range();
                 max_step = max_step.min(radius);
             } else {
+                if matches!(
+                    o.kind,
+                    Kind::Cave | Kind::Overhang | Kind::Path | Kind::Waterfall
+                ) {
+                    radius = radius.max(3.2 * o.scale);
+                }
                 if o.kind == Kind::Bridge {
                     radius = radius.max(2.56 * o.scale);
                 }
@@ -436,8 +628,8 @@ impl SpatialGrid {
                 continue;
             }
             let radius = radius + o.extra_half() * o.scale;
-            let lo = Self::cell(o.pos() - Vec2::splat(radius));
-            let hi = Self::cell(o.pos() + Vec2::splat(radius));
+            let lo = Self::cell(o.pos() - Vec2::splat(radius), limit);
+            let hi = Self::cell(o.pos() + Vec2::splat(radius), limit);
             for z in lo.y..=hi.y {
                 for x in lo.x..=hi.x {
                     cells[z as usize * width + x as usize].push(i as u16);
@@ -445,13 +637,14 @@ impl SpatialGrid {
             }
         }
         Self {
+            limit,
             width,
             cells,
             max_step,
         }
     }
     fn near(&self, p: Vec2) -> impl Iterator<Item = usize> + '_ {
-        let c = Self::cell(p);
+        let c = Self::cell(p, self.limit);
         self.cells[c.y as usize * self.width + c.x as usize]
             .iter()
             .map(|&i| i as usize)
@@ -460,6 +653,24 @@ impl SpatialGrid {
 
 impl Object {
     pub fn blocks(&self, from: Vec2, to: Vec2) -> bool {
+        if self.visible
+            && self.role == Role::Scenery
+            && matches!(self.kind, Kind::Cave | Kind::Overhang | Kind::Waterfall)
+        {
+            let depth = |p| {
+                let q = self.local(p);
+                if self.kind == Kind::Waterfall {
+                    return (1.92 - q.x.abs()).min(0.91 - (q.y + 0.69).abs());
+                }
+                let x = if self.kind == Kind::Cave {
+                    q.x.abs()
+                } else {
+                    -q.x
+                };
+                (0.72 - (x - 1.73).abs()).min(1.46 - q.y.abs())
+            };
+            return depth(to) > depth(from).max(0.);
+        }
         if !self.visible || self.role == Role::Pickup || self.radius == 0. {
             return false;
         }
@@ -470,6 +681,14 @@ impl Object {
 }
 
 pub struct Play {
+    pub tracks: [Vec4; 32],
+    track_index: usize,
+    distance: f32,
+    pub floor: f32,
+    pub offset: f32,
+    field: Option<Arc<Field>>,
+    falls: Vec<Falls>,
+    support: Option<usize>,
     grid: SpatialGrid,
     pub player: usize,
     pub pos: Vec2,
@@ -479,8 +698,8 @@ pub struct Play {
     completed_at: Option<f32>,
     pub score: usize,
     pub total: usize,
-    pub stride: f32,
-    pub walking: bool,
+    stride: f32,
+    walking: bool,
     pub script: Option<script::Runtime>,
     pub script_error: Option<String>,
     pub message: String,
@@ -497,7 +716,12 @@ impl Play {
             Ok(runtime) => (runtime, None),
             Err(err) => (None, Some(err.to_string())),
         };
-        Some(Self {
+        let falls: Vec<_> = Falls::active(level, None).collect();
+        let field = Field::with_falls(level, &falls);
+        let mut game = Self {
+            field,
+            falls,
+            support: None,
             script,
             script_error,
             message: String::new(),
@@ -505,6 +729,11 @@ impl Play {
             nearby_hint: None,
             lift: 0.,
             hidden: vec![false; level.objects.len()],
+            tracks: [Vec4::ZERO; 32],
+            track_index: 0,
+            distance: 0.,
+            floor: level.height(hero.pos()),
+            offset: hero.position[1],
             grid: SpatialGrid::build(level, player),
             player,
             pos: hero.pos(),
@@ -520,26 +749,131 @@ impl Play {
                 .count(),
             stride: 0.,
             walking: false,
-        })
+        };
+        game.resettle(level);
+        // A player placed at a deck's elevation starts on that deck. Do
+        // not add the placement height again after walking down the ramp.
+        if hero.position[1] > 0.45 {
+            let spawn = game.ground(hero.pos()) + hero.position[1];
+            if let Some((id, y)) = game.grid.near(hero.pos()).find_map(|i| {
+                let o = &level.objects[i];
+                let y = o.deck(hero.pos())? + game.ground(o.pos());
+                ((y - spawn).abs() < 0.05).then_some((i, y))
+            }) {
+                game.support = Some(id);
+                game.floor = y;
+                game.offset = 0.;
+            }
+        }
+        Some(game)
     }
-    pub fn deck_height(&self, level: &Level, p: Vec2) -> Option<f32> {
+
+    fn ground(&self, p: Vec2) -> f32 {
+        self.field.as_ref().map_or(0., |f| f.height(p))
+    }
+
+    pub fn surface(&self, level: &Level, p: Vec2) -> Surface {
+        // Keep the preset creek's original margin around the water even
+        // when the pool has been merged into its render mesh.
+        if level.terrain == Terrain::Creek && level.surface(p) == Surface::Water {
+            return Surface::Water;
+        }
+        self.field
+            .as_ref()
+            .map_or(Surface::Ground, |f| f.surface(p))
+    }
+
+    fn resettle(&mut self, level: &Level) {
+        self.floor = self.ground(self.pos);
+        self.support = None;
+        if let Some((id, y)) = self.reachable(level, self.pos) {
+            self.floor = y;
+            self.support = Some(id);
+        }
+    }
+
+    // Stay on the current span through intersections. A low bridge may be
+    // entered from the bank, but an elevated one must be reached by a ramp.
+    fn reachable(&self, level: &Level, p: Vec2) -> Option<(usize, f32)> {
+        let ground = self.ground(p);
         self.grid
             .near(p)
             .filter(|&i| !self.hidden[i])
-            .find_map(|i| {
+            .filter_map(|i| {
                 let o = &level.objects[i];
-                o.deck(p).map(|height| height + level.height(o.pos()))
+                let y = o.deck(p)? + self.ground(o.pos());
+                let attached = o.kind == Kind::Bridge
+                    && o.position[1].abs() < 0.05
+                    && self.support.is_none()
+                    && y - ground < 1.45;
+                (y >= ground - 0.02
+                    && (self.support == Some(i) || (y - self.floor).abs() <= 0.45 || attached))
+                    .then_some((i, y))
+            })
+            .min_by(|(a, ya), (b, yb)| {
+                (self.support != Some(*a))
+                    .cmp(&(self.support != Some(*b)))
+                    .then_with(|| (ya - self.floor).abs().total_cmp(&(yb - self.floor).abs()))
             })
     }
-    pub fn blocked(&self, level: &Level, from: Vec2, to: Vec2) -> bool {
-        self.grid
-            .near(to)
-            .any(|i| !self.hidden[i] && level.objects[i].blocks(from, to))
+
+    #[cfg(test)]
+    pub fn deck_height(&self, level: &Level, p: Vec2) -> Option<f32> {
+        self.reachable(level, p).map(|(_, y)| y)
     }
+
+    fn clearance(&self, level: &Level) -> f32 {
+        let hero = &level.objects[self.player];
+        hero.kind.bounds(level).y.min(1.68) * hero.scale * hero.settings.height
+    }
+
+    fn obstruction(&self, level: &Level, from: Vec2, to: Vec2, floor: f32) -> bool {
+        let head = floor + self.clearance(level);
+        self.grid.near(to).any(|i| {
+            let o = &level.objects[i];
+            if self.hidden[i] || o.role != Role::Scenery {
+                return false;
+            }
+            let anchor = if o.kind.is_rock() {
+                let q = o.local(to);
+                let x = q.x.clamp(-o.extra_half(), o.extra_half());
+                o.pos() + Vec2::from_angle(-o.yaw.to_radians()) * (x * o.scale)
+            } else {
+                o.pos()
+            };
+            let base = self.ground(anchor) + o.position[1];
+            let scale = o.scale * o.settings.height;
+            if base > head || base + o.kind.bounds(level).y * scale <= floor + 0.02 {
+                return false;
+            }
+            if let Some(h) = o.deck(to) {
+                let top = self.ground(o.pos()) + h;
+                if floor >= top - 0.02 {
+                    return false;
+                }
+                let thickness = match o.kind {
+                    Kind::Cave | Kind::Overhang => 0.5,
+                    Kind::Bridge => 0.19,
+                    _ => 0.18,
+                };
+                if top - thickness * scale < head {
+                    return true;
+                }
+            }
+            o.blocks(from, to)
+        })
+    }
+
+    #[cfg(test)]
+    pub fn blocked(&self, level: &Level, from: Vec2, to: Vec2) -> bool {
+        self.obstruction(level, from, to, self.floor)
+    }
+
     pub fn update(&mut self, level: &Level, input: script::Input) {
         self.elapsed += input.dt;
         let mut speed = 1.;
         if let Some(runtime) = self.script.take() {
+            let before = self.pos;
             match runtime.tick(level, self, input) {
                 Ok(multiplier) => {
                     speed = multiplier;
@@ -550,6 +884,18 @@ impl Play {
                     self.lift = 0.;
                     self.hidden.fill(false);
                 }
+            }
+            let active = || Falls::active(level, Some(&self.hidden));
+            let changed = active().ne(self.falls.iter().copied());
+            if changed {
+                self.falls = active().collect();
+                self.field = Field::with_falls(level, &self.falls);
+            }
+            if before != self.pos
+                || self.support.is_some_and(|id| self.hidden[id])
+                || (changed && self.support.is_none())
+            {
+                self.resettle(level);
             }
         }
         if let Some((_, remaining)) = &mut self.pickup_notice {
@@ -568,6 +914,9 @@ impl Play {
     }
     pub fn pickup_age(&self, index: usize) -> Option<f32> {
         self.picked_at[index].map(|time| self.elapsed - time)
+    }
+    pub fn walk_cycle(&self) -> f32 {
+        if self.walking { self.stride.sin() } else { 0. }
     }
     pub fn completion_growth(&self) -> Option<f32> {
         self.completed_at
@@ -588,25 +937,54 @@ impl Play {
         let steps = (step.length() / self.grid.max_step).ceil();
         self.collect(level);
         for _ in 0..steps as usize {
+            let prev = self.pos;
             for axis in [Vec2::X, Vec2::Y] {
                 let p = self.pos + step * axis / steps;
-                if p.abs().cmpgt(land::LIMIT).any() {
+                if p == self.pos || p.abs().cmpgt(self.grid.limit).any() {
                     continue;
                 }
-                if level.surface(p) == Surface::Water && self.deck_height(level, p).is_none() {
+                let deck = self.reachable(level, p);
+                if deck.is_none() && self.surface(level, p) == Surface::Water {
                     continue;
                 }
-                if self.blocked(level, self.pos, p) {
+                let y = deck.map_or_else(|| self.ground(p), |(_, h)| h);
+                if deck.is_none() && self.support.is_some() && self.floor - y > 0.48 {
                     continue;
                 }
+                if self.obstruction(level, self.pos, p, y) {
+                    continue;
+                }
+                self.floor = y;
+                self.support = deck.map(|(i, _)| i);
                 self.pos = p;
+            }
+            let motion = self.pos - prev;
+            self.distance += motion.length();
+            if self.distance >= 0.48 {
+                self.distance -= 0.48;
+                let d = motion.normalize_or_zero();
+                let foot = self.pos - d * self.distance
+                    + d.perp()
+                        * if self.track_index.is_multiple_of(2) {
+                            0.18
+                        } else {
+                            -0.18
+                        };
+                if self.support.is_none()
+                    && (self.lift + self.offset).abs() < 0.05
+                    && self.surface(level, self.pos) == Surface::Snow
+                    && self.surface(level, foot) == Surface::Snow
+                {
+                    self.tracks[self.track_index] = vec4(foot.x, foot.y, d.x, d.y);
+                    self.track_index = (self.track_index + 1) % self.tracks.len();
+                }
             }
             self.collect(level);
         }
         let length = self.pos.distance(start);
         self.walking = length > 1e-5;
         if self.walking {
-            self.stride += length * 5.7;
+            self.stride += length * std::f32::consts::PI / 0.48;
             if level.objects[self.player].settings.face_movement {
                 self.yaw = step.x.atan2(step.y);
             }
@@ -616,7 +994,7 @@ impl Play {
         for i in self.grid.near(self.pos) {
             let o = &level.objects[i];
             let range = o.hint_range();
-            if self.hidden[i] || range == 0. {
+            if self.hidden[i] || range == 0. || !self.same_layer(o) {
                 continue;
             }
             let distance = o.distance_sq(self.pos);
@@ -626,12 +1004,16 @@ impl Play {
             }
         }
     }
+    fn same_layer(&self, o: &Object) -> bool {
+        (self.floor - self.ground(o.pos()) - o.position[1]).abs() < 1.45
+    }
     fn collect(&mut self, level: &Level) {
         for i in self.grid.near(self.pos) {
             let o = &level.objects[i];
             if o.role == Role::Pickup
                 && !self.hidden[i]
                 && self.picked_at[i].is_none()
+                && self.same_layer(o)
                 && o.distance_sq(self.pos) < o.pickup_range().powi(2)
             {
                 self.picked_at[i] = Some(self.elapsed);

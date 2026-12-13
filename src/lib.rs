@@ -8,6 +8,7 @@ mod land;
 mod level;
 mod props;
 mod render;
+mod rocks;
 mod script;
 mod terrain;
 #[cfg(test)]

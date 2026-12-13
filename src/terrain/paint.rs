@@ -1,11 +1,11 @@
 //! Derive a continuous landscape from the saved brush cells. The paint grid
 //! stays authoritative for editing, collision, and scripts.
-use super::{CELL, Field, H, Surface, W, point};
-use crate::{geometry::*, land};
+use super::{CELL, Falls, Field, Surface};
+use crate::{geometry::*, land, level::Terrain};
 use bevy::prelude::*;
 
-const STRIDE: usize = W + 1;
 const WATER_Y: f32 = -0.215;
+const SHALLOW_Y: f32 = -0.035;
 
 #[derive(Clone, Copy)]
 struct Corner {
@@ -13,19 +13,36 @@ struct Corner {
     normal: Vec3,
     path: f32,
     depth: f32,
+    snow: f32,
     narrow: bool,
 }
 
 impl Field {
-    fn tile(&self, x: i32, z: i32) -> Surface {
-        self.tiles[z.clamp(0, H as i32 - 1) as usize * W + x.clamp(0, W as i32 - 1) as usize]
+    pub(super) fn tile(&self, x: i32, z: i32) -> Surface {
+        let [w, h] = self.dimensions();
+        self.tiles[z.clamp(0, h as i32 - 1) as usize * w + x.clamp(0, w as i32 - 1) as usize]
+    }
+
+    // The paint mesh raises isolated, narrow channels close to the bank.
+    pub fn waterline(&self, p: Vec2) -> f32 {
+        let grid = ((p + self.extent()) / CELL).round().as_ivec2();
+        let deep = (grid.y - 1..=grid.y + 1).any(|z| {
+            (grid.x - 1..=grid.x + 1).any(|x| {
+                [(0, 0), (-1, 0), (0, -1), (-1, -1)]
+                    .iter()
+                    .all(|(dx, dz)| self.tile(x + dx, z + dz) == Surface::Water)
+            })
+        });
+        if deep { WATER_Y } else { SHALLOW_Y }
     }
 
     fn landscape(&self) -> Vec<Corner> {
-        let mut vertices = Vec::with_capacity(STRIDE * (H + 1));
+        let [w, h] = self.dimensions();
+        let stride = w + 1;
+        let mut vertices = Vec::with_capacity(stride * (h + 1));
         let mut shore = Vec::new();
-        for z in 0..=H {
-            for x in 0..=W {
+        for z in 0..=h {
+            for x in 0..=w {
                 let (u, v) = (x as i32, z as i32);
                 // Clockwise incident tiles. Each transition is one bank edge.
                 let cells = [
@@ -38,8 +55,8 @@ impl Field {
                 let mut adjacent = [0; 4];
                 let mut count = 0;
                 let i = vertices.len();
-                if x > 0 && z > 0 && x < W && z < H {
-                    for (j, other) in [i - STRIDE, i + 1, i + STRIDE, i - 1]
+                if x > 0 && z > 0 && x < w && z < h {
+                    for (j, other) in [i - stride, i + 1, i + stride, i - 1]
                         .into_iter()
                         .enumerate()
                     {
@@ -63,7 +80,7 @@ impl Field {
                 } else {
                     (0.5 - sand as f32 / dry as f32) * 0.84
                 };
-                let p = point(x, z);
+                let p = self.point(x, z);
                 let normal = vec3(
                     self.height(p - Vec2::X * CELL) - self.height(p + Vec2::X * CELL),
                     2. * CELL,
@@ -74,49 +91,119 @@ impl Field {
                     p,
                     normal,
                     path,
+                    snow: cells.iter().filter(|&&s| s == Surface::Snow).count() as f32 * 0.25,
                     narrow: wet.iter().any(|w| *w) && !wet.iter().all(|w| *w),
                     depth: if wet.iter().all(|w| *w) { 1.5 } else { 0. },
                 });
             }
         }
 
-        smooth_shores(&mut vertices, &shore);
-        measure_distances(&mut vertices);
+        smooth_shores(self, &mut vertices, &shore);
+        measure_distances(stride, &mut vertices);
         vertices
     }
 
-    pub fn mesh(&self, bridges: &[Bridge]) -> (Mesh, Option<Mesh>) {
+    #[cfg(test)]
+    fn mesh(&self, bridges: &[Bridge]) -> (Mesh, Option<Mesh>) {
+        self.scene_mesh(bridges, &[], Terrain::Flat)
+    }
+
+    pub fn scene_mesh(
+        &self,
+        bridges: &[Bridge],
+        falls: &[Falls],
+        preset: Terrain,
+    ) -> (Mesh, Option<Mesh>) {
+        let [w, h] = self.dimensions();
+        let stride = w + 1;
         let mut ground = Batch::default();
         let mut decor = Batch::default();
         let vertices = self.landscape();
         // Continue the outer paint past the play boundary. A river reaching
         // the edge of the canvas should flow out of view.
-        for z in -1..=H as i32 {
-            for x in -1..=W as i32 {
+        for z in -1..=h as i32 {
+            for x in -1..=w as i32 {
                 let tile = self.tile(x, z);
                 let water = tile == Surface::Water;
                 let get = |u: i32, v: i32| {
-                    let a = u.clamp(0, W as i32);
-                    let b = v.clamp(0, H as i32);
-                    let i = b as usize * STRIDE + a as usize;
+                    let a = u.clamp(0, w as i32);
+                    let b = v.clamp(0, h as i32);
+                    let i = b as usize * stride + a as usize;
                     let mut corner = vertices[i];
-                    corner.p += vec2((u - a) as f32, (v - b) as f32) * 14.;
-                    let level = if corner.narrow { -0.035 } else { WATER_Y };
-                    let pos = at(corner.p, if water { level } else { self.heights[i] });
+                    corner.p += vec2((u - a) as f32, (v - b) as f32) * 40.;
+                    if preset == Terrain::Creek {
+                        corner.path = land::trail(corner.p);
+                    }
+                    let level = if corner.narrow { SHALLOW_Y } else { WATER_Y };
+                    let pos = at(corner.p, if water { level } else { self.elevation(i) });
                     (pos, corner)
                 };
                 let quad = [get(x, z), get(x, z + 1), get(x + 1, z + 1), get(x + 1, z)];
+                // Subdivide powder along the same diagonal used by height sampling.
+                if tile == Surface::Snow && (0..w as i32).contains(&x) && (0..h as i32).contains(&z)
+                {
+                    let [a, b, c, d] = quad.map(|v| v.0);
+                    let [na, nb, nc, nd] = quad.map(|v| v.1.normal);
+                    let mut grid = [[0; 5]; 5];
+                    for j in 0..=4 {
+                        for i in 0..=4 {
+                            let u = i as f32 * 0.25;
+                            let v = j as f32 * 0.25;
+                            let pos = if v > u {
+                                a + (b - a) * v + (c - b) * u
+                            } else {
+                                a + (d - a) * u + (c - d) * v
+                            };
+                            let edge = (i == 0 && self.tile(x - 1, z) != tile)
+                                || (i == 4 && self.tile(x + 1, z) != tile)
+                                || (j == 0 && self.tile(x, z - 1) != tile)
+                                || (j == 4 && self.tile(x, z + 1) != tile)
+                                || ((i == 0 || i == 4)
+                                    && (j == 0 || j == 4)
+                                    && self.tile(x + i as i32 / 2 - 1, z + j as i32 / 2 - 1)
+                                        != tile);
+                            grid[j][i] = ground.vertex(
+                                pos,
+                                na.lerp(nd, u).lerp(nb.lerp(nc, u), v).normalize(),
+                                Vec3::ONE,
+                                SNOW,
+                                if edge { 0. } else { 1. },
+                            );
+                            if i > 0 && j > 0 {
+                                ground.quad(
+                                    grid[j - 1][i - 1],
+                                    grid[j][i - 1],
+                                    grid[j][i],
+                                    grid[j - 1][i],
+                                );
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let ids = quad.map(|(pos, c)| {
                     if water {
+                        // Vertex red stores normalized distance to the nearest
+                        // impact line. Ordinary water uses white (no wake).
+                        let wake = falls
+                            .iter()
+                            .map(|f| f.ripple_distance(pos.xz()))
+                            .fold(1., f32::min);
                         ground.vertex(
                             pos,
                             Vec3::Y,
-                            Vec3::ONE,
+                            vec3(wake, 1., 1.),
                             WATER,
                             if c.narrow { 0.25 } else { c.depth },
                         )
                     } else {
-                        ground.vertex(pos, c.normal, Vec3::ONE, GROUND, c.path)
+                        ground.vertex(
+                            pos,
+                            c.normal,
+                            vec3(1. - c.snow, 1., 1.),
+                            if tile == Surface::Snow { SNOW } else { GROUND },
+                            c.path,
+                        )
                     }
                 });
                 let thin_water = water && quad.iter().all(|(_, c)| c.depth == 0.);
@@ -145,10 +232,14 @@ impl Field {
                     let a = quad[i].0;
                     let b = quad[(i + 1) % 4].0;
                     bank(&mut ground, a, b, neighbor);
-                    if !thin_water && (0..W as i32).contains(&x) && (0..H as i32).contains(&z) {
-                        let mut r = seed((z as usize * W + x as usize) * 4 + i, 0xa521);
+                    if !thin_water && (0..w as i32).contains(&x) && (0..h as i32).contains(&z) {
+                        let mut r = seed((z as usize * w + x as usize) * 4 + i, 0xa521);
                         let p = a.lerp(b, r.range(0.1, 0.9)).xz();
-                        if !under_bridge(bridges, p) && r.unit() < 0.38 {
+                        if !under_bridge(bridges, p)
+                            && !falls.iter().any(|f| f.splash_zone(p))
+                            && (preset == Terrain::Flat || falls.iter().any(|f| f.pool(p)))
+                            && r.unit() < 0.38
+                        {
                             if r.unit() < 0.32 {
                                 land::boulder(&mut decor, p, r.range(0.13, 0.44), &mut r);
                             } else {
@@ -159,29 +250,33 @@ impl Field {
                 }
             }
         }
-        self.scatter(&mut ground, &mut decor, bridges);
+        if preset == Terrain::Flat {
+            self.scatter(&mut ground, &mut decor, bridges, falls);
+        }
         (ground.finish(), (!decor.is_empty()).then(|| decor.finish()))
     }
 
-    fn scatter(&self, grass: &mut Batch, decor: &mut Batch, bridges: &[Bridge]) {
+    fn scatter(&self, grass: &mut Batch, decor: &mut Batch, bridges: &[Bridge], falls: &[Falls]) {
+        let [w, h] = self.dimensions();
         // Independent random streams keep nearby flowers and stones still
         // when a distant brush stroke changes the number of accepted samples.
         // Each grass cell gets a jittered tuft even at the smallest brush
         // size. Use the same distribution for the visible outer margin.
-        for z in -20..H as i32 + 20 {
-            for x in -20..W as i32 + 20 {
+        for z in -20..h as i32 + 20 {
+            for x in -20..w as i32 + 20 {
                 if self.tile(x, z) != Surface::Grass {
                     continue;
                 }
-                let mut r = seed(((z + 20) * (W as i32 + 40) + x + 20) as usize, 0x71ea1);
+                let mut r = seed(((z + 20) * (w as i32 + 40) + x + 20) as usize, 0x71ea1);
                 let p =
-                    (vec2(x as f32, z as f32) + vec2(r.unit(), r.unit())) * CELL - super::EXTENT;
+                    (vec2(x as f32, z as f32) + vec2(r.unit(), r.unit())) * CELL - self.extent();
                 land::tuft(grass, &mut r, p, |v| self.height(v));
             }
         }
-        for i in 0..18700 {
+        let span = self.extent() + vec2(6., 6.5);
+        for i in 0..(18700. * span.x * span.y / 320.) as usize {
             let mut r = seed(i, 0xdead3561);
-            let p = vec2(r.range(-20., 20.), r.range(-16., 16.));
+            let p = vec2(r.range(-span.x, span.x), r.range(-span.y, span.y));
             match self.surface(p) {
                 Surface::Sand if r.unit() < 0.11 => {
                     land::pebble(decor, &mut r, at(p, self.height(p)))
@@ -189,6 +284,7 @@ impl Field {
                 Surface::Water
                     if r.unit() < 0.055
                         && !under_bridge(bridges, p)
+                        && !falls.iter().any(|f| f.splash_zone(p))
                         && [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y]
                             .into_iter()
                             .all(|d| self.surface(p + d * CELL) == Surface::Water) =>
@@ -199,9 +295,10 @@ impl Field {
                 _ => {}
             }
         }
-        for i in 0..254 {
+        let span = self.extent() + vec2(2., 2.5);
+        for i in 0..(254. * span.x * span.y / 192.) as usize {
             let mut r = seed(i, 0xa8c55);
-            let center = vec2(r.range(-16., 16.), r.range(-12., 12.));
+            let center = vec2(r.range(-span.x, span.x), r.range(-span.y, span.y));
             let color = land::flower_color(&mut r);
             for _ in 0..7 {
                 let p = center + r.disc(0.72);
@@ -213,18 +310,20 @@ impl Field {
     }
 }
 
-fn smooth_shores(vertices: &mut [Corner], shore: &[(usize, usize, usize)]) {
+fn smooth_shores(field: &Field, vertices: &mut [Corner], shore: &[(usize, usize, usize)]) {
+    let [w, h] = field.dimensions();
+    let stride = w + 1;
     // In single-cell channels a full bank would hide the water from
     // the oblique camera. Look for an interior water vertex nearby.
     for i in 0..vertices.len() {
         if !vertices[i].narrow {
             continue;
         }
-        let x = i % STRIDE;
-        let z = i / STRIDE;
-        vertices[i].narrow = (z.saturating_sub(1)..=(z + 1).min(H)).all(|row| {
-            (x.saturating_sub(1)..=(x + 1).min(W))
-                .all(|col| vertices[row * STRIDE + col].depth == 0.)
+        let x = i % stride;
+        let z = i / stride;
+        vertices[i].narrow = (z.saturating_sub(1)..=(z + 1).min(h)).all(|row| {
+            (x.saturating_sub(1)..=(x + 1).min(w))
+                .all(|col| vertices[row * stride + col].depth == 0.)
         });
     }
 
@@ -235,7 +334,7 @@ fn smooth_shores(vertices: &mut [Corner], shore: &[(usize, usize, usize)]) {
     for _ in 0..4 {
         next.clear();
         for &(i, a, b) in shore {
-            let center = point(i % STRIDE, i / STRIDE);
+            let center = field.point(i % stride, i / stride);
             let avg = (vertices[a].p + vertices[b].p) * 0.5;
             let offset = vertices[i].p.lerp(avg, 0.5) - center;
             next.push(
@@ -249,7 +348,7 @@ fn smooth_shores(vertices: &mut [Corner], shore: &[(usize, usize, usize)]) {
     }
 }
 
-fn measure_distances(vertices: &mut [Corner]) {
+fn measure_distances(stride: usize, vertices: &mut [Corner]) {
     // Measure the distance to the bank for brook() and to the trail
     // margin for grassland(). Keep pure interiors free of noise spots.
     for reverse in [false, true] {
@@ -257,9 +356,9 @@ fn measure_distances(vertices: &mut [Corner]) {
             let i = if reverse { vertices.len() - 1 - j } else { j };
             let mut path = vertices[i].path;
             let mut depth = vertices[i].depth;
-            for (offset, dx) in [(1, 1), (STRIDE - 1, -1), (STRIDE, 0), (STRIDE + 1, 1)] {
-                let x = (i % STRIDE) as i32 + if reverse { dx } else { -dx };
-                if !(0..=W as i32).contains(&x) {
+            for (offset, dx) in [(1, 1), (stride - 1, -1), (stride, 0), (stride + 1, 1)] {
+                let x = (i % stride) as i32 + if reverse { dx } else { -dx };
+                if !(0..stride as i32).contains(&x) {
                     continue;
                 }
                 let k = if reverse {
@@ -289,10 +388,10 @@ fn bank(m: &mut Batch, a: Vec3, b: Vec3, surface: Surface) {
     let top = |p: Vec3| at(p.xz(), 0.);
     let lip = |p: Vec3| at(p.xz(), p.y * (0.36 + 0.10 * (3.1 * p.z + 1.9 * p.x).sin()));
     let normal = Vec3::Y.cross(b - a).normalize();
-    let edge = if surface == Surface::Sand {
-        0xdba767
-    } else {
-        0x719643
+    let edge = match surface {
+        Surface::Sand => 0xdba767,
+        Surface::Snow => 0xdceaf3,
+        _ => 0x719643,
     };
     m.face([top(a), top(b), lip(b), lip(a)], normal, rgb(edge), SOLID);
     m.face([lip(a), lip(b), b, a], normal, rgb(0x955c41), SOLID);
@@ -364,14 +463,16 @@ mod tests {
         paint(&mut field, Vec2::ZERO, 1.65, Surface::Water);
         let original = field.clone();
         let grid = field.landscape();
-        let row = (H / 2) * STRIDE + W / 2;
+        let [w, h] = field.dimensions();
+        let stride = w + 1;
+        let row = (h / 2) * stride + w / 2;
         assert!(grid[row].depth > 1.2 && grid[row + 5].depth < grid[row].depth);
         assert!(
             grid[row + 9].path < 0. && grid[row + 12].path.abs() < 0.1 && grid[row + 15].path > 0.
         );
         let mut moved = 0;
         for (i, c) in grid.iter().enumerate() {
-            let shift = c.p.distance(point(i % STRIDE, i / STRIDE));
+            let shift = c.p.distance(field.point(i % stride, i / stride));
             if shift > 0.001 {
                 assert!(shift < CELL * 0.5);
                 moved += 1;
@@ -397,6 +498,30 @@ mod tests {
         assert!(before.iter().any(|(_, k, _)| *k == PETAL));
         paint(&mut field, vec2(-7., -4.), 1.8, Surface::Sand);
         assert_eq!(before, plants(&field));
+    }
+
+    #[test]
+    fn waterfall_joins_a_painted_stream_and_keeps_the_impact_clear() {
+        use crate::level::{Kind, Level, Object};
+        let mut level = Level::empty();
+        level.objects.push(Object::new(Kind::Waterfall, Vec2::ZERO));
+        paint(&mut level.field, Vec2::ZERO, 4., Surface::Grass);
+        paint(&mut level.field, vec2(0., 3.), 1.3, Surface::Water);
+        let falls: Vec<_> = Falls::active(&level, None).collect();
+        let field = Field::with_falls(&level, &falls).unwrap();
+        for i in 1..16 {
+            assert_eq!(field.surface(vec2(0., i as f32 * CELL)), Surface::Water);
+        }
+        let (mesh, _) = field.scene_mesh(&[], &falls, Terrain::Flat);
+        let center = vec2(0., 0.75);
+        assert!(
+            vertices(&mesh).any(|(v, k, depth)| v.xz().distance(center) < 0.1
+                && k == WATER
+                && v.y == WATER_Y
+                && depth > 0.8)
+        );
+        assert!(!vertices(&mesh).any(|(v, k, _)| v.xz().distance(center) < 0.47 && k == GRASS));
+        assert_eq!(level.surface(center), Surface::Grass);
     }
 
     #[test]

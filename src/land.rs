@@ -2,9 +2,9 @@ use crate::geometry::*;
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 
+pub const CREEK_Y: f32 = -0.245;
 pub const BRIDGE_Z: f32 = -1.85;
 pub const TREE: Vec2 = vec2(-4.65, -0.65);
-pub const LIMIT: Vec2 = vec2(13.6, 9.3);
 pub const ROCKS: &[(Vec2, f32)] = &[
     (vec2(-7.3, 3.8), 0.81),
     (vec2(-6.48, 4.2), 0.47),
@@ -34,7 +34,7 @@ pub fn on_bridge(p: Vec2) -> bool {
 pub fn bridge_height(x: f32) -> f32 {
     0.13 + 0.21 * (1. - ((x - 6.2) / 2.4).powi(2)).max(0.)
 }
-fn trail(p: Vec2) -> f32 {
+pub fn trail(p: Vec2) -> f32 {
     const WAYPOINTS: &[Vec2] = &[
         vec2(-1.6, 12.),
         vec2(-2.3, 9.),
@@ -63,24 +63,26 @@ fn trail(p: Vec2) -> f32 {
     (dist.sqrt() - 0.94).min(fork.length() - 0.57)
 }
 
-pub fn terrain(m: &mut Batch, river: bool) {
+pub fn terrain(m: &mut Batch, river: bool, extent: Vec2) {
     if !river {
-        let ids = [(-27., -23.), (-27., 23.), (27., 23.), (27., -23.)]
+        let Vec2 { x, y: z } = extent + Vec2::splat(40.);
+        let ids = [(-x, -z), (-x, z), (x, z), (x, -z)]
             .map(|(x, z)| m.vertex(vec3(x, 0., z), Vec3::Y, Vec3::ONE, GROUND, 1.));
         m.quad(ids[0], ids[1], ids[2], ids[3]);
         return;
     }
+    let half_rows = ((extent.y + 22.) / 0.3).ceil() as i32;
+    let steps = ((extent.x + 32.) / 0.44).ceil() as u32;
     // Topsoil and grassy lips are sewn to the same bank curve as the shallows.
     for sign in [-1., 1.] {
-        const STEPS: u32 = 84;
-        for j in 0..=160 {
-            let z = j as f32 * 0.3 - 24.;
+        for j in -half_rows..=half_rows {
+            let z = j as f32 * 0.3;
             let (x, w) = creek(z);
-            for i in 0..=STEPS {
+            for i in 0..=steps {
                 let p = vec2(x + sign * (w + (i as f32 * 0.44)), z);
                 let idx = m.vertex(at(p, 0.), Vec3::Y, Vec3::ONE, GROUND, trail(p));
-                if i > 0 && j > 0 {
-                    let k = idx - STEPS - 1;
+                if i > 0 && j > -half_rows {
+                    let k = idx - steps - 1;
                     m.quad(k - 1, idx - 1, idx, k);
                 }
             }
@@ -89,8 +91,8 @@ pub fn terrain(m: &mut Batch, river: bool) {
             let (x, w) = creek(z);
             vec3(x + sign * (w + offset), y, z)
         };
-        for j in 0..160 {
-            let a = j as f32 * 0.3 - 24.;
+        for j in -half_rows..half_rows {
+            let a = j as f32 * 0.3;
             let b = a + 0.3;
             let lip = -0.08 + (a * 3.1).sin() * 0.025;
             let n = vec3(-sign, 0.3, 0.);
@@ -129,43 +131,62 @@ pub fn terrain(m: &mut Batch, river: bool) {
             );
         }
     }
-    for j in 0..=160 {
-        let z = j as f32 * 0.3 - 24.;
+    for j in -half_rows..=half_rows {
+        let z = j as f32 * 0.3;
         let (x, w) = creek(z);
         for i in 0..=16 {
             let u = i as f32 / 8. - 1.;
             let id = m.vertex(
-                vec3(x + w * u, -0.245, z),
+                vec3(x + w * u, CREEK_Y, z),
                 Vec3::Y,
                 Vec3::ONE,
                 WATER,
                 (1. - u.abs()) * w,
             );
-            if j > 0 && i > 0 {
+            if j > -half_rows && i > 0 {
                 m.quad(id - 18, id - 1, id, id - 17);
             }
         }
     }
 }
 
-pub fn meadow(grass: &mut Batch, decor: &mut Batch, r: &mut Rng, river: bool) {
-    for _ in 0..15700 {
-        let p = vec2(r.range(-20., 20.), r.range(-16., 16.));
+pub fn meadow(
+    grass: &mut Batch,
+    decor: &mut Batch,
+    r: &mut Rng,
+    river: bool,
+    falls: &[crate::terrain::Falls],
+    extent: Vec2,
+) {
+    // Consume the same random samples inside basins so moving a waterfall
+    // never rerolls the rest of the meadow or the perimeter forest.
+    let clear = |p| falls.iter().any(|f| f.pool(p) || f.splash_zone(p));
+    let mut skipped = Batch::default();
+    let mut skipped_decor = Batch::default();
+    let span = extent + vec2(6., 6.5);
+    for _ in 0..(15700. * span.x * span.y / 320.) as usize {
+        let p = vec2(r.range(-span.x, span.x), r.range(-span.y, span.y));
         let path = trail(p);
         if river && (path < r.range(-0.24, 0.25) || bank_distance(p) < 0.08 || on_bridge(p)) {
             continue;
         }
-        tuft(grass, r, p, |_| 0.);
+        tuft(if clear(p) { &mut skipped } else { grass }, r, p, |_| 0.);
     }
-    for _ in 0..214 {
-        let center = vec2(r.range(-15., 15.), r.range(-11., 11.));
+    let span = extent + vec2(1., 1.5);
+    for _ in 0..(214. * span.x * span.y / 165.) as usize {
+        let center = vec2(r.range(-span.x, span.x), r.range(-span.y, span.y));
         let col = flower_color(r);
         for _ in 0..7 {
             let p = center + r.disc(0.72);
             if river && (trail(p) < 0.14 || bank_distance(p) < 0.16 || on_bridge(p)) {
                 continue;
             }
-            wildflower(grass, r, at(p, 0.), col);
+            wildflower(
+                if clear(p) { &mut skipped } else { grass },
+                r,
+                at(p, 0.),
+                col,
+            );
         }
     }
     if !river {
@@ -176,30 +197,46 @@ pub fn meadow(grass: &mut Batch, decor: &mut Batch, r: &mut Rng, river: bool) {
         if trail(p) > 0.05 || bank_distance(p) < 0.09 || on_bridge(p) {
             continue;
         }
-        pebble(decor, r, at(p, 0.));
+        pebble(if clear(p) { &mut skipped } else { decor }, r, at(p, 0.));
     }
-    for i in 0..110 {
-        let z = r.range(-13., 13.);
+    let depth = extent.y + 3.5;
+    for i in 0..(110. * depth / 13.) as usize {
+        let z = r.range(-depth, depth);
         let (x, w) = creek(z);
         let s = if i % 2 == 0 { 1. } else { -1. };
         let p = vec2(x + s * (w + r.range(-0.26, 0.23)), z);
         if (z - BRIDGE_Z).abs() < 1.45 {
             continue;
         }
+        let (grass, decor) = if clear(p) {
+            (&mut skipped, &mut skipped_decor)
+        } else {
+            (&mut *grass, &mut *decor)
+        };
         if i % 3 == 0 {
             boulder(decor, p, r.range(0.12, 0.56), r);
         } else {
             reeds(grass, decor, r, p);
         }
     }
-    for i in 0..55 {
-        let z = r.range(-12., 12.);
+    let depth = extent.y + 2.5;
+    for i in 0..(55. * depth / 12.) as usize {
+        let z = r.range(-depth, depth);
         if (z - BRIDGE_Z).abs() < 1.48 {
             continue;
         }
         let (x, w) = creek(z);
-        let pos = vec3(x + w * r.range(-0.86, 0.86), -0.232, z);
-        lily(decor, r, pos, i % 5 == 0);
+        let pos = vec3(
+            x + w * r.range(-0.86, 0.86),
+            if falls.is_empty() { -0.232 } else { -0.202 },
+            z,
+        );
+        lily(
+            if clear(pos.xz()) { &mut skipped } else { decor },
+            r,
+            pos,
+            i % 5 == 0,
+        );
     }
 }
 
@@ -247,8 +284,8 @@ pub fn pebble(decor: &mut Batch, r: &mut Rng, pos: Vec3) {
     let radius = r.range(0.04, 0.145);
     decor.oval(
         pos,
-        vec3(1., 0.43, 0.74) * radius,
-        r.pick(&[0xd29b62, 0xffde98, 0xba8960]),
+        vec3(1., 0.43, r.range(0.62, 0.86)) * radius,
+        crate::rocks::STONE,
         SOLID,
     );
 }
@@ -304,12 +341,13 @@ fn flower(m: &mut Batch, p: Vec3, col: u32, s: f32) {
 
 pub fn boulder(m: &mut Batch, p: Vec2, radius: f32, r: &mut Rng) {
     let c = at(p, -0.09);
-    let col = rgb(r.pick(&[0x87908a, 0x818582, 0x949890, 0x798483]));
+    let col = rgb(crate::rocks::STONE);
+    let depth = r.range(0.78, 0.92);
     let h = radius * r.range(0.65, 1.18);
     let ring = |i: usize, level: f32| {
         let d = Vec2::from_angle(TAU * i as f32 / 7. + level * 0.22);
         at(
-            d * vec2(1., 0.85) * radius * (1. - level * level * 0.43),
+            d * vec2(1., depth) * radius * (1. - level * level * 0.43),
             h * level,
         )
     };

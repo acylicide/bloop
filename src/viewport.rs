@@ -1,6 +1,5 @@
 use crate::{
     editor::Editor,
-    land::LIMIT,
     level::{Kind, Level, Object, Role, Terrain},
     terrain::Stroke as BrushStroke,
     ui::WHITE,
@@ -92,13 +91,16 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
     if ed.play.is_some() {
         return;
     }
+    let limit = ed.level.field.limit();
     let view = View::new(ed, r);
     if response.hovered() {
         let wheel = ui.input(|i| i.smooth_scroll_delta.y);
-        ed.zoom = (ed.zoom * (wheel * 0.003).exp()).clamp(0.55, 4.);
+        if wheel != 0. {
+            ed.zoom = (ed.zoom * (wheel * 0.003).exp()).clamp(ed.fit_zoom().min(0.55), 4.);
+        }
     }
     if response.dragged_by(PointerButton::Secondary) || response.dragged_by(PointerButton::Middle) {
-        ed.focus = (ed.focus - view.delta(response.drag_delta())).clamp(-LIMIT, LIMIT);
+        ed.focus = (ed.focus - view.delta(response.drag_delta())).clamp(-limit, limit);
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
     }
     if ed.brush.is_some() {
@@ -122,11 +124,11 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
                 .collect();
             p.add(Shape::line(points, stroke));
         };
-        for x in -13..=13 {
-            line(world(x as f32, -LIMIT.y), world(x as f32, LIMIT.y));
+        for x in -(limit.x as i32)..=limit.x as i32 {
+            line(world(x as f32, -limit.y), world(x as f32, limit.y));
         }
-        for z in -9..=9 {
-            line(world(-LIMIT.x, z as f32), world(LIMIT.x, z as f32));
+        for z in -(limit.y as i32)..=limit.y as i32 {
+            line(world(-limit.x, z as f32), world(limit.x, z as f32));
         }
     }
     if ed.brush.is_none()
@@ -173,7 +175,8 @@ fn draw_ranges(p: &Painter, view: &View, level: &Level, obj: &Object) {
 }
 
 fn paint(ui: &Ui, ed: &mut Editor, view: &View, response: &Response, p: &Painter) {
-    let boundary = Rect::from_two_pos(view.project(-LIMIT, 0.), view.project(LIMIT, 0.));
+    let limit = ed.level.field.limit();
+    let boundary = Rect::from_two_pos(view.project(-limit, 0.), view.project(limit, 0.));
     p.rect_stroke(
         boundary,
         0,

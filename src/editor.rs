@@ -1,4 +1,4 @@
-use crate::{files::Action, land::LIMIT, level::*, script, terrain::Brush};
+use crate::{files::Action, level::*, script, terrain::Brush};
 use bevy::prelude::*;
 use std::{collections::BTreeSet, path::PathBuf};
 
@@ -44,6 +44,14 @@ impl Selection {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Shelf {
+    BuiltIn,
+    Trees,
+    Rocks,
+    Imported,
+}
+
 #[derive(Resource)]
 pub struct Editor {
     pub standalone: bool,
@@ -51,6 +59,7 @@ pub struct Editor {
     pub path: Option<PathBuf>,
     pub selected: Selection,
     pub brush: Option<Brush>,
+    pub terrain_size: [u16; 2],
     pub radius: f32,
     pub strength: f32,
     pub scripting: bool,
@@ -70,8 +79,8 @@ pub struct Editor {
     pub confirm: Option<Action>,
     pub busy: bool,
     pub search: String,
-    pub imports_only: bool,
-    saved: Level,
+    pub shelf: Shelf,
+    saved: Option<Level>,
     undo: Vec<Level>,
     redo: Vec<Level>,
 }
@@ -89,12 +98,13 @@ impl Editor {
                 anchor: level.player(),
             },
             brush: None,
+            terrain_size: level.field.size(),
             radius: 0.85,
             strength: 0.35,
             scripting: false,
             object_script: false,
             diagnostic: None,
-            saved: level.clone(),
+            saved: Some(level.clone()),
             undo: vec![level.clone()],
             redo: vec![],
             level,
@@ -113,15 +123,20 @@ impl Editor {
             confirm: None,
             busy: false,
             search: String::new(),
-            imports_only: false,
+            shelf: Shelf::BuiltIn,
         }
     }
     pub fn dirty(&self) -> bool {
-        self.level != self.saved
+        self.saved.as_ref() != Some(&self.level)
     }
     pub fn saved(&mut self, path: PathBuf, level: Level) {
         self.path = Some(path);
-        self.saved = level;
+        self.saved = Some(level);
+    }
+    pub fn from_code(level: Level) -> Self {
+        let mut editor = Self::new(level, None);
+        editor.saved = None;
+        editor
     }
     pub fn record(&mut self) {
         if self.undo.last() != Some(&self.level) {
@@ -152,6 +167,9 @@ impl Editor {
             self.selected.set(None);
         }
         self.level = next.clone();
+        self.terrain_size = self.level.field.size();
+        let limit = self.level.field.limit();
+        self.focus = self.focus.clamp(-limit, limit);
         if self.level.terrain != Terrain::Flat {
             self.brush = None;
         }
@@ -167,13 +185,37 @@ impl Editor {
             self.request = Some(action);
         }
     }
+    pub fn resize_terrain(&mut self) {
+        let Some(field) = self.level.field.resized(self.terrain_size) else {
+            return;
+        };
+        let limit = field.limit();
+        if let Some(obj) = self
+            .level
+            .objects
+            .iter()
+            .find(|o| o.pos().abs().cmpgt(limit).any())
+        {
+            self.status = format!("Error: Move {} inside the new bounds first", obj.name);
+            return;
+        }
+        self.record();
+        self.level.field = field.into();
+        self.focus = self.focus.clamp(-limit, limit);
+        self.status = format!(
+            "Terrain resized to {} × {}",
+            self.terrain_size[0], self.terrain_size[1]
+        );
+        self.record();
+    }
     pub fn add(&mut self, kind: Kind) {
+        let limit = self.level.field.limit();
         let at = if self.snap {
             (self.focus * 2.).round() * 0.5
         } else {
             self.focus
         };
-        let mut object = Object::new(kind, at.clamp(-LIMIT, LIMIT));
+        let mut object = Object::new(kind, at.clamp(-limit, limit));
         if let Kind::Imported(i) = kind {
             object.name = self.level.assets[i].name.clone();
         }
@@ -202,14 +244,15 @@ impl Editor {
         self.brush = None;
     }
     pub fn move_selection(&mut self, mut delta: Vec2) {
+        let limit = self.level.field.limit();
         for &i in &self.selected.ids {
             let at = self.level.objects[i].pos();
-            delta = delta.clamp(-LIMIT - at, LIMIT - at);
+            delta = delta.clamp(-limit - at, limit - at);
         }
         for &i in &self.selected.ids {
             let p = &mut self.level.objects[i].position;
-            p[0] = (p[0] + delta.x).clamp(-LIMIT.x, LIMIT.x);
-            p[2] = (p[2] + delta.y).clamp(-LIMIT.y, LIMIT.y);
+            p[0] = (p[0] + delta.x).clamp(-limit.x, limit.x);
+            p[2] = (p[2] + delta.y).clamp(-limit.y, limit.y);
         }
     }
     pub fn duplicate(&mut self) {
@@ -234,7 +277,7 @@ impl Editor {
             .selected
             .ids
             .iter()
-            .any(|&i| self.level.objects[i].pos().x > LIMIT.x - 1.);
+            .any(|&i| self.level.objects[i].pos().x > self.level.field.limit().x - 1.);
         self.move_selection(if left { -Vec2::X } else { Vec2::X });
         self.record();
     }
@@ -283,7 +326,7 @@ impl Editor {
     }
     pub fn target(&self) -> Vec2 {
         self.play.as_ref().map_or(self.focus, |p| {
-            p.pos - vec2(0., 1.4 + self.level.height(p.pos) * (0.8 / 0.6))
+            p.pos - vec2(0., 1.4 + p.floor * (0.8 / 0.6))
         })
     }
     pub fn resolution(&self) -> UVec2 {
@@ -293,8 +336,21 @@ impl Editor {
             .max(self.viewport.y.div_ceil(720));
         (self.viewport + UVec2::splat(factor - 1)) / factor
     }
+    pub fn fit_zoom(&self) -> f32 {
+        // Orthographic projection compresses Z by 0.6. Reserve a margin for
+        // the outline and raised terrain at the back edge.
+        let grid = self.resolution().as_vec2();
+        let size = self.level.field.extent() * vec2(2., 1.2) + vec2(2., 3.);
+        let visible = vec2(grid.x / grid.y, 1.) * 12.2;
+        (visible / size).min_element().clamp(0.1, 1.)
+    }
     pub fn density(&self) -> f32 {
-        (self.resolution().y as f32 / 12.2 * self.zoom).max(1.)
+        let zoom = if self.play.is_some() {
+            self.zoom.max(0.55)
+        } else {
+            self.zoom
+        };
+        (self.resolution().y as f32 / 12.2 * zoom).max(1.)
     }
     pub fn snapped_focus(&self) -> Vec2 {
         let scale = vec2(1., 0.6) * self.density();

@@ -17,6 +17,11 @@ pub const SPARK: f32 = 7.;
 pub const PETAL: f32 = 8.;
 pub const RIBBON: f32 = 9.;
 pub const WOOD: f32 = 10.;
+pub const BOOT: f32 = 14.;
+pub const SNOW: f32 = 15.;
+pub const CASCADE: f32 = 16.;
+pub const FOAM: f32 = 17.;
+pub const SPRAY: f32 = 18.;
 
 pub struct Rng(pub u32);
 impl Rng {

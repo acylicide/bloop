@@ -1,6 +1,7 @@
 use crate::{
     geometry::*,
     land::{BRIDGE_Z, TREE, bridge_height, creek},
+    level::Species,
 };
 use bevy::prelude::*;
 use std::f32::consts::TAU;
@@ -39,6 +40,131 @@ fn crown(m: &mut Batch, r: &mut Rng, p: Vec3, radii: Vec3, col: u32, detail: usi
             );
         }
     }
+}
+
+// Build the entire skeleton before touching the foliage RNG. The live and
+// leafless variants share every root, fork and twig.
+pub fn tree(m: &mut Batch, species: Species, dead: bool) {
+    use Species::*;
+    let (height, radius, bark, count) = match species {
+        Birch => (5.35, 0.19, 0xe9dfc8, 10),
+        Maple => (4.12, 0.35, 0x874934, 9),
+        Willow => (4.0, 0.48, 0x775434, 11),
+        Cypress => (6.2, 0.24, 0x905738, 18),
+    };
+    let wood = if dead {
+        if species == Birch { 0xc8bcac } else { 0x806454 }
+    } else {
+        bark
+    };
+    let spine = |t: f32| {
+        let bend = match species {
+            Willow => -0.37 * (t * 5.1).sin(),
+            Maple => 0.18 * (t * 6.4).sin(),
+            Birch => 0.21 * t + 0.09 * (t * 8.).sin(),
+            Cypress => 0.06 * t,
+        };
+        vec3(bend, t * height, radius * 0.24 * (t * 7.).sin())
+    };
+    let girth = |t: f32| radius * (1. - 0.9 * t);
+    for i in 0..10 {
+        let t = i as f32 / 10.;
+        m.tube(
+            spine(t),
+            spine(t + 0.1),
+            [girth(t), girth(t + 0.1)],
+            wood,
+            BARK,
+            9,
+        );
+    }
+    for i in 0..7 {
+        let d = at(Vec2::from_angle(i as f32 * TAU / 7.), 0.);
+        m.tube(
+            spine(0.13),
+            d * radius * 2.35 - Vec3::Y * 0.1,
+            [radius * 0.65, 0.055],
+            wood,
+            BARK,
+            6,
+        );
+    }
+    let mut r = Rng(0x71a4b3);
+    if species == Birch {
+        for i in 1..25 {
+            let t = i as f32 * 0.036;
+            let d = at(Vec2::from_angle(i as f32 * 2.4), 0.);
+            m.oval(
+                spine(t) + d * girth(t) * 0.91,
+                vec3(0.091, 0.031, 0.075),
+                0x55474a,
+                BARK,
+            );
+        }
+    }
+    let mut sprays = Vec::new();
+    for i in 0..count {
+        let t = i as f32 / count as f32;
+        let dir = at(Vec2::from_angle(i as f32 * 2.4 + 0.2), 0.);
+        let side = dir.cross(Vec3::Y);
+        let (start, reach, rise) = match species {
+            Birch => (0.32 + t * 0.56, 0.95 - 0.44 * t, 1.1 - 0.38 * t),
+            Maple => (0.29 + t * 0.41, 1.74 - 0.75 * t, 1.5 - 0.32 * t),
+            Willow => (0.32 + t * 0.34, 1.97 - 0.82 * t, 1.53 - 0.34 * t),
+            Cypress => (0.14 + t * 0.79, 0.76 - 0.52 * t, 0.69 - 0.36 * t),
+        };
+        let a = spine(start);
+        let b =
+            a + dir * reach * 0.48 + Vec3::Y * rise * if species == Willow { 0.92 } else { 0.46 };
+        let tip = a + dir * reach + Vec3::Y * (rise + r.range(-0.15, 0.14));
+        let size = radius * (0.46 - 0.26 * t);
+        m.tube(a, b, [size, size * 0.58], wood, BARK, 7);
+        m.tube(b, tip, [size * 0.64, 0.026], wood, BARK, 6);
+        for sign in [-1., 1.] {
+            let fork = b.lerp(tip, 0.33);
+            let end = tip + side * sign * reach * 0.29 + Vec3::Y * r.range(-0.12, 0.23);
+            m.tube(fork, end, [size * 0.39, 0.013], wood, BARK, 5);
+            let twig = match species {
+                Willow => end - dir * 0.09 - Vec3::Y * r.range(0.27, 0.94),
+                _ => end + dir * 0.12 + Vec3::Y * 0.21,
+            };
+            m.tube(end, twig, [0.019, 0.006], wood, BARK, 4);
+        }
+        sprays.push((tip, dir, t));
+    }
+    if dead {
+        return;
+    }
+    const FOLIAGE: u32 = 0x82b435;
+    let top = match species {
+        Birch => vec3(0.77, 0.86, 0.69),
+        Maple => vec3(1.33, 1.09, 1.23),
+        Willow => vec3(1.42, 0.9, 1.28),
+        Cypress => vec3(0.45, 0.8, 0.45),
+    };
+    for (tip, dir, t) in sprays {
+        let radii = match species {
+            Birch => vec3(0.62, 0.89, 0.61),
+            Maple => vec3(1.03, 0.84, 0.99),
+            Willow => vec3(1.04, 0.72, 0.9),
+            Cypress => vec3(0.47, 1.23, 0.47) * (1. - 0.33 * t),
+        };
+        crown(m, &mut r, tip - dir * radii.x * 0.32, radii, FOLIAGE, 18);
+        if species == Willow {
+            for j in -4..=4 {
+                let origin = tip + dir * r.range(0.04, 0.5) + dir.cross(Vec3::Y) * j as f32 * 0.17;
+                let length = r.range(1.17, 2.52);
+                let shade = rgb(FOLIAGE) * r.range(0.84, 1.14);
+                for k in 0..9 {
+                    let u = k as f32 / 8.;
+                    let center = origin + dir * 0.12 * (u * 4.).sin() - Vec3::Y * u * length;
+                    let width = 0.16 - 0.077 * u;
+                    m.ellipsoid(center, vec3(width, 0.27, width), shade, LEAF, 8, 5);
+                }
+            }
+        }
+    }
+    crown(m, &mut r, spine(0.97), top, FOLIAGE, 36);
 }
 
 pub fn oak(m: &mut Batch, r: &mut Rng) {
@@ -190,11 +316,13 @@ pub fn oak(m: &mut Batch, r: &mut Rng) {
     }
 }
 
-pub fn forest(m: &mut Batch, r: &mut Rng) {
+pub fn forest(m: &mut Batch, r: &mut Rng, extent: Vec2) {
+    let across = ((extent.x + 11.) / 2.15).ceil() as i32;
+    let along = ((extent.y + 4.) / 2.6).ceil() as i32;
     for row in 0..1 {
-        for i in -12..=12 {
+        for i in -across..=across {
             let x = i as f32 * 2.15 + r.range(-0.74, 0.74);
-            let z = -11.7 - row as f32 * 3.1 + r.range(-0.65, 0.65);
+            let z = -extent.y - 2.2 - row as f32 * 3.1 + r.range(-0.65, 0.65);
             let (river, width) = creek(z);
             let x = if (x - river).abs() < width + 0.58 {
                 river - width - 0.63
@@ -222,19 +350,26 @@ pub fn forest(m: &mut Batch, r: &mut Rng) {
         }
     }
     for side in [-1., 1.] {
-        for i in -6..=5 {
-            let p = vec3(side * r.range(15.7, 18.3), 0., i as f32 * 2.6);
+        for i in -along..along {
+            let p = vec3(side * (extent.x + r.range(1.7, 4.3)), 0., i as f32 * 2.6);
             let a = p + vec3(0., r.range(4., 7.), 0.);
             m.tube(p, a, [0.72, 0.31], 0x704433, BARK, 8);
             crown(m, r, a, vec3(2.6, 1.88, 2.5), 0x579446, 36);
         }
     }
-    for i in 0..150 {
+    let margin = extent + vec2(7., 1.5);
+    for i in 0..(150. * (extent.x + extent.y) / 23.5) as usize {
         let side = if i % 2 == 0 { 1. } else { -1. };
         let (x, z) = if i % 4 < 2 {
-            (r.range(-21., 21.), side * r.range(10.47, 14.4))
+            (
+                r.range(-margin.x, margin.x),
+                side * (extent.y + r.range(0.97, 4.9)),
+            )
         } else {
-            (side * r.range(14.86, 20.), r.range(-11., 11.))
+            (
+                side * (extent.x + r.range(0.86, 6.)),
+                r.range(-margin.y, margin.y),
+            )
         };
         if (x - creek(z).0).abs() < 1.47 {
             continue;

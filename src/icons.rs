@@ -1,5 +1,5 @@
 //! Pixel art for the editor toolbar, shelf and outliner.
-use crate::level::Kind;
+use crate::level::{Kind, Species};
 use bevy_egui::egui::*;
 
 fn glyph(kind: Kind) -> &'static [&'static str] {
@@ -46,19 +46,87 @@ fn glyph(kind: Kind) -> &'static [&'static str] {
             "GGG.Gbo.GGG.",
             ".....bo.....",
         ],
+        Kind::Tree(Species::Birch) => &[
+            "....ll..", "...llgg.", "..lllgG.", ".lgggg..", ".ggGwgg.", "..GdwG..", "...wd...",
+            "...dw...",
+        ],
+        Kind::Tree(Species::Maple) => &[
+            "...ll...", "..llggg.", ".lgggggg", "ggggggGG", "gggbgGG.", ".G.bb.G.", "...bo...",
+            "..bbb...",
+        ],
+        Kind::Tree(Species::Willow) => &[
+            "..lllgg.", ".llggggg", "lgGGgGlg", "lgbbgG.g", "gG.bg..g", "g..b.g.G", "..bb...g",
+            ".bbbo...",
+        ],
+        Kind::Tree(Species::Cypress) => &[
+            "...l....", "...lg...", "..lgG...", "..lgGG..", "..gGGG..", "..gGG...", "...Gg...",
+            "...bb...",
+        ],
+        Kind::DeadTree(Species::Birch) => &[
+            "....d...", ".a..s.a.", "..d.wd..", "...ds..a", ".d..wd..", "..ddw...", "...wd...",
+            "...dw...",
+        ],
+        Kind::DeadTree(Species::Maple) => &[
+            "...b....", ".b.ob.b.", "b.b.bbb.", "bb.ob..b", ".bbb.bb.", "...bb...", "...ob...",
+            "..bbb...",
+        ],
+        Kind::DeadTree(Species::Willow) => &[
+            "...bb...", ".bb.bbb.", "b..bb..b", "b.bb.b.b", "..bb.b..", "...b....", "..bb....",
+            ".bbbo...",
+        ],
+        Kind::DeadTree(Species::Cypress) => &[
+            "...b....", "...b.b..", "..bbbo..", "...b....", ".b.bo.b.", "..bbob..", "...b....",
+            "...bb...",
+        ],
+        Kind::RiverRock => &[
+            "........", "........", "........", "..ssaa..", ".saaaad.", "aaaddddd", ".ddddd..",
+            "........",
+        ],
+        Kind::Sandstone => &[
+            "........", "..ssss..", ".saaaad.", ".daaddd.", "sssssas.", "daaaaadd", ".dddddd.",
+            "........",
+        ],
+        Kind::Basalt => &[
+            "...sa...", "..aad...", "..aadsa.", "ssaadad.", "adaadad.", "adaddad.", "ddddddd.",
+            "........",
+        ],
+        Kind::Crag => &[
+            ".....s..", "....ss..", "...ssa..", "..ssaa..", "..ssaad.", ".saaaad.", "saaaaddd",
+            "aadddddd",
+        ],
+        Kind::Cobbles => &[
+            "........", "........", "........", "..ss....", ".saad.s.", ".aaddsad", "ss.d.add",
+            "ad......",
+        ],
         Kind::Rock => &[
             "............",
             "............",
-            "...llgg.....",
-            "..gllgggg...",
-            "..sssssggg..",
-            ".sssssaaag..",
+            "...ssss.....",
+            "..sssssss...",
+            "..sssssaaa..",
+            ".sssssaaad..",
             ".sssssaaad..",
             "sssssaaaadd.",
             "saaaaaadddd.",
             "aaadddddddd.",
             "..ddddddd...",
             "............",
+        ],
+        Kind::Cattails => &[
+            "..o.....", ".ob..o..", "..g..b..", "g.g..g.g", ".gg.ggg.", ".GgggG..", "..GggG..",
+            "...GG...",
+        ],
+        Kind::Lavender => &[
+            "...s..s.", ".s.a..a.", ".a.s.s..", ".s.g.a..", ".g.g.g..", "g.ggg.g.", ".Ggggg..",
+            "..GGG...",
+        ],
+        Kind::BerryBush => &[
+            "........", "..lll...", ".glrrlg.", "lggrgggl", "grrgggrg", "GgggrrgG", ".GGggGG.",
+            "..GGGG..",
+        ],
+        Kind::Stump => &[
+            "........", "..oooo..", ".occcco.", ".boooob.", ".bobbbb.", ".bobobb.", "bbobbbob",
+            "bb....bb",
         ],
         Kind::Mushroom => &[
             "............",
@@ -87,6 +155,62 @@ fn glyph(kind: Kind) -> &'static [&'static str] {
             ".....ob.....",
             ".....ob.....",
             "....gbbgg...",
+        ],
+        Kind::Waterfall => &[
+            "..l......g..",
+            ".glgttttglg.",
+            ".sggwwttggG.",
+            ".saatwtTasa.",
+            ".aadtTttdad.",
+            ".dsatTtwdsd.",
+            ".aadtwTtdaa.",
+            ".gddttTwdgg.",
+            ".sgtwwttwGa.",
+            "..twwwwwwt..",
+            ".TttttwwttT.",
+            "...TTTTTT...",
+        ],
+        Kind::Cave => &[
+            "............",
+            "....l..g....",
+            "..gllggllg..",
+            ".llggggggGg.",
+            ".gsassaaagG.",
+            ".sasadddaaa.",
+            "ssad....daaa",
+            "sad......dad",
+            "aad......dad",
+            "gad......dag",
+            "gga......agg",
+            "............",
+        ],
+        Kind::Overhang => &[
+            "............",
+            "..l..g...l..",
+            ".gllggllglg.",
+            "llgggggggggG",
+            "gsasassaaaGa",
+            "ssaadddddd..",
+            "saad........",
+            "aad.........",
+            "sad.........",
+            "gad.........",
+            "ggaa........",
+            "............",
+        ],
+        Kind::Path => &[
+            "............",
+            "...o....o...",
+            "...byyyyb...",
+            "..yb....by..",
+            "..oyoyoyoo..",
+            "..yobbbboy..",
+            ".yo......oy.",
+            ".ob......bo.",
+            "yo........oy",
+            "ob........bo",
+            "............",
+            "............",
         ],
         Kind::Bridge => &[
             "............",
@@ -148,7 +272,13 @@ fn glyph(kind: Kind) -> &'static [&'static str] {
 }
 
 pub fn icon(p: &Painter, center: Pos2, kind: Kind, scale: f32) {
-    paint_pixels(p, center, glyph(kind), scale);
+    let pixels = glyph(kind);
+    let scale = if pixels.len() == 8 && scale >= 2. {
+        (scale * 1.5).floor()
+    } else {
+        scale
+    };
+    paint_pixels(p, center, pixels, scale);
 }
 
 pub const CURSOR: &[&str] = &[
@@ -222,6 +352,8 @@ pub fn paint_pixels(p: &Painter, center: Pos2, pixels: &[&str], scale: f32) {
                 b'r' => 0xff5842,
                 b'R' => 0xbf3746,
                 b'p' => 0xff9a78,
+                b't' => 0x54dbc3,
+                b'T' => 0x198da6,
                 _ => continue,
             };
             let pos = origin + vec2(x as f32, row as f32) * scale;
