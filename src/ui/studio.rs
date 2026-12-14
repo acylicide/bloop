@@ -425,7 +425,7 @@ pub(super) fn overlay(ui: &mut Ui, ed: &mut Editor) {
             p.text(
                 r.center_bottom() - vec2(0., 18.),
                 Align2::CENTER_BOTTOM,
-                "Press Enter to continue",
+                "Enter to continue",
                 FontId::proportional(16.),
                 WHITE,
             );

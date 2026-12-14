@@ -66,12 +66,12 @@ impl Tour {
             (
                 Kind::Sign,
                 "Find and edit objects",
-                "Double-click a name in Objects to center the view. Change its size or role in Properties on the right. Press Ctrl+Z to undo.",
+                "Double-click a name in Objects to center the view. Change its size or role in Properties on the right. Click Undo to take back a change.",
             ),
             (
                 Kind::Traveler,
                 "Try your level",
-                "Click Play or press F5 to test your level. Move with WASD and press Esc to return. Save your work with Ctrl+S.",
+                "Click Play to try your level and walk around with WASD. Click Stop to come back, then Save to keep your work.",
             ),
         ];
         let (kind, heading, body) = pages[step];
@@ -727,7 +727,7 @@ fn construction(ui: &mut Ui, obj: &mut Object) {
             }
             if obj.kind == Kind::Door {
                 ui.checkbox(&mut b.open, "Start open")
-                    .on_hover_text("Press E nearby in Play to open or close.");
+                    .on_hover_text("In Play, E opens and closes it from nearby.");
                 return;
             }
             let mut windows = obj.kind == Kind::WindowWall;
@@ -1727,7 +1727,7 @@ fn script_window(ctx: &Context, ed: &mut Editor) {
             ui.collapsing("Scripting reference", |ui| {
                 ui.label("Object scripts run after the level in scene order. Use update(dt, game, this) with this.id, name, x, z, taken, hidden and extensions.");
                 ui.monospace("this.x = this.x + dt\nthis.tint = {255, 180, 90}\ngame.move('Gate', x, y, z)\ngame.tint('Gate', 255, 80, 40)\nlocal orb = game.create('Spark', 'Orb', 2, 0, 3)\ngame.play('Chime')   game.stop('Meadow')\ngame.finish = true   print(game.score)");
-                ui.label("Create objects once per unique name. F3 opens the console during play.");
+                ui.label("Create objects once per unique name. The Debug tab opens the console during play.");
                 ui.label("The engine calls update(dt, game) before movement each frame. dt is seconds. Locals outside the function persist during play.");
                 ui.monospace("game.dx, dz, sprint, space, interact (E), button\ngame.surface, score, total, objects");
                 ui.label("Set game.speed (0–8), x, z, lift or message. Look up objects by name. Give scripted objects unique names.");

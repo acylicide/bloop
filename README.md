@@ -1,6 +1,6 @@
 # MiniEngine
 
-A desktop editor and player for small 3D games with pixel-art rendering. Paint terrain, place objects, and script interactions in Lua. Press **F5** to play.
+A desktop editor and player for small 3D games with pixel-art rendering. Paint terrain, place objects, and script interactions in Lua, then jump in and play.
 
 ![Cedar Camp in the MiniEngine editor, with a timber cabin, tent, and campfire](docs/cedar-editor.png)
 
@@ -14,7 +14,7 @@ cd miniengine
 cargo run --release --locked
 ```
 
-The editor opens **Willow Creek**. In play mode, move with **WASD** or the **arrow keys**, hold **Shift** to sprint, and press **Esc** to return to the editor.
+The editor opens **Willow Creek**. Click **Play** to explore it, and **Stop** to get back to editing. The [shortcuts](docs/guide.md#shortcuts) list the movement controls.
 
 ## Sample levels
 
