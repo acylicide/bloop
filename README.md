@@ -35,3 +35,9 @@ cargo run --release --locked -- --play levels/firefly-crossing.mini.json
 [Editor guide](docs/guide.md) · [Lua scripting](docs/guide.md#script-a-mechanic) · [Shortcuts](docs/guide.md#shortcuts) · [Assets](docs/guide.md#asset-support) · [Development](docs/guide.md#performance-and-checks)
 
 Built with [Bevy](https://bevy.org/) and [egui](https://github.com/emilk/egui). Geist fonts are licensed under the [SIL Open Font License](assets/fonts/LICENSE.txt).
+
+## License
+
+MiniEngine is licensed under the [Apache License 2.0](LICENSE). You can use, change and share it, as long as you keep the license and the credit in [NOTICE](NOTICE).
+
+The mascot logo (`assets/logo.png`) is not covered by this license. Fonts and libraries keep their own licenses.
