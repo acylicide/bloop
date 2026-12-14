@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MiniEngine Docs</title>
+  <meta name="description" content="Documentation for MiniEngine, a tiny 3D engine for first-time level makers. Paint terrain, place objects, script in Lua and press play.">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" type="image/png" href="../img/favicon.png">
+  <link rel="preload" href="../fonts/Geist-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="docs.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-inner">
+    <button class="menu-btn" aria-label="Toggle navigation"><i></i></button>
+    <a class="brand" href="#/introduction"><img src="../img/icon.png" width="28" height="28" alt="">MiniEngine <span class="brand-tag">Docs</span></a>
+    <button class="search-btn" aria-label="Search the docs">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span>Search docs</span><kbd>Ctrl K</kbd>
+    </button>
+    <nav class="nav-links">
+      <a href="/">Home</a>
+      <a href="/#levels">Levels</a>
+      <a class="gh" href="https://github.com/acylicide/miniengine" aria-label="GitHub"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+    </nav>
+  </div>
+  <span class="progress"></span>
+</header>
+<div class="scrim"></div>
+
+<div class="layout">
+  <aside class="side" aria-label="Documentation">
+    <div class="side-inner"></div>
+  </aside>
+
+  <main class="main">
+
+<!-- ═══════════════ GETTING STARTED ═══════════════ -->
+
+<section class="page glow" id="introduction" data-group="Getting started" data-title="Introduction">
+  <h1>Paint a world. Drop in a hero. Press play.</h1>
+  <p class="lede"><b>MiniEngine is a desktop editor and player for small 3D games</b> with pixel-art rendering. Sculpt terrain, place objects, script interactions in Lua, then jump in and play.</p>
+  <div class="actions">
+    <a class="button" href="#/installation">Get started
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    <a class="button ghost" href="#/lua-basics">Lua scripting</a>
+  </div>
+  <figure class="figure hero-shot">
+    <div class="frame"><img src="img/cedar-editor.png" alt="Cedar Camp in the MiniEngine editor, with a timber cabin, tent, and campfire"></div>
+    <figcaption>Cedar Camp in the editor: a timber cabin, a tent and a campfire, all built from the object shelf.</figcaption>
+  </figure>
+  <ul class="specs">
+    <li><b>No build step</b><span>Edit, press Play, press Stop.</span></li>
+    <li><b>Lua 5.4</b><span>Level and per-object scripts.</span></li>
+    <li><b>One file</b><span>Levels embed their assets.</span></li>
+    <li><b>Apache 2.0</b><span>Use, change and share it.</span></li>
+  </ul>
+  <h2>Where to go next</h2>
+  <div class="cards">
+    <a class="card" href="#/terrain"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 20 6-10 4 6 3-4 5 8z"/></svg></span><h4>Shape the land <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></h4><p>Raise hills, carve rivers and paint grass, sand, snow and water.</p></a>
+    <a class="card" href="#/playable"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 4v16l13-8z"/></svg></span><h4>Make it playable <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></h4><p>Pick a player, scatter pickups, add obstacles and press Play.</p></a>
+    <a class="card" href="#/lua-basics"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></svg></span><h4>Teach a spark a trick <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></h4><p>Open gates, move objects and spawn new ones from Lua.</p></a>
+    <a class="card" href="#/sharing"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg></span><h4>Share with one line <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></h4><p>Copy a level code and paste it anywhere. Nothing is uploaded.</p></a>
+  </div>
+  <p>MiniEngine is built with <a class="inline" href="https://bevy.org/">Bevy</a> and <a class="inline" href="https://github.com/emilk/egui">egui</a>.</p>
+</section>
+
+<section class="page" id="installation" data-group="Getting started" data-title="Installation">
+  <h1>Installation</h1>
+  <p class="lede">Download a release for Windows, or <b>build from source</b> on any platform with Rust and a C compiler.</p>
+  <h2>Download a release</h2>
+  <p>Windows x64 builds are published with the <a class="inline" href="https://github.com/acylicide/miniengine/releases/latest">latest GitHub release</a>.</p>
+  <h2>Build from source</h2>
+  <ol>
+    <li>Install <a class="inline" href="https://rustup.rs/">Rust</a> (1.89 or newer) and a C compiler. Lua 5.4 is vendored and builds with the editor.</li>
+    <li>On Windows, select <b>Desktop development with C++</b> in Visual Studio Build Tools.</li>
+    <li>Clone the repository and run it in release mode.</li>
+  </ol>
+  <pre data-lang="sh" data-title="Terminal">
+git clone https://github.com/acylicide/miniengine.git
+cd miniengine
+cargo run --release --locked
+</pre>
+  <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>The first build compiles Bevy and takes a few minutes. Later builds are incremental and much faster. Always pass <code>--release</code>; debug builds render far slower.</p></div>
+  <h2>What opens</h2>
+  <p>The editor opens on <b>Willow Creek</b>. Click <b>Play</b> to explore it and <b>Stop</b> to get back to editing. After the quick tour, MiniEngine asks once whether to share usage data; see <a class="inline" href="#/editor-settings">Settings &amp; privacy</a>.</p>
+</section>
+
+<section class="page" id="first-level" data-group="Getting started" data-title="Quick start">
+  <h1>Your first five minutes</h1>
+  <p class="lede">A guided path from an empty editor to a level you can hand to a friend.</p>
+  <ol>
+    <li><b>Shape the ground.</b> Select <b>Terrain</b>, drag <b>Raise</b> to sculpt a hill, then paint a ribbon of <b>Water</b>.</li>
+    <li><b>Add a hero.</b> Place a <b>Traveler</b> from the library. It gets the <b>Player</b> role automatically.</li>
+    <li><b>Scatter sparks.</b> Place a few <b>Spark</b> objects and give them the <b>Pickup</b> role.</li>
+    <li><b>Press Play</b> (<kbd>F5</kbd>). Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, sprint with <kbd>Shift</kbd>. Press <kbd>Esc</kbd> to stop. Everything returns to where you left it.</li>
+    <li><b>Save</b> (<kbd>Ctrl</kbd> <kbd>S</kbd>) to a <code>.mini.json</code> file, or copy a level code to share it.</li>
+  </ol>
+  <figure class="figure">
+    <div class="frame"><img src="img/play.png" alt="Amber Pines in standalone play"></div>
+    <figcaption>Amber Pines in the standalone player, with an imported OBJ tent.</figcaption>
+  </figure>
+  <h2>Open a level directly</h2>
+  <div class="code-tabs">
+    <pre data-lang="sh" data-tab="Edit">cargo run --release --locked -- --open levels/cedar-camp.mini.json</pre>
+    <pre data-lang="sh" data-tab="Play">cargo run --release --locked -- --play levels/firefly-crossing.mini.json</pre>
+    <pre data-lang="sh" data-tab="Capture">cargo run --release --locked -- --open levels/lantern-grove.mini.json --capture shot.png</pre>
+  </div>
+  <p>See <a class="inline" href="#/cli">Command line</a> for every flag.</p>
+</section>
+
+<section class="page" id="sample-levels" data-group="Getting started" data-title="Sample levels">
+  <h1>Sample levels</h1>
+  <p class="lede">Four levels ship in <code>levels/</code>. Each one shows off a different part of the engine. <b>Open them, take them apart, and borrow freely.</b></p>
+  <div class="cards">
+    <a class="card media" href="#/lua-basics"><div class="frame"><img src="img/firefly-play.png" alt="The Traveler beside a river in Firefly Crossing"></div><div class="body"><h4>Firefly Crossing</h4><p>Collect two sparks on the west bank to summon a bridge. Shows a timer and faster movement on sand.</p></div></a>
+    <a class="card media" href="#/level-screens"><div class="frame"><img src="img/lantern-grove.png" alt="Lantern Grove’s custom start screen"></div><div class="body"><h4>Lantern Grove</h4><p>Follow a moving spark and try custom Start, HUD and End screens with sound cues.</p></div></a>
+    <a class="card media" href="#/building"><div class="frame"><img src="img/cedar-camp.png" alt="Cedar Camp with a timber cabin"></div><div class="body"><h4>Cedar Camp</h4><p>A timber cabin, fenced campsite and fire built entirely from the Build shelf.</p></div></a>
+    <a class="card media" href="#/assets"><div class="frame"><img src="img/play.png" alt="Amber Pines with an OBJ tent"></div><div class="body"><h4>Amber Pines</h4><p>Explore a forest with an imported, embedded OBJ tent.</p></div></a>
+  </div>
+  <pre data-lang="sh" data-title="Open a sample">
+cargo run --release --locked -- --open levels/firefly-crossing.mini.json
+cargo run --release --locked -- --play levels/amber-pines.mini.json
+cargo run --release --locked -- --open levels/lantern-grove.mini.json
+cargo run --release --locked -- --open levels/cedar-camp.mini.json
+</pre>
+</section>
+
+<!-- ═══════════════ EDITOR ═══════════════ -->
+
+<section class="page" id="editor-settings" data-group="Editor" data-title="Settings &amp; privacy">
+  <h1>Settings &amp; privacy</h1>
+  <p class="lede">Tune the editor to taste. <b>Telemetry is opt-in</b>, and declining is one keypress.</p>
+  <h2>Editor settings</h2>
+  <p>Open <b>File → Settings</b> or press <kbd>Ctrl</kbd> <kbd>,</kbd> while editing. Preview the editor and Lua font sizes, adjust spacing, or hide the status bar.</p>
+  <ul>
+    <li><b>Apply</b> saves preferences locally for all levels.</li>
+    <li><b>Reset defaults</b> restores the original values in the panel.</li>
+    <li><b>Cancel</b> or <kbd>Esc</kbd> discards pending changes.</li>
+  </ul>
+  <h2>Telemetry</h2>
+  <p>After you finish or skip the quick tour, MiniEngine asks whether to share usage data. <b>No thanks</b> or <kbd>Esc</kbd> keeps telemetry off. To change your mind later, toggle <b>Telemetry</b> under <b>Privacy</b> and click <b>Apply</b>. Resetting appearance defaults preserves your privacy choice.</p>
+  <h3>What is sent</h3>
+  <p>If you opt in, MiniEngine sends PostHog an editor launch event, and one event the first time you playtest in that session. Events include the engine version and a random ID that changes each session.</p>
+  <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg><p>Events never include level content, scripts or file paths. Standalone games, and launches with <code>--open</code>, <code>--play</code>, <code>--capture</code> or <code>--benchmark</code>, skip telemetry and the prompt entirely.</p></div>
+</section>
+
+<section class="page" id="terrain" data-group="Editor" data-title="Terrain">
+  <h1>Terrain</h1>
+  <p class="lede">Sculpt hills and valleys, then <b>paint surfaces that grow their own detail</b>: tufts, stones, reeds and lily pads.</p>
+  <h2>Sculpt and paint</h2>
+  <ol>
+    <li>Open a level or start with Willow Creek. For a blank, flat map, choose <b>File → New level</b>.</li>
+    <li>Select <b>Terrain</b> above the scene. Drag <b>Raise</b> or <b>Lower</b> to shape hills and valleys. Adjust <b>Brush radius</b> and <b>Height per stroke</b>. Repeated strokes build up to three units above or below the starting height. <b>Flatten</b> returns the brush area to zero.</li>
+    <li>Paint <b>Grass</b>, <b>Sand</b>, <b>Snow</b> or <b>Water</b>. <b>Ground</b> removes a surface. <b>Undo</b> reverts a whole stroke.</li>
+    <li>Choose <b>Select</b> to work with objects. Their Y values are offsets from the ground.</li>
+  </ol>
+  <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>Water levels its banks at zero and blocks movement. Span both banks with a scenery bridge to cross.</p></div>
+  <h2>Living surfaces</h2>
+  <p>Grass grows in varied tufts with wildflower patches. Sand picks up small stones. Wider streams and ponds gain reeds, rocks and lily pads. These details come from the brush strokes, so you can repaint or erase them without managing extra objects. Scenery bridges keep the crossing clear.</p>
+  <h2>Particles</h2>
+  <p>Add <b>Particles</b> from the library, then choose <b>Fireflies</b>, <b>Petals</b> or <b>Rain</b> under <b>Effect</b>. Move and scale the emitter like any other object.</p>
+  <h2>Terrain size</h2>
+  <p>Use <b>Terrain size</b> in the Terrain panel or under <b>Environment</b>, then click <b>Resize terrain</b>. Choose <b>Fit</b> to center the map and see its full extent.</p>
+  <div class="table"><table>
+    <thead><tr><th>Setting</th><th>Range</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Width</td><td>12–64 units</td><td>Along X</td></tr>
+      <tr><td>Depth</td><td>12–48 units</td><td>Along Z</td></tr>
+      <tr><td>Default</td><td>28 × 19</td><td>Quarter-unit cells, playable limits of ±13.6 on X and ±9.3 on Z</td></tr>
+    </tbody>
+  </table></div>
+  <p>Growing the map adds space around the center without moving objects or stretching strokes. Shrinking crops the outside and is blocked if an object would be left outside. <b>Undo</b> restores the previous size and paint.</p>
+  <h2>Environment presets</h2>
+  <p><b>Terrain</b> edits the current preset in place. Choose <b>Flat</b>, <b>Creek</b>, <b>Meadow</b> or <b>Studio</b> under <b>Environment</b>. Switching presets keeps your brush strokes and placed objects. To fill in part of the creek, paint <b>Ground</b> over the water before sculpting there.</p>
+</section>
+
+<section class="page" id="trees-rocks" data-group="Editor" data-title="Trees &amp; rocks">
+  <h1>Trees &amp; rocks</h1>
+  <p class="lede">Four tree species and six rock shapes that <b>follow slopes, sit at the waterline and catch snow</b>.</p>
+  <h2>Trees</h2>
+  <p>Choose <b>Trees</b> on the object shelf to add a white-barked birch, broad maple, weeping willow or tall cypress. All four share the same green foliage and each has a leafless version.</p>
+  <p>Toggle <b>Dead tree</b> under <b>Appearance</b> to switch in place while keeping the tree's position, size and collision radius.</p>
+  <h2>Rocks</h2>
+  <p>Choose <b>Rocks</b> for six shapes in the same stone gray:</p>
+  <div class="cards three">
+    <div class="card"><h4>Boulder</h4><p>A rounded single stone.</p></div>
+    <div class="card"><h4>River rock</h4><p>Flat and low, at home in streams.</p></div>
+    <div class="card"><h4>Sandstone</h4><p>Layered and banded.</p></div>
+    <div class="card"><h4>Basalt columns</h4><p>Tall hexagonal pillars.</p></div>
+    <div class="card"><h4>Leaning crag</h4><p>A tilted outcrop.</p></div>
+    <div class="card"><h4>Cobbles</h4><p>Small scattered stones.</p></div>
+  </div>
+  <p>Scenery rocks follow slopes, sit at the waterline, take on warmer colors on sand and collect snow on their tops.</p>
+  <h2>Extra sections</h2>
+  <p>Use <b>Extra sections</b> to extend a row. Each section follows its own patch of ground, including when rotated or scaled. Y still controls the height offset.</p>
+</section>
+
+<section class="page" id="building" data-group="Editor" data-title="Cabins &amp; campsites">
+  <h1>Cabins &amp; campsites</h1>
+  <p class="lede">Snap walls, doors, fences and roofs together. <b>Open Cedar Camp</b> for a playable example.</p>
+  <figure class="figure">
+    <div class="frame"><img src="img/cedar-camp.png" alt="Cedar Camp with a timber cabin, fenced campsite and fire"></div>
+    <figcaption>Cedar Camp: a six-by-four cabin with a gable roof and a fenced campsite.</figcaption>
+  </figure>
+  <h2>The Build shelf</h2>
+  <p>Select <b>Build</b> on the shelf to add a wooden wall, window wall, door, wooden roof, fence, tent, campfire, camp log or firewood pile.</p>
+  <h2>Walls, doors and fences</h2>
+  <ol>
+    <li>Turn on <b>Snap</b> and drag a wall, door or fence near another end post. Roof corners also snap to posts. Use <b>Turn 90°</b> for corners or type any yaw in <b>Rotation</b>.</li>
+    <li><b>Bay width</b> sets the distance between posts. <b>Extra sections</b> repeats a bay up to 13 times along local X. The inspector shows the total span after scaling. Choose <b>Split bays</b> to edit pieces independently; the first bay keeps the original script.</li>
+    <li>Switch <b>Windows</b> on or off. Turn a single bay into a <b>Doorway</b> and choose <b>Start open</b> if needed. Fences have <b>Rails</b>, <b>Cross</b> and <b>Picket</b> styles.</li>
+  </ol>
+  <p>In play, <kbd>E</kbd> opens a nearby door. The door stays open while you stand in the opening.</p>
+  <h2>Roofs</h2>
+  <p>Choose <b>Gable</b>, <b>Shed</b> or <b>Flat</b>. Adjust <b>Rise</b> and <b>Overhang</b>. Disable <b>Left end</b> or <b>Right end</b> where roofs join. <b>Fill roof ends</b> closes the spaces under the slopes.</p>
+  <h3>Recipe: a six-by-four cabin</h3>
+  <ul>
+    <li>Three two-unit bays across the front and back, and two along each side.</li>
+    <li>Give the roof two extra sections and a <b>Depth</b> of 4.</li>
+    <li>Roof Y starts at 2.5 to meet standard walls.</li>
+  </ul>
+  <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>For taller walls, set roof Y to <code>wall Y + 2.5 × wall scale × height multiplier</code>.</p></div>
+  <h2>Campfires and materials</h2>
+  <p>Scenery follows the ground after painting, moving, rotating or resizing. Posts sample the terrain independently. Exposed wood collects snow while tent canvas stays clear. Both warm on sand and darken near the waterline.</p>
+  <p><b>Lit</b> controls flames and sparks. A campfire placed directly in water goes out. Up to eight visible fires cast a warm glow at once.</p>
+</section>
+
+<section class="page" id="weather" data-group="Editor" data-title="Weather &amp; water">
+  <h1>Weather &amp; water</h1>
+  <p class="lede">Mix rain, snow and fog, <b>aim a waterfall</b>, and build paths that go over and under.</p>
+  <h2>Weather</h2>
+  <p>Use <b>Environment</b> to mix rain, snowfall and fog.</p>
+  <ul>
+    <li><b>Wind</b> changes the drift of rain, flakes and mist.</li>
+    <li><b>Storm</b> increases rainfall and gusts.</li>
+    <li><b>Lightning</b> controls flash strength. Set it to zero to disable flashes.</li>
+    <li><b>Snowfall</b> dusts surfaces visually. The <b>Snow</b> brush adds depth and records the last 32 footfalls during play.</li>
+  </ul>
+  <h2>Waterfalls</h2>
+  <p>Place a <b>Waterfall</b> as scenery at Y = 0. Its pool forms in front of the cliff and joins nearby water that overlaps the basin. Rotate and scale the object to aim the flow. Move, hide or remove it to reveal the original brush strokes. The pool blocks movement like painted water.</p>
+  <h2>High paths, caves and overhangs</h2>
+  <div class="table"><table>
+    <thead><tr><th>Object</th><th>Passage</th></tr></thead>
+    <tbody>
+      <tr><td>High path</td><td>Walk up from either end along X, or under its center along Z</td></tr>
+      <tr><td>Cave</td><td>A passage along Z</td></tr>
+      <tr><td>Overhang</td><td>Along Z, and also opens to the right</td></tr>
+    </tbody>
+  </table></div>
+  <p>Rotate the object to change the passage direction. Default decks and rock roofs meet at Y = 2.4 on level ground. Put the player or a pickup at that height for the upper route, or at Y = 0 for the lower route. Leave enough headroom when scaling an opening.</p>
+</section>
+
+<section class="page" id="playable" data-group="Editor" data-title="Playable levels">
+  <h1>Make a playable level</h1>
+  <p class="lede">Every level needs <b>one player</b>. Pickups, obstacles and bridges do the rest.</p>
+  <ol>
+    <li>Click a library tile to place it at the center of the view. Start with a Traveler, or give any visible object the <b>Player</b> role. Assigning a new player turns the previous one into scenery.</li>
+    <li>Drag objects across the terrain. Drag or type in the inspector to edit X, Y, Z, yaw and uniform scale. Use <b>Snap</b> for half-unit placement. Select overlapping objects from the hierarchy.</li>
+    <li>Assign <b>Pickup</b> to collectibles. Set <b>Hit radius</b> on scenery to make a circular obstacle in the XZ plane. A radius of zero allows passage.</li>
+    <li>Click <b>Play</b> to try the level and <b>Stop</b> to return with the original placements and pickups intact.</li>
+    <li>Choose <b>Save</b> to keep a portable level.</li>
+  </ol>
+  <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>Water crossings follow the position, rotation and scale of each visible scenery bridge.</p></div>
+  <h2>Ship it as a game</h2>
+  <p>To play without the editor, pass the saved path after <code>--play</code>. Give players the compiled executable and the level file.</p>
+  <pre data-lang="sh" data-title="Standalone player">cargo run --release --locked -- --play my-level.mini.json</pre>
+  <p>In the standalone player, <kbd>R</kbd> restarts, <kbd>Esc</kbd> exits and <kbd>F3</kbd> opens the debugger.</p>
+</section>
+
+<section class="page" id="properties" data-group="Editor" data-title="Object properties">
+  <h1>Object properties</h1>
+  <p class="lede">Customize any object <b>without writing a line of code</b>.</p>
+  <p>Select one object and open <b>Properties</b>. Drag a number to adjust it or click to type. Hover over a control for a tip. <b>Reset</b> affects only its section, and <b>Undo</b> reverts an edit.</p>
+  <h2>Transform</h2>
+  <p>Has a <b>Height ×</b> multiplier. Try 2 on a block to make it twice as tall with the same footprint. A bridge's walking surface follows its new height.</p>
+  <h2>Appearance</h2>
+  <p>Tint built-in objects, imported models and sprites. White restores the original colors. Turn off <b>Cast shadow</b> for objects such as floating markers. Particles never cast shadows. Set <b>Effect speed</b> to 0% to pause them or 200% to double their speed.</p>
+  <h2>Gameplay by role</h2>
+  <p>Gameplay controls change with the role. Switch roles to see the relevant controls.</p>
+  <div class="table"><table>
+    <thead><tr><th>Role</th><th>Try this</th></tr></thead>
+    <tbody>
+      <tr><td>Scenery</td><td>Add a signpost and type “Follow the river” in <b>Message when nearby</b>. Adjust <b>Hint radius</b> until the blue outline extends beyond the orange collision outline.</td></tr>
+      <tr><td>Pickup</td><td>Increase <b>Pickup radius</b> to make it easier to collect (gold outline). Set <b>Bob height</b> to zero to keep it still, and enter a <b>Message on pickup</b> to show for two seconds.</td></tr>
+      <tr><td>Player</td><td>Set <b>Walk speed</b> and <b>Sprint speed</b> in units per second. Turn off <b>Face movement direction</b> to keep a sprite facing the camera.</td></tr>
+    </tbody>
+  </table></div>
+  <p>For a Traveler with the Player role, enable <b>Bloom after all pickups</b> to grow a flower when the last pickup is collected.</p>
+  <h2>Radii and message priority</h2>
+  <ul>
+    <li>Scale changes hit and pickup radii. Hint radius uses world units.</li>
+    <li>The orange outline includes clearance for the player.</li>
+    <li>If several hints overlap, the nearest one appears.</li>
+    <li>A pickup message beats hints, and a Lua message beats both.</li>
+    <li>Lua's <code>game.speed</code> multiplies the chosen walk or sprint speed.</li>
+  </ul>
+</section>
+
+<!-- ═══════════════ GAME ═══════════════ -->
+
+<section class="page" id="level-screens" data-group="Game" data-title="Level screens">
+  <h1>Level screens</h1>
+  <p class="lede">Design your own <b>title screen, HUD and ending</b>, with text, panels and buttons.</p>
+  <figure class="figure">
+    <div class="frame"><img src="img/lantern-grove.png" alt="Lantern Grove’s custom start screen"></div>
+    <figcaption>Lantern Grove uses all three screens, sound cues and a moving pickup.</figcaption>
+  </figure>
+  <p>Open <b>Level UI</b> and choose <b>Start</b>, <b>HUD</b> or <b>End</b>. Each has a template. Turn on <b>Show in game</b> for the screens you want. Older levels keep the original HUD until you enable a custom one.</p>
+  <h2>Layers</h2>
+  <ul>
+    <li>Add text, panels and buttons. Drag a layer to move it, or drag its lower-right handle to resize it.</li>
+    <li>The inspector uses percentages of the viewport for position and size.</li>
+    <li>Use <b>Forward</b> or <b>Back</b> to reorder overlapping layers.</li>
+    <li>Set the font size, colors, opacity and scene dimming.</li>
+  </ul>
+  <h2>Placeholders</h2>
+  <div class="table"><table>
+    <thead><tr><th>Token</th><th>Replaced with</th></tr></thead>
+    <tbody>
+      <tr><td><code>{level}</code></td><td>The level name</td></tr>
+      <tr><td><code>{score}</code></td><td>Pickups collected</td></tr>
+      <tr><td><code>{total}</code></td><td>Total pickups</td></tr>
+      <tr><td><code>{message}</code></td><td>The current hint or Lua message. Add a message layer to show them in a custom HUD.</td></tr>
+    </tbody>
+  </table></div>
+  <h2>Screen flow</h2>
+  <ul>
+    <li><b>Start</b> waits for a button or <kbd>Enter</kbd> before running updates.</li>
+    <li><b>End</b> appears after collecting all pickups or setting <code>game.finish = true</code>. <kbd>Enter</kbd> or the default End button restarts gameplay.</li>
+    <li><b>Return to start</b> starts a fresh session with the opening screen.</li>
+  </ul>
+  <h2>Buttons that talk to Lua</h2>
+  <p>Set a HUD button to <b>Send to Lua</b> to read its original label as <code>game.button</code> for one update.</p>
+  <pre data-lang="lua" data-title="hint-button.lua">
+local hint = 0
+function update(dt, game)
+    if game.button == "Hint" then hint = 3 end
+    if hint > 0 then
+        hint = hint - dt
+        game.message = "Look east"
+    end
+end
+</pre>
+  <p>Layouts and sound settings participate in undo, save and level sharing.</p>
+</section>
+
+<section class="page" id="sound" data-group="Game" data-title="Sound">
+  <h1>Sound</h1>
+  <p class="lede">Four built-in clips, <b>your own WAV files</b>, and Lua cues for everything else.</p>
+  <h2>Assigning clips</h2>
+  <p>Open <b>Sound</b> to preview clips, set volume, and assign <b>Start</b>, <b>Pickup</b>, <b>Finish</b> or looping <b>Music</b>. Choose <b>Off</b> to clear a slot. The built-in sounds are <b>Chime</b>, <b>Spark</b>, <b>Fanfare</b> and <b>Meadow</b>.</p>
+  <h2>Importing WAV files</h2>
+  <div class="table"><table>
+    <thead><tr><th>Limit</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Format</td><td>Mono or stereo 16-bit PCM WAV</td></tr>
+      <tr><td>Sample rate</td><td>8–96 kHz</td></tr>
+      <tr><td>Size</td><td>Up to 8 MiB each</td></tr>
+      <tr><td>Count</td><td>32 clips per level</td></tr>
+      <tr><td>Simultaneous</td><td>16 sounds at once</td></tr>
+    </tbody>
+  </table></div>
+  <p>Import or drop a file onto the editor. Use a unique filename; the level embeds the audio and Lua refers to it by the filename without its extension.</p>
+  <h2>Playing from Lua</h2>
+  <pre data-lang="lua" data-title="sound.lua">
+local started, done = false, false
+function update(dt, game)
+    if not started then
+        game.play("Meadow", true)   -- loop
+        started = true
+    end
+    if game.interact then
+        game.play("Chime")          -- one shot
+    end
+    if not done and game.score == game.total then
+        game.stop("Meadow")
+        done = true
+    end
+end
+</pre>
+  <div class="callout warn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></svg><p>The engine calls <code>update</code> every frame, so trigger sounds on events, not unconditionally. Restarting or stopping play clears the mixer.</p></div>
+</section>
+
+<section class="page" id="sharing" data-group="Game" data-title="Sharing levels">
+  <h1>Sharing levels</h1>
+  <p class="lede">Your whole level fits in <b>one line of text</b>. Nothing is uploaded.</p>
+  <h2>Copy a level code</h2>
+  <p>Choose <b>File → Copy level code</b> and send the entire <code>MINI1:</code> code. It includes unsaved edits, scripts and embedded assets.</p>
+  <pre data-title="Level code">MINI1:eJztWEtv2zgQ/iuCzrEhyXJ…</pre>
+  <p>If the code exceeds 1 MiB, or your chat app cuts it off, save and send the <code>.mini.json</code> file instead.</p>
+  <h2>Paste a level code</h2>
+  <p>Copy the received code and choose <b>File → Paste level code</b>. The design opens as an unsaved copy. Choose <b>Save</b> to keep it.</p>
+  <div class="callout warn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></svg><p>Review scripts from unfamiliar sources before playing them. Scripts run in a <a class="inline" href="#/sandbox">sandbox</a>, but they can still change how the level behaves.</p></div>
+  <h2>Level files</h2>
+  <p>A saved <code>.mini.json</code> stores the source bytes of each imported asset once per library entry, so a level reopens without access to the original files. The editor saves through a temporary file before replacing a level.</p>
+</section>
+
+<!-- ═══════════════ SCRIPTING ═══════════════ -->
+
+<section class="page" id="lua-basics" data-group="Scripting" data-title="Lua basics">
+  <h1>Teach a spark a new trick.</h1>
+  <p class="lede">Every level can carry a Lua 5.4 script. <b>One function, called every frame</b>, is all it takes.</p>
+  <figure class="figure">
+    <div class="frame"><img src="img/firefly-crossing.png" alt="The Lua script window in Firefly Crossing, with the bridge selected"></div>
+    <figcaption>The Script window in Firefly Crossing, with the bridge selected.</figcaption>
+  </figure>
+  <h2>The Script window</h2>
+  <ul>
+    <li>Open <b>Script</b> in the header. <b>Insert example</b> fills an empty script.</li>
+    <li><b>Check all</b> runs the setup code and, when there is a visible player, one test frame.</li>
+    <li><b>Play</b> starts a fresh session. Script errors appear in play, and in the editor when you stop.</li>
+    <li>The script is saved inside the level.</li>
+  </ul>
+  <h2>The update function</h2>
+  <p>The engine calls <code>update(dt, game)</code> before movement each frame. <code>dt</code> is the elapsed time in seconds. Use locals outside the function to keep state across frames. Pressing Stop discards runtime changes.</p>
+  <h2>Example: a gate</h2>
+  <p>Name a visible scenery block <code>Gate</code> and place a pickup in front of it. This script opens the gate after the first pickup, and shows a hint until then.</p>
+  <pre data-lang="lua" data-title="level.lua">
+function update(dt, game)
+    local gate = game.objects.Gate
+    game.hidden[gate.id] = game.score > 0
+    if game.score == 0 then
+        game.message = "Find a spark to open the gate."
+    end
+end
+</pre>
+  <h2>Example: speed on sand</h2>
+  <pre data-lang="lua" data-title="level.lua">
+function update(dt, game)
+    if game.surface == "Sand" then
+        game.speed = 1.6
+    end
+end
+</pre>
+  <p>Next, attach scripts to individual objects in <a class="inline" href="#/object-scripts">Object scripts</a>, or browse the full <a class="inline" href="#/game-api">game table</a>.</p>
+</section>
+
+<section class="page" id="object-scripts" data-group="Scripting" data-title="Object scripts">
+  <h1>Object scripts</h1>
+  <p class="lede">Give any object <b>its own behavior</b>, with its own globals and persistent locals.</p>
+  <h2>Adding a script</h2>
+  <p>Select a pickup or any other object and choose <b>Add object script</b>. Object scripts use a third argument, <code>this</code>:</p>
+  <pre data-lang="lua" data-title="pickup.lua">
+function update(dt, game, this)
+    game.hidden[game.objects["Gate"].id] = this.taken
+end
+</pre>
+  <p>Attached to one specific pickup, this opens the gate only when that pickup is collected. Collection becomes visible on the next frame.</p>
+  <h2>The this object</h2>
+  <div class="table"><table>
+    <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>id</code></td><td>One-based object ID</td></tr>
+      <tr><td><code>name</code></td><td>Object name</td></tr>
+      <tr><td><code>x</code>, <code>y</code>, <code>z</code></td><td>Live coordinates (writable)</td></tr>
+      <tr><td><code>tint</code></td><td><code>{r, g, b}</code>, 0–255 (writable)</td></tr>
+      <tr><td><code>taken</code></td><td>Whether a pickup has been collected</td></tr>
+      <tr><td><code>hidden</code></td><td>Whether the object is disabled (writable)</td></tr>
+      <tr><td><code>extensions</code></td><td>Number of extra sections</td></tr>
+    </tbody>
+  </table></div>
+  <h2>Execution order</h2>
+  <ol>
+    <li>The level script runs first.</li>
+    <li>Object scripts run in scene order, sharing the same <code>game</code> table. Later writes win.</li>
+    <li>Hidden and collected objects keep running.</li>
+  </ol>
+  <div class="callout warn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></svg><p>A script error stops all scripts for that session.</p></div>
+  <h2>Extra sections</h2>
+  <p>Select a bridge, rock or block and adjust <b>Extra sections</b> from 0 to 12. Each step adds four planks and another rail span, another connected rock, or one unit of block length. Growth follows local X in both directions. Walking surfaces and collision areas extend with it.</p>
+</section>
+
+<section class="page" id="game-api" data-group="Scripting" data-title="The game table">
+  <h1>The game table</h1>
+  <p class="lede">Everything a script can read and write, <b>reset or refreshed every frame</b>.</p>
+  <h2>Input</h2>
+  <div class="table"><table>
+    <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>game.dx</code>, <code>game.dz</code></td><td>Normalized movement input</td></tr>
+      <tr><td><code>game.sprint</code></td><td>Shift held</td></tr>
+      <tr><td><code>game.space</code></td><td>Space held</td></tr>
+      <tr><td><code>game.interact</code></td><td>E just pressed</td></tr>
+      <tr><td><code>game.button</code></td><td>Label of a HUD button set to Send to Lua, for one update</td></tr>
+    </tbody>
+  </table></div>
+  <h2>State</h2>
+  <div class="table"><table>
+    <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>game.score</code></td><td>Pickups collected</td></tr>
+      <tr><td><code>game.total</code></td><td>Total pickups, including runtime pickups</td></tr>
+      <tr><td><code>game.surface</code></td><td><code>Ground</code>, <code>Grass</code>, <code>Sand</code>, <code>Snow</code> or <code>Water</code> below the player</td></tr>
+      <tr><td><code>game.objects["Name"]</code></td><td>First object with that name. Shares live fields with an object script's <code>this</code></td></tr>
+    </tbody>
+  </table></div>
+  <h2>Writable</h2>
+  <div class="table"><table>
+    <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>game.hidden[id]</code></td><td><code>true</code> disables rendering, collisions and pickups; <code>false</code> restores. Persists across frames.</td></tr>
+      <tr><td><code>game.x</code>, <code>game.z</code></td><td>Teleport the player inside the level bounds</td></tr>
+      <tr><td><code>game.lift</code></td><td>Player height offset, −3 to 10. Rendering only.</td></tr>
+      <tr><td><code>game.speed</code></td><td>Movement multiplier, 0 to 8. Resets to 1 each frame.</td></tr>
+      <tr><td><code>game.message</code></td><td>On-screen text for this frame, up to 160 characters</td></tr>
+      <tr><td><code>game.finish</code></td><td>Set to <code>true</code> to end the level and show the End screen</td></tr>
+    </tbody>
+  </table></div>
+  <h2>Functions</h2>
+  <div class="table"><table>
+    <thead><tr><th>Function</th><th>Effect</th></tr></thead>
+    <tbody>
+      <tr><td><code>game.create(kind, name, x, y, z)</code></td><td>Spawns and returns a live object</td></tr>
+      <tr><td><code>game.move(ref, x, y, z)</code></td><td>Moves an object by name, ID or object</td></tr>
+      <tr><td><code>game.tint(ref, r, g, b)</code></td><td>Tints an object, channels 0–255</td></tr>
+      <tr><td><code>game.play(name, loop)</code></td><td>Plays a sound once, or loops it if <code>loop</code> is true</td></tr>
+      <tr><td><code>game.stop(name)</code></td><td>Stops a clip</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="page" id="runtime-objects" data-group="Scripting" data-title="Runtime objects">
+  <h1>Move, tint and create</h1>
+  <p class="lede">Objects are <b>live proxies</b>. Assign a field and the world follows.</p>
+  <pre data-lang="lua" data-title="drifter.lua">
+local orb, time = nil, 0
+function update(dt, game)
+    if not orb then
+        orb = game.create("Spark", "Drifter", 0, 0, -3)
+        orb.tint = {120, 225, 255}
+        print("Created", orb.name, orb.id)
+    end
+    time = time + dt
+    orb.x = math.sin(time) * 1.8
+end
+</pre>
+  <h2>Moving and tinting</h2>
+  <p>Assign <code>x</code>, <code>y</code>, <code>z</code>, <code>hidden</code> or a complete <code>tint = {r, g, b}</code> to an object or to <code>this</code>. Coordinates are absolute, with Y measured above the terrain. Player Y maps to <code>game.lift</code>.</p>
+  <p>The helpers <code>game.move(ref, x, y, z)</code> and <code>game.tint(ref, r, g, b)</code> accept a name, one-based ID or object. Movement updates collision and pickup locations. The source level stays unchanged.</p>
+  <h2>Creating objects</h2>
+  <p><code>game.create(kind, name, x, y, z)</code> returns a live object. Use a palette label such as <code>"Block"</code>, <code>"Pine"</code> or <code>"Spark"</code>, or an imported asset name. Built-in names take precedence.</p>
+  <ul>
+    <li>Choose a unique object name up to 128 bytes.</li>
+    <li>Sparks count as pickups; other kinds spawn as scenery.</li>
+    <li>Up to 64 new objects per frame and 10,000 objects total, subject to the Lua memory budget.</li>
+  </ul>
+</section>
+
+<section class="page" id="sandbox" data-group="Scripting" data-title="Sandbox &amp; limits">
+  <h1>Sandbox &amp; limits</h1>
+  <p class="lede">Scripts run in a <b>small, safe subset of Lua</b> with no file or module access.</p>
+  <h2>Available globals</h2>
+  <p><code>print</code>, <code>math</code>, <code>pairs</code>, <code>ipairs</code>, <code>type</code>, <code>tostring</code>, <code>tonumber</code>, <code>assert</code> and <code>error</code>.</p>
+  <h2>Budgets</h2>
+  <div class="table"><table>
+    <thead><tr><th>Limit</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Source size</td><td>64 KiB per script</td></tr>
+      <tr><td>Memory</td><td>8 MiB of Lua memory</td></tr>
+      <tr><td>Instructions</td><td>50,000 per setup or frame, shared across scripts</td></tr>
+      <tr><td>New objects</td><td>64 per frame, 10,000 total</td></tr>
+      <tr><td>Sounds</td><td>16 per frame</td></tr>
+      <tr><td>Message</td><td>160 characters</td></tr>
+    </tbody>
+  </table></div>
+  <h2>Validation</h2>
+  <p>Writes are checked as they happen. Assigning the wrong type raises a readable error, such as <code>game.speed requires a finite number</code> or <code>Assign tint = {red, green, blue}</code>. Coordinates must stay inside the level bounds.</p>
+</section>
+
+<section class="page" id="debugging" data-group="Scripting" data-title="Debugging">
+  <h1>Debugging</h1>
+  <p class="lede">Pause, step one frame at a time, and <b>read exactly where a script went wrong</b>.</p>
+  <h2>The Debug panel</h2>
+  <p>Choose <b>Debug</b> during play to see the current frame, player coordinates, object counts, score and the latest 100 lines from Lua <code>print(...)</code>. The debugger also works in the standalone player, where <kbd>F3</kbd> opens it.</p>
+  <ul>
+    <li><b>Pause</b> freezes the simulation.</li>
+    <li><b>Step</b> advances one 1/60-second simulation step.</li>
+  </ul>
+  <h2>Script errors</h2>
+  <p>Lua errors pause play. The report shows the script, nearby source lines when available, recent output and an expandable stack trace. From there you can:</p>
+  <ul>
+    <li>Copy the report.</li>
+    <li>Restart, or continue with scripting disabled.</li>
+    <li>Use <b>Edit script</b> to open the failing source in the editor.</li>
+  </ul>
+  <p><b>Check all</b> tests the first gameplay frame even when the Start screen is enabled. File, import, missing-player and audio errors have separate dialogs.</p>
+</section>
+
+<!-- ═══════════════ REFERENCE ═══════════════ -->
+
+<section class="page" id="shortcuts" data-group="Reference" data-title="Shortcuts">
+  <h1>Shortcuts</h1>
+  <p class="lede">Every key in the editor and the player, <b>on one page</b>.</p>
+  <h2>Play</h2>
+  <div class="table"><table>
+    <thead><tr><th>Action</th><th>Control</th></tr></thead>
+    <tbody>
+      <tr><td>Play or stop</td><td><kbd>F5</kbd>, or <kbd>Esc</kbd> to stop</td></tr>
+      <tr><td>Move and sprint</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows, <kbd>Shift</kbd> to sprint</td></tr>
+      <tr><td>Open or close a nearby door</td><td><kbd>E</kbd></td></tr>
+      <tr><td>Restart or exit the standalone player</td><td><kbd>R</kbd> or <kbd>Esc</kbd></td></tr>
+      <tr><td>Debug console</td><td><kbd>F3</kbd></td></tr>
+    </tbody>
+  </table></div>
+  <h2>Selection</h2>
+  <div class="table"><table>
+    <thead><tr><th>Action</th><th>Control</th></tr></thead>
+    <tbody>
+      <tr><td>Toggle individual objects</td><td><kbd>Ctrl</kbd> + click in the scene or hierarchy</td></tr>
+      <tr><td>Select a range in hierarchy order</td><td><kbd>Shift</kbd> + click, <kbd>Ctrl</kbd><kbd>Shift</kbd> + click to extend</td></tr>
+      <tr><td>Select all matching entries</td><td><kbd>Ctrl</kbd> <kbd>A</kbd> outside text fields</td></tr>
+      <tr><td>Box select visible objects</td><td>Drag from empty space, <kbd>Ctrl</kbd> to toggle, <kbd>Shift</kbd> to add</td></tr>
+      <tr><td>Clear selection or exit painting</td><td><kbd>Esc</kbd></td></tr>
+      <tr><td>Focus selection</td><td><kbd>F</kbd>, or double-click the hierarchy entry</td></tr>
+      <tr><td>Nudge the selection</td><td>Arrows, <kbd>Shift</kbd> for larger steps</td></tr>
+      <tr><td>Duplicate or remove</td><td><kbd>Ctrl</kbd> <kbd>D</kbd> or <kbd>Delete</kbd></td></tr>
+    </tbody>
+  </table></div>
+  <h2>View</h2>
+  <div class="table"><table>
+    <thead><tr><th>Action</th><th>Control</th></tr></thead>
+    <tbody>
+      <tr><td>Pan and zoom</td><td>Right or middle drag, and scroll</td></tr>
+      <tr><td>Toggle grid</td><td><kbd>G</kbd></td></tr>
+    </tbody>
+  </table></div>
+  <h2>File and history</h2>
+  <div class="table"><table>
+    <thead><tr><th>Action</th><th>Control</th></tr></thead>
+    <tbody>
+      <tr><td>Save</td><td><kbd>Ctrl</kbd> <kbd>S</kbd></td></tr>
+      <tr><td>Save as</td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd></td></tr>
+      <tr><td>New or open</td><td><kbd>Ctrl</kbd> <kbd>N</kbd> or <kbd>Ctrl</kbd> <kbd>O</kbd></td></tr>
+      <tr><td>Import</td><td><kbd>Ctrl</kbd> <kbd>I</kbd>, or drop a file on the editor</td></tr>
+      <tr><td>Undo or redo</td><td><kbd>Ctrl</kbd> <kbd>Z</kbd> or <kbd>Ctrl</kbd> <kbd>Y</kbd></td></tr>
+      <tr><td>Settings</td><td><kbd>Ctrl</kbd> <kbd>,</kbd></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="page" id="assets" data-group="Reference" data-title="Asset support">
+  <h1>Asset support</h1>
+  <p class="lede">Bring your own models and sprites. <b>Levels embed them</b>, so files travel together.</p>
+  <p><b>Import</b> adds a reusable library entry and places an instance in the scene. The editor also accepts dropped level JSON files.</p>
+  <h2>Formats</h2>
+  <div class="cards three">
+    <div class="card"><h4>OBJ</h4><p>Triangle and polygon faces, with optional RGB vertex colors.</p></div>
+    <div class="card"><h4>GLB</h4><p>Static triangles from the default scene, node transforms, base color factors and vertex colors.</p></div>
+    <div class="card"><h4>PNG</h4><p>An upright cutout sprite, up to 256 × 256. Alpha below 128 is transparent.</p></div>
+  </div>
+  <h2>Processing</h2>
+  <p>Meshes are grounded, centered, normalized to a longest dimension of two units, and flat-shaded. PNG sprites skip transparent pixels and merge adjacent equal pixels.</p>
+  <div class="callout warn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></svg><p>External material files, texture maps, skeletal animation and compressed geometry are not supported.</p></div>
+  <h2>Limits</h2>
+  <div class="table"><table>
+    <thead><tr><th>Limit</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Per import</td><td>16 MiB and 300,000 triangles</td></tr>
+      <tr><td>Objects per level</td><td>10,000</td></tr>
+      <tr><td>Library imports</td><td>256</td></tr>
+      <tr><td>Level JSON</td><td>Up to 64 MiB</td></tr>
+      <tr><td>History</td><td>64 undo states</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="page" id="cli" data-group="Reference" data-title="Command line">
+  <h1>Command line</h1>
+  <p class="lede">Open, play, capture and benchmark levels <b>straight from a terminal</b>.</p>
+  <div class="table"><table>
+    <thead><tr><th>Flag</th><th>Effect</th></tr></thead>
+    <tbody>
+      <tr><td><code>--open path</code></td><td>Open a level in the editor</td></tr>
+      <tr><td><code>--play path</code></td><td>Run a level in the standalone player</td></tr>
+      <tr><td><code>--capture path.png</code></td><td>Render one frame to a PNG and exit. Works with <code>--open</code> or <code>--play</code>.</td></tr>
+      <tr><td><code>--benchmark</code></td><td>Measure uncapped editor frame rate</td></tr>
+      <tr><td><code>--reference</code></td><td>With <code>--benchmark</code>, use the reference renderer settings</td></tr>
+    </tbody>
+  </table></div>
+  <p>Pass flags after <code>--</code> when running through Cargo:</p>
+  <pre data-lang="sh" data-title="Terminal">
+cargo run --release --locked -- --open levels/cedar-camp.mini.json
+cargo run --release --locked -- --play levels/firefly-crossing.mini.json --capture frame.png
+</pre>
+  <p>Launches with any of these flags skip the telemetry prompt.</p>
+</section>
+
+<section class="page" id="performance" data-group="Reference" data-title="Performance &amp; tests">
+  <h1>Performance &amp; tests</h1>
+  <p class="lede">How the renderer stays fast, and <b>how to check it yourself</b>.</p>
+  <h2>How it works</h2>
+  <ul>
+    <li>Built-in props share GPU meshes, and backgrounds are cached by terrain.</li>
+    <li>The hierarchy draws only visible rows.</li>
+    <li>The renderer shades four scene samples per logical pixel, resolves effects at the logical resolution, and scales with nearest sampling.</li>
+    <li>A half-unit spatial grid indexes collisions and pickups once when play begins.</li>
+  </ul>
+  <h2>Checks and benchmarks</h2>
+  <div class="code-tabs">
+    <pre data-lang="sh" data-tab="Tests">cargo test --release --locked</pre>
+    <pre data-lang="sh" data-tab="Collision">cargo test --release --locked benchmark_collision_queries -- --ignored --nocapture</pre>
+    <pre data-lang="sh" data-tab="Clippy">cargo clippy --release --locked --all-targets -- -D warnings</pre>
+    <pre data-lang="sh" data-tab="Frames">cargo run --release --locked -- --benchmark
+cargo run --release --locked -- --benchmark --reference</pre>
+  </div>
+  <p>The collision benchmark compares 50,000 movement checks in a 10,000-object scene and asserts identical results, reporting grid build time separately. The frame benchmark disables VSync, warms up for 120 frames, then measures five seconds. Reference mode restores ten shadow samples for light scattering and resolves at full viewport resolution.</p>
+  <h2>Local measurements</h2>
+  <p>On an i7-14700K and RTX 4070 Ti, Willow Creek at 1440 × 900:</p>
+  <ul class="specs">
+    <li><b>926.5 FPS</b><span>Median uncapped editor</span></li>
+    <li><b>938.4 FPS</b><span>Reference mode</span></li>
+    <li><b>1.03 ms</b><span>10,000-object grid build</span></li>
+    <li><b>33.4×</b><span>Collision query speedup</span></li>
+  </ul>
+  <p>The 50,000 collision queries took 2.52 ms with the grid and 84.13 ms with a full scan. Normal VSync runs of the editor and player each delivered about 144 FPS. Results vary by hardware and scene.</p>
+</section>
+
+<section class="page" id="license" data-group="Reference" data-title="License">
+  <h1>License</h1>
+  <p class="lede">MiniEngine is licensed under the <b>Apache License 2.0</b>.</p>
+  <p>You can use, change and share it, as long as you keep the license and the credit in <a class="inline" href="https://github.com/acylicide/miniengine/blob/main/NOTICE">NOTICE</a>.</p>
+  <ul>
+    <li>The mascot logo (<code>assets/logo.png</code>) is not covered by this license.</li>
+    <li>Geist fonts are licensed under the SIL Open Font License.</li>
+    <li>Fonts and libraries keep their own licenses.</li>
+  </ul>
+</section>
+
+  </main>
+
+  <aside class="toc" aria-label="On this page">
+    <h5>On this page</h5>
+    <div class="toc-list"></div>
+    <a class="to-top" href="#" onclick="scrollTo({top:0,behavior:'smooth'});return false;">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Back to top</a>
+  </aside>
+</div>
+
+<div class="search" role="dialog" aria-label="Search">
+  <div class="search-veil"></div>
+  <div class="search-box">
+    <label class="search-field">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="text" placeholder="Search terrain, Lua, shortcuts…" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="results"></div>
+    <div class="search-foot"><span><kbd>↑</kbd><kbd>↓</kbd>navigate</span><span><kbd>↵</kbd>open</span><span><kbd>Esc</kbd>close</span></div>
+  </div>
+</div>
+<div class="toast"></div>
+
+<script src="docs.js"></script>
+</body>
+</html>

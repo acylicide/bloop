@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MiniEngine | Paint a world, press play</title>
+  <meta name="description" content="A tiny 3D game engine for first-time level makers. Sculpt hills, build cabins, script a spark or two, then jump in and play.">
+  <meta property="og:title" content="MiniEngine">
+  <meta property="og:description" content="Paint a world. Drop in a hero. Press play.">
+  <meta property="og:image" content="img/og.jpg">
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preload" href="fonts/Geist-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="MiniEngine home">
+        <img src="img/icon.png" alt="" width="26" height="26">
+        <span>MiniEngine</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/docs/">Docs</a>
+        <a href="#levels">Levels</a>
+        <a class="gh" href="https://github.com/acylicide/miniengine" aria-label="GitHub">
+          <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero glow">
+      <div class="wrap">
+        <div class="hero-grid">
+          <h1 class="display">Paint a world.<br>Drop in a hero.<br>Press play.</h1>
+          <div class="hero-side">
+            <p class="lede"><b>A tiny 3D engine for first-time level makers.</b> Sculpt hills, build cabins, teach a spark a trick, then jump in.</p>
+            <a class="download" href="https://github.com/acylicide/miniengine/releases/latest">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Download MiniEngine
+            </a>
+            <p class="download-note"><span>Windows x64</span><span>Latest release on GitHub</span></p>
+          </div>
+        </div>
+
+        <figure class="window hero-window" id="levels" data-tabs>
+          <div class="bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <div class="tabs" role="tablist">
+              <button class="tab on" data-show="0" data-file="levels/cedar-camp.mini.json">Cedar Camp</button>
+              <button class="tab" data-show="1" data-file="built-in starter level">Willow Creek</button>
+              <button class="tab" data-show="2" data-file="levels/amber-pines.mini.json">Amber Pines</button>
+              <button class="tab" data-show="3" data-file="levels/firefly-crossing.mini.json">Firefly Crossing</button>
+            </div>
+            <span class="meta mono" data-file-label>levels/cedar-camp.mini.json</span>
+          </div>
+          <div class="stage">
+            <img class="on" src="img/cedar-editor.webp" alt="Cedar Camp open in the MiniEngine editor: a cabin, tent and campfire" width="1440" height="900">
+            <img src="img/willow-editor.webp" alt="Willow Creek in the editor, with a river, bridge and old oak" width="1440" height="900" loading="lazy">
+            <img src="img/amber-editor.webp" alt="Amber Pines in the editor, with a striped tent among pine trees" width="1440" height="900" loading="lazy">
+            <img src="img/firefly-script.webp" alt="Firefly Crossing with the Lua script editor open" width="1440" height="900" loading="lazy">
+          </div>
+        </figure>
+        <figcaption class="caption">The real editor, real levels. Every picture on this page came straight out of MiniEngine.</figcaption>
+      </div>
+    </section>
+
+    <!-- Edit and play -->
+    <section class="block">
+      <div class="wrap">
+        <div class="split">
+          <h2 class="display-2">Make a change.<br>Jump right in.</h2>
+          <p class="lede"><b>No build step, no waiting.</b> Your level is playable in a blink, and when you hop back to the editor, everything is right where you left it.</p>
+        </div>
+        <figure class="window" data-flip>
+          <div class="bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <div class="keys">
+              <button class="key on" data-show="0">Edit</button>
+              <button class="key" data-show="1">Play</button>
+            </div>
+            <span class="meta mono">cedar-camp.mini.json</span>
+          </div>
+          <div class="stage">
+            <img class="on" src="img/cedar-editor.webp" alt="Cedar Camp in edit mode" width="1440" height="900" loading="lazy">
+            <img src="img/cedar-day.webp" alt="Cedar Camp in play mode, with the Traveler by the campfire" width="1440" height="900" loading="lazy">
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Light and weather -->
+    <section class="block glow">
+      <div class="wrap">
+        <div class="split">
+          <h2 class="display-2">One camp.<br>Every sky.</h2>
+          <p class="lede"><b>Light and weather live in the renderer.</b> Pick a time of day, add rain, snow or fog, and the whole scene responds. Nothing extra to place.</p>
+        </div>
+        <figure class="window compare sky" data-compare data-sky style="--pos:50%">
+          <div class="bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <div class="tabs" role="tablist">
+              <button class="tab on" data-show="0" role="tab"
+                data-set='"light": "Sunset"'
+                data-note="The sun drops low and the whole palette warms, light shafts included.">Sunset</button>
+              <button class="tab" data-show="1" role="tab"
+                data-set='"light": "Night", "fireflies": true'
+                data-note="Each lit campfire becomes a flickering light on the ground, logs and walls around it, up to eight at once. Fireflies come out.">Night</button>
+              <button class="tab" data-show="2" role="tab"
+                data-set='"rain": 1.6, "storm": 1'
+                data-note="Ground, wood and canvas darken and catch splashing drops. Storm adds gusts and lightning.">Rain</button>
+              <button class="tab" data-show="3" role="tab"
+                data-set='"snowfall": 1.2'
+                data-note="Snow settles on roofs, logs, rails and rocks while tent canvas sheds it. Painted snow keeps footprints in play.">Snow</button>
+              <button class="tab" data-show="4" role="tab"
+                data-set='"fog": 1.6'
+                data-note="Low mist gathers with distance and drifts on the wind, thinning around the player so they never get lost.">Fog</button>
+            </div>
+            <span class="meta mono" data-set-label>"light": "Sunset"</span>
+          </div>
+          <div class="stage">
+            <img src="img/env-day.webp" alt="Cedar Camp at midday, with sun shafts across the cabin roof" width="1440" height="900" loading="lazy">
+            <img class="after on" src="img/env-sunset.webp" alt="Cedar Camp at sunset, warm and golden" width="1440" height="900" loading="lazy">
+            <img class="after" src="img/env-night.webp" alt="Cedar Camp at night, lit by the campfire" width="1440" height="900" loading="lazy">
+            <img class="after" src="img/env-rain.webp" alt="Cedar Camp in a rainstorm, with wet ground and streaking rain" width="1440" height="900" loading="lazy">
+            <img class="after" src="img/env-snow.webp" alt="Cedar Camp under snow, with snow on the roof, logs and rocks" width="1440" height="900" loading="lazy">
+            <img class="after" src="img/env-fog.webp" alt="Cedar Camp in drifting fog" width="1440" height="900" loading="lazy">
+            <span class="tag mono left">Day</span>
+            <span class="tag mono right" data-tag>Sunset</span>
+            <div class="handle" aria-hidden="true"><span></span></div>
+            <input type="range" min="0" max="100" value="50" aria-label="Drag to compare day with the chosen sky">
+          </div>
+        </figure>
+        <p class="sky-note" data-sky-note aria-live="polite">The sun drops low and the whole palette warms, light shafts included.</p>
+
+        <ul class="specs">
+          <li>
+            <h3>Pixel art, rendered live</h3>
+            <p>Every pixel shades four 3D samples. Effects resolve at pixel scale, then a nearest-neighbor upscale keeps edges crisp.</p>
+          </li>
+          <li>
+            <h3>Sun, shadow and haze</h3>
+            <p>A shadow-casting sun with light shafts and haze you dial in. Switch shadows off per object.</p>
+          </li>
+          <li>
+            <h3>One wind for everything</h3>
+            <p>A single setting sways grass and leaves, bends flames, and carries embers, rain, snow and mist.</p>
+          </li>
+          <li>
+            <h3>Ground that grows itself</h3>
+            <p>Grass tufts, wildflowers, pebbles, reeds and lily pads sprout from your brush strokes. No props to place.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Lua -->
+    <section class="block">
+      <div class="wrap">
+        <div class="split">
+          <h2 class="display-2">Teach a spark<br>a new trick.</h2>
+          <p class="lede"><b>A few lines of Lua turn a scene into a game.</b> Grab both sparks and a bridge pops into place.</p>
+        </div>
+        <div class="duo">
+          <figure class="window code-window">
+            <div class="bar">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="title mono">firefly-crossing.lua</span>
+            </div>
+<pre class="code"><code><span class="k">function</span> <span class="f">update</span>(dt, game)
+  <span class="k">local</span> bridge = game.objects.Crossing
+  game.hidden[bridge.id] = game.score <span class="k">&lt;</span> <span class="n">2</span>
+
+  <span class="k">if</span> game.score <span class="k">&lt;</span> <span class="n">2</span> <span class="k">then</span>
+    game.message = <span class="s">"Find both sparks."</span>
+  <span class="k">else</span>
+    game.message = <span class="s">"The crossing is open!"</span>
+  <span class="k">end</span>
+<span class="k">end</span></code></pre>
+          </figure>
+          <figure class="window" data-flip data-auto>
+            <div class="bar">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <div class="tabs">
+                <button class="tab on" data-show="0">0 sparks</button>
+                <button class="tab" data-show="1">2 sparks</button>
+              </div>
+            </div>
+            <div class="stage">
+              <img class="on" src="img/bridge-before.webp" alt="The Traveler by a river with no bridge" width="1440" height="900" loading="lazy">
+              <img src="img/bridge-after.webp" alt="A wooden bridge now spans the river" width="1440" height="900" loading="lazy">
+            </div>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Grid -->
+    <section class="block glow">
+      <div class="wrap">
+        <h2 class="display-2 solo">Everything<br>a level needs.</h2>
+        <div class="grid">
+          <article class="card">
+            <div class="frame"><img src="img/grove-start.webp" alt="Lantern Grove's custom start screen with a Start exploring button" width="1440" height="900" loading="lazy"></div>
+            <h3>Your own title screen</h3>
+            <p>Drag text and buttons onto the start, HUD and end screens.</p>
+          </article>
+          <article class="card">
+            <div class="frame"><img src="img/amber-play.webp" alt="A striped tent imported as an OBJ model in Amber Pines" width="1440" height="900" loading="lazy"></div>
+            <h3>Your own models</h3>
+            <p>Drop in OBJ, GLB or PNG. That striped tent? An import.</p>
+          </article>
+          <article class="card">
+            <div class="frame traveler" data-cycle>
+              <img class="on" src="img/traveler-front.webp" alt="The Traveler from the front, by day" width="1440" height="900" loading="lazy">
+              <img src="img/traveler-side.webp" alt="The Traveler from the side" width="1440" height="900" loading="lazy">
+              <img src="img/traveler-sunset.webp" alt="The Traveler at sunset" width="1440" height="900" loading="lazy">
+              <img src="img/traveler-night.webp" alt="The Traveler from behind, at night" width="1440" height="900" loading="lazy">
+            </div>
+            <h3>Meet the Traveler</h3>
+            <p>Your hero, ready from every angle and any hour.</p>
+          </article>
+          <article class="card">
+            <div class="frame share">
+              <img src="img/cedar-day.webp" alt="" width="1440" height="900" loading="lazy">
+              <div class="share-code">
+                <code class="mono">MINI1:eJzt3c1v2zgWAPD7fAqjZ…</code>
+                <span class="mono share-hint">Copied!</span>
+              </div>
+            </div>
+            <h3>Share with one line</h3>
+            <p>Copy your level as a code, paste it to a friend. No uploads.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="block cta">
+      <div class="wrap">
+        <img class="cta-icon" src="img/icon.png" alt="" width="88" height="88" loading="lazy">
+        <h2 class="display-2">Your first level<br>is waiting.</h2>
+        <a class="download center" href="https://github.com/acylicide/miniengine/releases/latest">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Download MiniEngine
+        </a>
+        <a class="link" href="/docs/">Read the docs &rarr;</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span class="brand small"><img src="img/icon.png" alt="" width="18" height="18"> MiniEngine</span>
+      <span class="muted">Built with Bevy and egui.</span>
+      <nav class="footer-links muted"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
+    </div>
+  </footer>
+
+  <script src="analytics.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

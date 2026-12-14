@@ -1,4 +1,7 @@
 /target/
 
 /dist/
-/website/
+
+# Raw screenshots and generated levels; recreate with website/capture/capture.sh
+/website/capture/*.png
+/website/capture/levels/
