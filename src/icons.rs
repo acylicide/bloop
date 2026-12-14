@@ -463,27 +463,20 @@ pub fn paint_pixels(p: &Painter, center: Pos2, pixels: &[&str], scale: f32) {
 }
 
 pub fn logo(ui: &mut Ui) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(28.), Sense::hover());
-    let p = ui.painter();
-    let a = r.center();
-    for (points, c) in [
-        (
-            [(0, -13), (12, -7), (0, -1), (-12, -7)],
-            Color32::from_rgb(250, 250, 250),
-        ),
-        (
-            [(-12, -5), (-1, 1), (-1, 13), (-12, 7)],
-            Color32::from_rgb(198, 198, 201),
-        ),
-        (
-            [(12, -5), (1, 1), (1, 13), (12, 7)],
-            Color32::from_rgb(134, 134, 140),
-        ),
-    ] {
-        p.add(Shape::convex_polygon(
-            points.map(|(x, y)| a + vec2(x as f32, y as f32)).to_vec(),
-            c,
-            Stroke::NONE,
-        ));
-    }
+    let id = Id::new("miniengine-logo");
+    let texture = ui
+        .data(|data| data.get_temp::<TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let pixels = image::load_from_memory(include_bytes!("../assets/logo.png"))
+                .expect("embedded MiniEngine logo")
+                .into_rgba8();
+            let size = [pixels.width() as usize, pixels.height() as usize];
+            let image = ColorImage::from_rgba_unmultiplied(size, &pixels);
+            let texture = ui
+                .ctx()
+                .load_texture("MiniEngine", image, TextureOptions::LINEAR);
+            ui.data_mut(|data| data.insert_temp(id, texture.clone()));
+            texture
+        });
+    ui.add(Image::new((texture.id(), Vec2::splat(28.))).corner_radius(7));
 }
