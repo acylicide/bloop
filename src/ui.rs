@@ -1,5 +1,7 @@
 mod debug;
+mod settings;
 mod studio;
+mod telemetry;
 use crate::{
     editor::{Editor, Shelf},
     files::Action,
@@ -14,6 +16,7 @@ use crate::{
 };
 use bevy::prelude::{Res, ResMut, Result};
 use bevy_egui::{EguiContexts, egui::*};
+use settings::Settings;
 
 const PANEL: Color32 = Color32::from_rgb(20, 20, 22);
 const BAR: Color32 = Color32::from_rgb(14, 14, 16);
@@ -25,20 +28,14 @@ pub const WHITE: Color32 = Color32::from_rgb(249, 249, 250);
 const MUTED: Color32 = Color32::from_rgb(193, 193, 199);
 
 pub struct Tour {
-    initialized: bool,
+    normal_launch: bool,
     marker: Option<std::path::PathBuf>,
     step: Option<usize>,
 }
 
 impl Default for Tour {
     fn default() -> Self {
-        let marker = std::env::var_os("LOCALAPPDATA")
-            .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
-            })
-            .map(|dir| dir.join("MiniEngine/tour-v1"));
+        let marker = settings::config_dir().map(|dir| dir.join("tour-v1"));
         let launch = std::env::args_os().any(|a| {
             matches!(
                 a.to_str(),
@@ -47,7 +44,7 @@ impl Default for Tour {
         });
         let show = !launch && !marker.as_ref().is_some_and(|p| p.exists());
         Self {
-            initialized: false,
+            normal_launch: !launch,
             marker,
             step: show.then_some(0),
         }
@@ -158,14 +155,8 @@ fn style(ctx: &Context) {
             .insert(0, name.into());
     }
     ctx.set_fonts(fonts);
+    settings::Preferences::default().apply(ctx);
     ctx.style_mut(|s| {
-        s.spacing.item_spacing = vec2(8., 7.);
-        s.spacing.button_padding = vec2(10., 6.);
-        s.spacing.interact_size.y = 26.;
-        s.text_styles
-            .insert(TextStyle::Body, FontId::proportional(14.));
-        s.text_styles
-            .insert(TextStyle::Button, FontId::proportional(14.));
         let v = &mut s.visuals;
         v.panel_fill = PANEL;
         v.window_fill = PANEL;
@@ -213,7 +204,12 @@ fn title(ui: &mut Ui, label: &str) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(24.), Sense::hover());
         icon(ui.painter(), r.center(), kind, 2.);
-        ui.label(RichText::new(label).color(WHITE).size(16.).strong());
+        ui.label(
+            RichText::new(label)
+                .color(WHITE)
+                .size(TextStyle::Body.resolve(ui.style()).size + 2.)
+                .strong(),
+        );
     });
 }
 fn bar(color: Color32, x: i8, y: i8) -> Frame {
@@ -260,7 +256,7 @@ fn header_button(ui: &mut Ui, label: &str, pixels: &[&str], active: bool, enable
         .clicked()
 }
 
-fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
+fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settings) {
     TopBottomPanel::top("main")
         .exact_height(56.)
         .frame(bar(BAR, 16, 0))
@@ -282,12 +278,20 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
                             ("Paste level code", Action::PasteCode),
                             ("Import asset…", Action::Import(None)),
                             ("Load demo", Action::Demo),
-                            ("Exit", Action::Exit),
                         ] {
                             if ui.button(label).clicked() {
                                 ed.action(action);
                                 ui.close();
                             }
+                        }
+                        ui.separator();
+                        if ui.button("Settings     Ctrl+,").clicked() {
+                            settings.open = true;
+                            ui.close();
+                        }
+                        if ui.button("Exit").clicked() {
+                            ed.action(Action::Exit);
+                            ui.close();
                         }
                     });
                     if header_button(ui, "Undo   Ctrl+Z", UNDO, false, ed.can_undo()) {
@@ -389,6 +393,7 @@ fn status(ctx: &Context, ed: &Editor) {
         .frame(bar(BAR, 14, 0))
         .show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
+                let size = TextStyle::Body.resolve(ui.style()).size - 2.;
                 let text = if ed.play.is_some() {
                     "WASD   Move      Shift   Sprint      Esc   Stop"
                 } else if ed.designer.open {
@@ -411,7 +416,7 @@ fn status(ctx: &Context, ed: &Editor) {
                     r.left_center() + vec2(16., 0.),
                     Align2::LEFT_CENTER,
                     text,
-                    FontId::proportional(12.),
+                    FontId::proportional(size),
                     color,
                 );
                 resp.on_hover_text(text);
@@ -419,7 +424,7 @@ fn status(ctx: &Context, ed: &Editor) {
                     ui.label(
                         RichText::new(format!("{:.0} FPS", ed.fps))
                             .monospace()
-                            .size(12.)
+                            .size(size)
                             .color(WHITE),
                     );
                     ui.add_space(4.);
@@ -427,7 +432,7 @@ fn status(ctx: &Context, ed: &Editor) {
                     ui.label(
                         RichText::new(format!("{} × {} px", res.x, res.y))
                             .color(MUTED)
-                            .size(12.),
+                            .size(size),
                     );
                     ui.add_space(4.);
                     if ed.play.is_some() || ed.designer.open || ui.available_width() < 215. {
@@ -435,7 +440,7 @@ fn status(ctx: &Context, ed: &Editor) {
                     }
                     ui.label(
                         RichText::new("Right-drag to pan    ·    Scroll to zoom")
-                            .size(12.)
+                            .size(size)
                             .color(MUTED),
                     );
                 });
@@ -504,7 +509,7 @@ fn shelf(ctx: &Context, ed: &mut Editor) {
                                 r.center_bottom() - vec2(0., 17.),
                                 Align2::CENTER_CENTER,
                                 name.chars().take((width / 8.) as usize).collect::<String>(),
-                                FontId::proportional(13.),
+                                FontId::proportional(TextStyle::Body.resolve(ui.style()).size - 1.),
                                 WHITE,
                             );
                             if response
@@ -532,7 +537,7 @@ fn shelf(ctx: &Context, ed: &mut Editor) {
                             r.center() + vec2(0., 18.),
                             Align2::CENTER_CENTER,
                             "Import",
-                            FontId::proportional(13.),
+                            FontId::proportional(TextStyle::Body.resolve(ui.style()).size - 1.),
                             WHITE,
                         );
                         if resp.clicked() {
@@ -634,7 +639,7 @@ fn outliner(ctx: &Context, ed: &mut Editor) {
                             r.left_center() + vec2(38., 0.),
                             Align2::LEFT_CENTER,
                             &obj.name,
-                            FontId::proportional(14.),
+                            TextStyle::Body.resolve(ui.style()),
                             color,
                         );
                         let c = eye.center();
@@ -1201,8 +1206,12 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
         });
 }
 
-fn shortcuts(ctx: &Context, ed: &mut Editor) {
+fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
     if ed.confirm.is_some() || ed.problem.is_some() || ed.busy {
+        return;
+    }
+    if ed.play.is_none() && ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma)) {
+        settings.open = true;
         return;
     }
     let typing = ctx.wants_keyboard_input();
@@ -1304,7 +1313,7 @@ fn shortcuts(ctx: &Context, ed: &mut Editor) {
 fn section_tab(ui: &mut Ui, label: &str, pixels: &[&str], active: bool) -> Response {
     let id = Id::new(label);
     let text = RichText::new(label)
-        .size(16.)
+        .size(TextStyle::Body.resolve(ui.style()).size + 2.)
         .strong()
         .color(if active { FIELD } else { WHITE });
     let button = Button::new((Atom::custom(id, Vec2::splat(24.)), text))
@@ -1432,6 +1441,7 @@ fn camera_controls(ui: &mut Ui, ed: &mut Editor) {
 pub fn draw(
     mut contexts: EguiContexts,
     mut tour: bevy::prelude::Local<Tour>,
+    mut settings: bevy::prelude::Local<Settings>,
     canvas: Res<Canvas>,
     mut editor: ResMut<Editor>,
     mut exit: bevy::prelude::MessageWriter<bevy::prelude::AppExit>,
@@ -1441,9 +1451,12 @@ pub fn draw(
     };
     let ctx = contexts.ctx_mut()?;
     let ed = &mut *editor;
-    if !tour.initialized {
-        tour.initialized = true;
+    if !settings.initialized {
+        settings.initialized = true;
         style(ctx);
+        if !ed.standalone {
+            settings.load(ctx);
+        }
     }
     if ed.standalone {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -1476,11 +1489,14 @@ pub fn draw(
         debug::show(ctx, ed);
         return Ok(());
     }
-    if tour.step.is_none() {
-        shortcuts(ctx, ed);
+    let ask = tour.normal_launch && settings.needs_consent();
+    if tour.step.is_none() && !settings.open && !ask {
+        shortcuts(ctx, ed, &mut settings);
     }
-    header(ctx, ed, &mut tour);
-    status(ctx, ed);
+    header(ctx, ed, &mut tour, &mut settings);
+    if settings.current.status_bar {
+        status(ctx, ed);
+    }
     let designing = ed.play.is_none() && ed.designer.open;
     if designing {
         studio::panels(ctx, ed);
@@ -1503,10 +1519,19 @@ pub fn draw(
     }
     debug::show(ctx, ed);
     if ed.play.is_none() && ed.scripting {
-        script_window(ctx, ed);
+        script_window(ctx, ed, settings.current.script_size as f32);
     }
     if !ed.busy && ed.confirm.is_none() && ed.play.is_none() {
-        tour.show(ctx);
+        if settings.open && ed.problem.is_none() {
+            settings.show(ctx);
+        } else if tour.step.is_none() && ask && ed.problem.is_none() {
+            settings.ask_consent(ctx);
+        } else {
+            tour.show(ctx);
+        }
+    }
+    if tour.normal_launch {
+        settings.track(ed.play.is_some());
     }
     if ed.busy {
         Modal::new(Id::new("pending")).show(ctx, |ui| {
@@ -1636,7 +1661,7 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
                 r.left_center() + vec2(30., 0.),
                 Align2::LEFT_CENTER,
                 format!("{surface:?}"),
-                FontId::proportional(14.),
+                TextStyle::Body.resolve(ui.style()),
                 if selected { FIELD } else { WHITE },
             );
             if response.clicked() {
@@ -1667,7 +1692,7 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
     );
 }
 
-fn script_window(ctx: &Context, ed: &mut Editor) {
+fn script_window(ctx: &Context, ed: &mut Editor, font_size: f32) {
     let selected = ed.selected.only();
     if selected.is_none() {
         ed.object_script = false;
@@ -1745,7 +1770,7 @@ fn script_window(ctx: &Context, ed: &mut Editor) {
                     None => &mut ed.level.script,
                 };
                 let edit = TextEdit::multiline(source).id_salt(("lua", target))
-                    .code_editor().font(FontId::monospace(15.)).desired_rows(16).desired_width(f32::INFINITY)
+                    .code_editor().font(FontId::monospace(font_size)).desired_rows(16).desired_width(f32::INFINITY)
                     .hint_text("function update(dt, game)\n    -- Your mechanics here\nend")
                     .char_limit(script::MAX_BYTES);
                 ui.horizontal_top(|ui| {
@@ -1761,7 +1786,7 @@ fn script_window(ctx: &Context, ed: &mut Editor) {
                         if top > ui.clip_rect().bottom() {break;}
                         if start && top + row.size.y >= ui.clip_rect().top() {
                             ui.painter().text(pos2(output.galley_pos.x - 12., top),
-                                Align2::RIGHT_TOP,line.to_string(),FontId::monospace(15.),MUTED);
+                                Align2::RIGHT_TOP,line.to_string(),FontId::monospace(font_size),MUTED);
                         }
                         start = row.ends_with_newline;
                         if start {line += 1;}
@@ -1848,7 +1873,7 @@ fn tour_navigation_and_dismissal() {
     let dir = tempfile::tempdir().unwrap();
     let marker = dir.path().join("seen");
     let mut tour = Tour {
-        initialized: true,
+        normal_launch: true,
         marker: Some(marker.clone()),
         step: Some(0),
     };
@@ -1911,6 +1936,7 @@ fn header_icons_control_history_and_panels() {
     style(&ctx);
     let mut ed = Editor::default();
     let mut tour = Tour::default();
+    let mut settings = Settings::default();
     let mut frame = |ed: &mut Editor, events| {
         ctx.run(
             RawInput {
@@ -1918,7 +1944,7 @@ fn header_icons_control_history_and_panels() {
                 events,
                 ..Default::default()
             },
-            |ctx| header(ctx, ed, &mut tour),
+            |ctx| header(ctx, ed, &mut tour, &mut settings),
         )
     };
     frame(&mut ed, vec![]);

@@ -16,6 +16,14 @@ cargo run --release --locked -- --open levels/cedar-camp.mini.json
 
 The editor opens on Willow Creek. In **Firefly Crossing**, collect two sparks on the west bank to summon the bridge. Open **Script** to see how the level handles the crossing, a timer and faster movement on sand.
 
+## Editor settings
+
+Open **File > Settings** or press **Ctrl+,** while editing. Preview the editor and Lua font sizes, adjust spacing, or hide the status bar. **Apply** saves these preferences locally for all levels. **Reset defaults** restores the original values in the panel. **Cancel** or **Esc** discards pending changes.
+
+After you finish or skip the quick tour, MiniEngine asks whether to share usage data. **No thanks** or **Esc** keeps telemetry off. To change your choice later, toggle **Telemetry** under **Privacy** and click **Apply**. Resetting appearance defaults preserves your privacy choice.
+
+If you opt in, MiniEngine sends PostHog an editor launch event and one event the first time you playtest in that session. Events include the engine version and a random ID that changes each session. They exclude level content, scripts and file paths. Standalone games and launches with `--open`, `--play`, `--capture` or `--benchmark` skip telemetry and the prompt.
+
 ## Share a level
 
 Choose **File → Copy level code** and send the entire `MINI1:` code. It includes unsaved edits, scripts and embedded assets. Nothing is uploaded. If the code exceeds 1 MiB or your chat cuts it off, save and send the `.mini.json` file instead.

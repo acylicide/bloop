@@ -25,3 +25,5 @@ mlua = { version = "0.11", features = ["lua54", "vendored", "send"] }
 flate2 = "1"
 rodio = { version = "0.20.1", default-features = false }
 hound = "3.5"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+uuid = { version = "1", features = ["v4"] }
