@@ -1,8 +1,12 @@
 //! Each play session owns an isolated Lua state. Only plain values cross into
 //! the simulation. Never expose the editor, filesystem, or the real globals.
-use crate::level::*;
+use crate::{level::*, sound::Request};
 use bevy::math::{Vec2, vec2};
-use mlua::{ChunkMode, Error, Function, HookTriggers, Lua, Result, StdLib, Table};
+use mlua::{ChunkMode, Error, ErrorContext, Function, HookTriggers, Lua, Result, StdLib, Table};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+};
 
 pub const MAX_BYTES: usize = 64 * 1024;
 pub const OBJECT_EXAMPLE: &str = r#"function update(dt, game, this)
@@ -37,6 +41,21 @@ pub struct Runtime {
     lua: Lua,
     updates: Vec<(Option<usize>, Function)>,
     objects: Table,
+    values: Table,
+    begin: Function,
+    kinds: HashMap<String, Kind>,
+    log: Arc<Mutex<VecDeque<String>>>,
+}
+
+pub fn error_object(message: &str) -> Option<usize> {
+    message
+        .split_once("object-")?
+        .1
+        .split_once(".lua")?
+        .0
+        .parse::<usize>()
+        .ok()?
+        .checked_sub(1)
 }
 
 pub fn check(level: &Level) -> String {
@@ -44,6 +63,7 @@ pub fn check(level: &Level) -> String {
         return "No script".into();
     }
     if let Some(mut game) = Play::start(level) {
+        game.phase = crate::screens::Phase::Hud;
         game.update(
             level,
             Input {
@@ -80,6 +100,49 @@ impl Runtime {
         let lua = Lua::new_with(StdLib::MATH, Default::default())?;
         lua.set_memory_limit(8 * 1024 * 1024)?;
         let mut updates = Vec::new();
+        let log = Arc::new(Mutex::new(VecDeque::new()));
+        let mut kinds = HashMap::new();
+        for kind in PALETTE {
+            kinds.insert(kind.label().to_string(), kind);
+            kinds.insert(format!("{kind:?}"), kind);
+        }
+        for (i, a) in level.assets.iter().enumerate() {
+            kinds.entry(a.name.clone()).or_insert(Kind::Imported(i));
+        }
+        let allowed = lua.create_table()?;
+        for key in kinds.keys() {
+            allowed.set(key.as_str(), true)?;
+        }
+        let clips = lua.create_table()?;
+        for name in level.sound.names() {
+            clips.set(name, true)?;
+        }
+        let limit = level.field.limit();
+        let (register, begin, objects, values): (Function, Function, Table, Table) = lua
+            .load(include_str!("scene.lua"))
+            .set_name("@scene.lua")
+            .call((
+                allowed,
+                clips,
+                level.player().map(|i| i + 1),
+                limit.x,
+                limit.y,
+            ))?;
+        for o in &level.objects {
+            let data = lua.create_table()?;
+            data.set("name", o.name.as_str())?;
+            data.set("kind", o.kind.label())?;
+            data.set("x", o.position[0])?;
+            data.set("y", o.position[1])?;
+            data.set("z", o.position[2])?;
+            data.set("extensions", o.extensions)?;
+            data.set("hidden", false)?;
+            data.set("taken", false)?;
+            for (key, n) in ["r", "g", "b"].into_iter().zip(o.settings.tint) {
+                data.set(key, n)?;
+            }
+            register.call::<()>(data)?;
+        }
         budget(&lua)?;
         for (id, source) in std::iter::once((None, &level.script)).chain(
             level
@@ -96,7 +159,7 @@ impl Runtime {
             }
             let name = id.map_or_else(
                 || "level.lua".to_owned(),
-                |i| format!("object-{}-{}.lua", i + 1, level.objects[i].name),
+                |i| format!("object-{}.lua", i + 1),
             );
             let env = lua.create_table()?;
             for key in [
@@ -104,34 +167,64 @@ impl Runtime {
             ] {
                 env.set(key, lua.globals().get::<mlua::Value>(key)?)?;
             }
+            let output = log.clone();
+            let origin = name.clone();
+            env.set(
+                "print",
+                lua.create_function(move |_, args: mlua::MultiValue| {
+                    let mut line = format!("{origin}  ");
+                    for v in args.into_iter().take(12) {
+                        if line.len() > 512 {
+                            break;
+                        }
+                        match v {
+                            mlua::Value::String(s) => {
+                                line.extend(s.to_string_lossy().chars().take(256))
+                            }
+                            _ => line.extend(v.to_string()?.chars().take(256)),
+                        }
+                        line.push(' ');
+                    }
+                    let mut queue = output.lock().unwrap();
+                    if queue.len() == 100 {
+                        queue.pop_front();
+                    }
+                    queue.push_back(line);
+                    Ok(())
+                })?,
+            )?;
             lua.load(source)
-                .set_name(&name)
+                .set_name(format!("@{name}"))
                 .set_mode(ChunkMode::Text)
                 .set_environment(env.clone())
-                .exec()?;
+                .exec()
+                .map_err(|e| e.context(format!("Loading {name}")))?;
             let update = env
                 .get::<Function>("update")
                 .map_err(|_| Error::runtime(format!("{name}: Define function update(dt, game)")))?;
             updates.push((id, update));
         }
-        let objects = lua.create_table()?;
-        for (i, o) in level.objects.iter().enumerate() {
-            if !objects.contains_key(o.name.as_str())? {
-                let obj = lua.create_table()?;
-                obj.set("x", o.position[0])?;
-                obj.set("z", o.position[2])?;
-                obj.set("id", i + 1)?;
-                objects.set(o.name.as_str(), obj)?;
-            }
-        }
         Ok(Some(Self {
             lua,
             updates,
             objects,
+            values,
+            begin,
+            kinds,
+            log,
         }))
     }
 
-    pub fn tick(&self, level: &Level, play: &mut Play, input: Input) -> Result<f32> {
+    pub fn mark_taken(&self, i: usize) -> Result<()> {
+        self.values.raw_get::<Table>(i + 1)?.raw_set("taken", true)
+    }
+
+    pub fn drain_log(&self, out: &mut VecDeque<String>) {
+        out.extend(self.log.lock().unwrap().drain(..));
+        out.drain(..out.len().saturating_sub(100));
+    }
+
+    pub fn tick(&self, level: &mut Level, play: &mut Play, input: Input) -> Result<f32> {
         let game = self.lua.create_table()?;
         game.set("x", play.pos.x)?;
         game.set("z", play.pos.y)?;
@@ -142,30 +235,31 @@ impl Runtime {
         game.set("sprint", input.sprint)?;
         game.set("space", input.space)?;
         game.set("interact", input.interact)?;
+        game.set("button", play.button.take())?;
         game.set("score", play.score)?;
         game.set("total", play.total)?;
         game.set("surface", format!("{:?}", play.surface(level, play.pos)))?;
-        game.set("objects", self.objects.clone())?;
         let hide = self.lua.create_table()?;
         game.set("hidden", hide.clone())?;
+        let (changes, created, sounds, public): (Table, Table, Table, Table) =
+            self.begin.call(game.clone())?;
         budget(&self.lua)?;
         for (id, update) in &self.updates {
-            if let Some(i) = *id {
-                let o = &level.objects[i];
-                let this = self.lua.create_table()?;
-                this.set("id", i + 1)?;
-                this.set("name", o.name.as_str())?;
-                this.set("x", o.position[0])?;
-                this.set("z", o.position[2])?;
-                this.set("taken", play.pickup_age(i).is_some())?;
-                this.set("hidden", play.hidden[i])?;
-                this.set("extensions", o.extensions)?;
-                update.call::<()>((input.dt, game.clone(), this))?;
+            let result = if let Some(i) = *id {
+                let this = self.objects.raw_get::<Table>(i + 1)?;
+                update.call::<()>((input.dt, public.clone(), this))
             } else {
-                update.call::<()>((input.dt, game.clone()))?;
-            }
+                update.call::<()>((input.dt, public.clone()))
+            };
+            result.map_err(|e| {
+                e.context(match id {
+                    Some(i) => {
+                        format!("Updating object-{}.lua · {}", i + 1, level.objects[*i].name)
+                    }
+                    None => "Updating level.lua".into(),
+                })
+            })?;
         }
-
         let number = |name| -> Result<f32> {
             let v = game.raw_get::<f32>(name)?;
             if v.is_finite() {
@@ -181,14 +275,62 @@ impl Runtime {
         let message = game
             .raw_get::<Option<String>>("message")?
             .unwrap_or_default();
+        // Validate the entire frame before changing the Rust scene.
+        let finish = game.raw_get::<Option<bool>>("finish")?.unwrap_or(false);
+        let mut additions = Vec::new();
+        for data in created.sequence_values::<Table>() {
+            let data = data?;
+            let kind = data.raw_get::<String>("kind")?;
+            let kind = *self
+                .kinds
+                .get(&kind)
+                .ok_or_else(|| Error::runtime("Unknown object kind"))?;
+            let mut obj = Object::new(kind, Vec2::ZERO);
+            obj.name = data.raw_get("name")?;
+            if obj.role == Role::Player {
+                obj.role = Role::Scenery;
+            }
+            additions.push(obj);
+        }
+        let mut edits = Vec::new();
+        for entry in changes.pairs::<usize, Table>() {
+            let (id, t) = entry?;
+            let position = [t.raw_get("x")?, t.raw_get("y")?, t.raw_get("z")?];
+            let channel = |key| t.raw_get::<f32>(key).map(|v| v.round() as u8);
+            edits.push((
+                id - 1,
+                position,
+                [channel("r")?, channel("g")?, channel("b")?],
+            ));
+        }
+        let mut visibility = Vec::new();
         for entry in hide.pairs::<usize, bool>() {
             let (id, hidden) = entry?;
-            if id == 0 || id > play.hidden.len() {
+            if id == 0 || id > play.hidden.len() + additions.len() {
                 return Err(Error::runtime("Unknown object id in game.hidden"));
             }
             if id - 1 != play.player {
-                play.hidden[id - 1] = hidden;
+                self.values
+                    .raw_get::<Table>(id)?
+                    .raw_set("hidden", hidden)?;
+                visibility.push((id - 1, hidden));
             }
+        }
+        let mut audio = Vec::new();
+        for item in sounds.sequence_values::<Table>() {
+            let t = item?;
+            let name = t.raw_get::<String>(1)?;
+            let mode = t.raw_get::<String>(2)?;
+            audio.push(if mode == "stop" {
+                Request::Stop(name)
+            } else {
+                Request::Play(name, mode == "loop")
+            });
+        }
+        play.sounds.extend(audio);
+        play.apply_scene(level, additions, edits, visibility);
+        if finish {
+            play.finish(level);
         }
         play.pos = pos;
         play.lift = lift;

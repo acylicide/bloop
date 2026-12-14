@@ -22,6 +22,9 @@ pub const SNOW: f32 = 15.;
 pub const CASCADE: f32 = 16.;
 pub const FOAM: f32 = 17.;
 pub const SPRAY: f32 = 18.;
+pub const FLAME: f32 = 19.;
+pub const EMBER: f32 = 20.;
+pub const CANVAS: f32 = 21.;
 
 pub struct Rng(pub u32);
 impl Rng {
@@ -74,6 +77,15 @@ impl Batch {
     pub fn translate(&mut self, offset: Vec3) {
         for p in &mut self.p {
             *p = (Vec3::from(*p) + offset).to_array();
+        }
+    }
+
+    pub fn adjust_vertices(
+        &mut self,
+        mut adjust: impl FnMut(&mut [f32; 3], &mut [f32; 4], &mut [f32; 2]),
+    ) {
+        for ((p, c), uv) in self.p.iter_mut().zip(&mut self.c).zip(&mut self.uv) {
+            adjust(p, c, uv);
         }
     }
 

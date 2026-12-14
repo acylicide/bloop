@@ -156,11 +156,15 @@ pub fn meadow(
     r: &mut Rng,
     river: bool,
     falls: &[crate::terrain::Falls],
-    extent: Vec2,
+    canvas: &crate::terrain::Field,
+    surface: Option<&crate::terrain::Field>,
 ) {
-    // Consume the same random samples inside basins so moving a waterfall
-    // never rerolls the rest of the meadow or the perimeter forest.
-    let clear = |p| falls.iter().any(|f| f.pool(p) || f.splash_zone(p));
+    // Keep consuming random samples under painted tiles and basins so each
+    // stroke leaves the surrounding meadow and perimeter forest unchanged.
+    let extent = canvas.extent();
+    let clear =
+        |p| !canvas.inherits_preset(p) || falls.iter().any(|f| f.pool(p) || f.splash_zone(p));
+    let height = |p| surface.map_or(0., |f| f.height(p));
     let mut skipped = Batch::default();
     let mut skipped_decor = Batch::default();
     let span = extent + vec2(6., 6.5);
@@ -170,7 +174,7 @@ pub fn meadow(
         if river && (path < r.range(-0.24, 0.25) || bank_distance(p) < 0.08 || on_bridge(p)) {
             continue;
         }
-        tuft(if clear(p) { &mut skipped } else { grass }, r, p, |_| 0.);
+        tuft(if clear(p) { &mut skipped } else { grass }, r, p, height);
     }
     let span = extent + vec2(1., 1.5);
     for _ in 0..(214. * span.x * span.y / 165.) as usize {
@@ -184,7 +188,7 @@ pub fn meadow(
             wildflower(
                 if clear(p) { &mut skipped } else { grass },
                 r,
-                at(p, 0.),
+                at(p, height(p)),
                 col,
             );
         }
@@ -197,7 +201,11 @@ pub fn meadow(
         if trail(p) > 0.05 || bank_distance(p) < 0.09 || on_bridge(p) {
             continue;
         }
-        pebble(if clear(p) { &mut skipped } else { decor }, r, at(p, 0.));
+        pebble(
+            if clear(p) { &mut skipped } else { decor },
+            r,
+            at(p, height(p)),
+        );
     }
     let depth = extent.y + 3.5;
     for i in 0..(110. * depth / 13.) as usize {
@@ -228,7 +236,7 @@ pub fn meadow(
         let (x, w) = creek(z);
         let pos = vec3(
             x + w * r.range(-0.86, 0.86),
-            if falls.is_empty() { -0.232 } else { -0.202 },
+            if surface.is_none() { -0.232 } else { -0.202 },
             z,
         );
         lily(
@@ -276,7 +284,7 @@ pub fn wildflower(grass: &mut Batch, r: &mut Rng, root: Vec3, col: u32) {
         Vec3::Y,
         rgb(0x477333),
         SOLID,
-        [0.; 3],
+        [-1.; 3], // Generated flower stem, masked with its petals in clearings.
     );
     flower(grass, tip, col, r.range(0.061, 0.11));
 }

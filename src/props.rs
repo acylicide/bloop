@@ -344,6 +344,15 @@ pub fn mesh(kind: Kind, effect: Effect, extra: u8) -> Mesh {
             }
             m.oval(Vec3::Y * 0.90, Vec3::splat(0.092), 0xffefcf, PETAL);
         }
+        Kind::Wall
+        | Kind::WindowWall
+        | Kind::Door
+        | Kind::Roof
+        | Kind::Fence
+        | Kind::Tent
+        | Kind::Campfire
+        | Kind::CampLog
+        | Kind::Firewood => return crate::camp::mesh(kind, extra),
         Kind::Imported(_) => unreachable!("imported meshes come from the level"),
     }
     std::mem::take(m).finish()

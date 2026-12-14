@@ -49,6 +49,7 @@ pub enum Shelf {
     BuiltIn,
     Trees,
     Rocks,
+    Build,
     Imported,
 }
 
@@ -62,6 +63,13 @@ pub struct Editor {
     pub terrain_size: [u16; 2],
     pub radius: f32,
     pub strength: f32,
+    pub designer: crate::screens::Designer,
+    pub audio_open: bool,
+    pub preview: Vec<crate::sound::Request>,
+    pub problem: Option<String>,
+    pub debug: bool,
+    pub paused: bool,
+    pub step: bool,
     pub scripting: bool,
     pub object_script: bool,
     pub diagnostic: Option<String>,
@@ -101,6 +109,13 @@ impl Editor {
             terrain_size: level.field.size(),
             radius: 0.85,
             strength: 0.35,
+            designer: Default::default(),
+            audio_open: false,
+            preview: vec![],
+            problem: None,
+            debug: false,
+            paused: false,
+            step: false,
             scripting: false,
             object_script: false,
             diagnostic: None,
@@ -170,9 +185,6 @@ impl Editor {
         self.terrain_size = self.level.field.size();
         let limit = self.level.field.limit();
         self.focus = self.focus.clamp(-limit, limit);
-        if self.level.terrain != Terrain::Flat {
-            self.brush = None;
-        }
         self.diagnostic = None;
     }
     pub fn action(&mut self, action: Action) {
@@ -196,7 +208,11 @@ impl Editor {
             .iter()
             .find(|o| o.pos().abs().cmpgt(limit).any())
         {
-            self.status = format!("Error: Move {} inside the new bounds first", obj.name);
+            self.status = format!("Error · Move {} inside the new bounds first", obj.name);
+            self.problem = Some(format!(
+                "Terrain resize blocked\nMove {} inside the new bounds first.",
+                obj.name
+            ));
             return;
         }
         self.record();
@@ -243,6 +259,33 @@ impl Editor {
         self.selected.anchor = self.selected.ids.first().copied();
         self.brush = None;
     }
+    pub fn snap_target(&self, id: usize, target: Vec2) -> Vec2 {
+        let moving = &self.level.objects[id];
+        let mut best = (target * 2.).round() * 0.5;
+        if moving.kind.building() {
+            let mut reach = 0.36_f32.powi(2);
+            for (i, other) in self.level.objects.iter().enumerate() {
+                if !other.visible
+                    || !other.kind.building()
+                    || self.selected.ids.contains(&i)
+                    || i == id
+                {
+                    continue;
+                }
+                for fixed in other.sockets() {
+                    for socket in moving.sockets() {
+                        let candidate = other.pos() + fixed - socket;
+                        let d = candidate.distance_squared(target);
+                        if d < reach {
+                            best = candidate;
+                            reach = d;
+                        }
+                    }
+                }
+            }
+        }
+        best
+    }
     pub fn move_selection(&mut self, mut delta: Vec2) {
         let limit = self.level.field.limit();
         for &i in &self.selected.ids {
@@ -254,6 +297,45 @@ impl Editor {
             p[0] = (p[0] + delta.x).clamp(-limit.x, limit.x);
             p[2] = (p[2] + delta.y).clamp(-limit.y, limit.y);
         }
+    }
+    pub fn split_bays(&mut self, id: usize) {
+        let o = &self.level.objects[id];
+        if !o.kind.modular() || o.role != Role::Scenery || o.extensions == 0 {
+            return;
+        }
+        if self.level.objects.len() + o.extensions as usize > 10000 {
+            self.status = "Level is full".into();
+            return;
+        }
+        let step = Vec2::from_angle(-o.yaw.to_radians()) * o.scale * o.build.width;
+        let mut bays = Vec::new();
+        for i in 0..=o.extensions {
+            let at = o.pos() + step * (i as f32 - o.extensions as f32 * 0.5);
+            if at.abs().cmpgt(self.level.field.limit()).any() {
+                self.status = "Move the whole run inside the terrain before splitting".into();
+                return;
+            }
+            let mut part = o.clone();
+            part.position[0] = at.x;
+            part.position[2] = at.y;
+            part.extensions = 0;
+            if o.kind == Kind::Roof {
+                part.build.left &= i == 0;
+                part.build.right &= i == o.extensions;
+            }
+            // Keep the original object's ID, name and script on the first bay.
+            if i != 0 {
+                part.name = format!("{} {}", o.kind.label(), i + 1);
+                part.script.clear();
+            }
+            bays.push(part);
+        }
+        self.record();
+        self.level.objects[id] = bays.remove(0);
+        self.level.objects.extend(bays);
+        self.selected.set(Some(id));
+        self.status = "Split into individual bays".into();
+        self.record();
     }
     pub fn duplicate(&mut self) {
         let start = self.level.objects.len();
@@ -309,10 +391,32 @@ impl Editor {
             self.record();
         }
     }
+    pub fn restart(&mut self, skip_start: bool) {
+        self.paused = false;
+        self.step = false;
+        self.play = Play::start(&self.level);
+        if skip_start
+            && let Some(game) = &mut self.play
+            && game.phase == crate::screens::Phase::Start
+        {
+            game.begin(&self.level);
+        }
+    }
     pub fn toggle_play(&mut self) {
+        self.paused = false;
+        self.step = false;
+        self.preview.clear();
         if let Some(game) = self.play.take() {
             if let Some(error) = game.script_error {
-                self.diagnostic = Some(error);
+                self.object_script = false;
+                if let Some(i) =
+                    script::error_object(&error).filter(|&i| i < self.level.objects.len())
+                {
+                    self.selected.set(Some(i));
+                    self.object_script = true;
+                }
+                self.designer.open = false;
+                self.diagnostic = Some(format!("Error · {error}"));
                 self.scripting = true;
             }
         } else {
@@ -320,6 +424,7 @@ impl Editor {
             self.diagnostic = None;
             self.play = Play::start(&self.level);
             if self.play.is_none() {
+                self.problem=Some("Cannot start this level\nAdd a Traveler or set a visible object’s game role to Player.".into());
                 self.status = "Set a visible object’s game role to Player to play".into();
             }
         }
@@ -373,14 +478,25 @@ pub fn simulate(
         ed.fps = sample.1 as f32 / sample.0;
         *sample = (0., 0);
     }
-    if ed.confirm.is_some() {
+    if ed.confirm.is_some() || ed.problem.is_some() {
         return;
     }
     if ed.standalone && keyboard.just_pressed(KeyR) {
-        ed.play = Play::start(&ed.level);
+        ed.restart(false);
         return;
     }
     if let Some(play) = &mut ed.play {
+        if play.script_error.is_some() && !play.error_dismissed {
+            return;
+        }
+        if ed.paused && !ed.step {
+            return;
+        }
+        let dt = if std::mem::take(&mut ed.step) {
+            1. / 60.
+        } else {
+            time.delta_secs().min(0.08)
+        };
         let key = |a, b| f32::from(keyboard.any_pressed([a, b]));
         let dir = vec2(
             key(KeyD, ArrowRight) - key(KeyA, ArrowLeft),
@@ -389,7 +505,7 @@ pub fn simulate(
         play.update(
             &ed.level,
             script::Input {
-                dt: time.delta_secs().min(0.08),
+                dt,
                 dir: dir.normalize_or_zero(),
                 sprint: keyboard.any_pressed([ShiftLeft, ShiftRight]),
                 space: keyboard.pressed(Space),

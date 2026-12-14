@@ -254,6 +254,42 @@ fn glyph(kind: Kind) -> &'static [&'static str] {
             ".....o......",
             "............",
         ],
+        Kind::Wall => &[
+            "cooooooc", "bbbbbbbb", "boooooob", "bccccccb", "boooooob", "bccccccb", "boooooob",
+            "bbbbbbbb",
+        ],
+        Kind::WindowWall => &[
+            "cooooooc", "bbbbbbbb", "boccccob", "bo.b..ob", "bobbbbob", "bo.b..ob", "boccccob",
+            "bbbbbbbb",
+        ],
+        Kind::Door => &[
+            "cooooooc", "obbbbbbo", "obobobbo", "oddddobo", "oboboybo", "obobobbo", "oddddobo",
+            "obobobbo",
+        ],
+        Kind::Roof => &[
+            "........", "..cccccc", ".roooooR", ".oRRrRoR", "rooRoorr", "RoRrRRrR", "bbbbbbbb",
+            "b......b",
+        ],
+        Kind::Fence => &[
+            "........", "oc....oc", "bo....bo", "oooooooo", "bo....bo", "oooooooo", "bo....bo",
+            "bb....bb",
+        ],
+        Kind::Tent => &[
+            "...bb...", "..boob..", "..cyyo..", ".cybyyo.", ".oydbyo.", "oybdbyyo", "cybddbyo",
+            "obbddboo",
+        ],
+        Kind::Campfire => &[
+            "....r...", "...rr...", "..roy.r.", ".royyor.", ".oywyyo.", ".royyor.", "abbobboa",
+            ".assssa.",
+        ],
+        Kind::CampLog => &[
+            "........", "........", ".ooooocc", "obbbboco", "obbbbooc", "bbbbbboc", ".bbbbbb.",
+            "........",
+        ],
+        Kind::Firewood => &[
+            "........", "..ooooc.", "..bbbco.", "..obobc.", ".bboocco", ".oooooc.", "bboococo",
+            ".bbobobb",
+        ],
         Kind::Cube | Kind::Imported(_) => &[
             ".....aa.....",
             "...aassaa...",
@@ -281,6 +317,66 @@ pub fn icon(p: &Painter, center: Pos2, kind: Kind, scale: f32) {
     paint_pixels(p, center, pixels, scale);
 }
 
+pub const UNDO: &[&str] = &[
+    "..........",
+    "...w......",
+    "..ww......",
+    ".wwwwwww..",
+    "wwwwwwwww.",
+    ".www...aww",
+    "..ww....ww",
+    "...w...aw.",
+    "......aa..",
+    "..........",
+];
+pub const REDO: &[&str] = &[
+    "..........",
+    "......w...",
+    "......ww..",
+    "..wwwwwww.",
+    ".wwwwwwwww",
+    "wwa...www.",
+    "ww....ww..",
+    ".wa...w...",
+    "..aa......",
+    "..........",
+];
+pub const LEVEL_UI: &[&str] = &[
+    "..........",
+    "ssssssssss",
+    "sdddddddds",
+    "ssssssssss",
+    "s..s.....s",
+    "s..s.ttt.s",
+    "s..s.ttt.s",
+    "s..s.....s",
+    "aaaaaaaaaa",
+    "..........",
+];
+pub const SPEAKER: &[&str] = &[
+    "..........",
+    "....y..s..",
+    "...yy...s.",
+    "yyyyy.s..s",
+    "yyyyy..s.s",
+    "yyyyy..s.s",
+    "ooooy.s..s",
+    "...yo...s.",
+    "....o..s..",
+    "..........",
+];
+pub const CODE: &[&str] = &[
+    "......s...",
+    "......s...",
+    "..t..s.t..",
+    ".tt..s.tt.",
+    "tt...s..tt",
+    "tt..s...tt",
+    ".tt.s..tt.",
+    "..t.s..t..",
+    "...s......",
+    "...s......",
+];
 pub const CURSOR: &[&str] = &[
     ".dd.........",
     ".dwd........",

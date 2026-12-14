@@ -316,7 +316,7 @@ pub fn oak(m: &mut Batch, r: &mut Rng) {
     }
 }
 
-pub fn forest(m: &mut Batch, r: &mut Rng, extent: Vec2) {
+pub fn perimeter(m: &mut Batch, r: &mut Rng, extent: Vec2) {
     let across = ((extent.x + 11.) / 2.15).ceil() as i32;
     let along = ((extent.y + 4.) / 2.6).ceil() as i32;
     for row in 0..1 {
@@ -379,6 +379,10 @@ pub fn forest(m: &mut Batch, r: &mut Rng, extent: Vec2) {
         let h = r.range(0.61, 1.85);
         crown(m, r, vec3(x, 0.33, z), vec3(s, h, s), col, 13);
     }
+}
+
+pub fn undergrowth(m: &mut Batch, r: &mut Rng, canvas: &crate::terrain::Field) {
+    let mut skipped = Batch::default();
     for (x, z, s) in [
         (-9.4, 8.65, 1.63),
         (-7.61, 9.87, 1.28),
@@ -390,7 +394,20 @@ pub fn forest(m: &mut Batch, r: &mut Rng, extent: Vec2) {
         (10.35, -5.65, 1.33),
         (-12.2, 5.56, 1.7),
     ] {
-        crown(m, r, vec3(x, 0.3, z), vec3(s, s * 0.73, s), 0x64a63e, 46);
+        let p = vec2(x, z);
+        let target = if canvas.inherits_preset(p) {
+            &mut *m
+        } else {
+            &mut skipped
+        };
+        crown(
+            target,
+            r,
+            at(p, canvas.height(p) + 0.3),
+            vec3(s, s * 0.73, s),
+            0x64a63e,
+            46,
+        );
     }
     for (x, z) in [
         (-5.83, 0.59),
@@ -402,7 +419,13 @@ pub fn forest(m: &mut Batch, r: &mut Rng, extent: Vec2) {
         (-10.63, -0.29),
     ] {
         for j in 0..3 {
-            let a = vec3(x, 0., z) + at(r.disc(0.37), 0.);
+            let p = vec2(x, z) + r.disc(0.37);
+            let m = if canvas.inherits_preset(p) {
+                &mut *m
+            } else {
+                &mut skipped
+            };
+            let a = at(p, canvas.height(p));
             let s = 1. - j as f32 * 0.22;
             let b = a + Vec3::Y * 0.38 * s;
             m.tube(a, b, [0.092 * s, 0.062 * s], 0xffddb4, SOLID, 7);

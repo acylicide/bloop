@@ -74,6 +74,8 @@ impl Falls {
 pub enum Surface {
     #[default]
     Ground,
+    // Unlike untouched Ground, a cleared tile hides preset grass, trails and water.
+    Bare,
     Grass,
     Sand,
     Snow,
@@ -105,6 +107,7 @@ pub enum Brush {
 #[derive(Clone)]
 pub struct Stroke {
     pub original: Arc<Field>,
+    terrain: Terrain,
     last: Vec2,
 }
 
@@ -112,7 +115,15 @@ impl Stroke {
     pub fn new(field: &Arc<Field>, at: Vec2) -> Self {
         Self {
             original: field.clone(),
+            terrain: Terrain::Flat,
             last: at,
+        }
+    }
+
+    pub fn for_level(level: &Level, at: Vec2) -> Self {
+        Self {
+            terrain: level.terrain,
+            ..Self::new(&level.field, at)
         }
     }
 
@@ -144,18 +155,16 @@ impl Stroke {
             for x in lo.x as usize..=w.min(hi.x as usize) {
                 let p = field.point(x, z);
                 if let Brush::Paint(s) = brush {
+                    let s = match (s, self.terrain) {
+                        (Surface::Ground, Terrain::Creek | Terrain::Meadow) => Surface::Bare,
+                        _ => s,
+                    };
                     if x < w
                         && z < h
                         && dist(p + CELL * 0.5) <= radius
                         && field.tiles[z * w + x] != s
                     {
-                        let map = Arc::make_mut(field);
-                        map.tiles[z * w + x] = s;
-                        if s == Surface::Water {
-                            for i in map.corners(x, z) {
-                                map.heights[i] = 0.;
-                            }
-                        }
+                        Arc::make_mut(field).set_tile(x, z, s);
                     }
                     continue;
                 }
@@ -167,7 +176,7 @@ impl Stroke {
                 if [z - 1, z].into_iter().any(|j| {
                     [x - 1, x]
                         .into_iter()
-                        .any(|i| field.tiles[j * w + i] == Surface::Water)
+                        .any(|i| field.is_water(i, j, self.terrain))
                 }) {
                     continue;
                 }
@@ -258,25 +267,49 @@ impl Field {
         [i, i + stride, i + stride + 1, i + 1]
     }
 
+    fn set_tile(&mut self, x: usize, z: usize, surface: Surface) {
+        let [w, _] = self.dimensions();
+        self.tiles[z * w + x] = surface;
+        if surface == Surface::Water {
+            for i in self.corners(x, z) {
+                self.heights[i] = 0.;
+            }
+        }
+    }
+
+    fn is_water(&self, x: usize, z: usize, terrain: Terrain) -> bool {
+        match self.tiles[z * self.dimensions()[0] + x] {
+            Surface::Water => true,
+            Surface::Ground if terrain == Terrain::Creek => {
+                land::bank_distance(self.point(x, z) + CELL * 0.5) < 0.
+            }
+            _ => false,
+        }
+    }
+
     pub fn with_falls(level: &Level, falls: &[Falls]) -> Option<Arc<Field>> {
+        // Keep the original procedural meshes for untouched presets. Bake the
+        // river and scenery into a temporary copy only when composing edits.
         if falls.is_empty() {
-            return (level.terrain == Terrain::Flat).then(|| level.field.clone());
+            if level.terrain != Terrain::Flat && level.field.unedited() {
+                return None;
+            }
+            if level.terrain != Terrain::Creek {
+                return Some(level.field.clone());
+            }
         }
         let [w, h] = level.field.dimensions();
         let extent = level.field.extent();
-        let mut map = if level.terrain == Terrain::Flat {
-            (*level.field).clone()
-        } else {
-            let mut field = Self::empty(level.field.size);
-            if level.terrain == Terrain::Creek {
-                for (i, tile) in field.tiles.iter_mut().enumerate() {
-                    if land::bank_distance(level.field.point(i % w, i / w) + CELL * 0.5) < 0. {
-                        *tile = Surface::Water;
+        let mut map = (*level.field).clone();
+        if level.terrain == Terrain::Creek {
+            for z in 0..h {
+                for x in 0..w {
+                    if map.is_water(x, z, level.terrain) {
+                        map.set_tile(x, z, Surface::Water);
                     }
                 }
             }
-            field
-        };
+        }
         for &fall in falls {
             let radius = 2.8 * fall.scale.max(0.18);
             let lo = ((fall.center - radius + extent) / CELL).as_uvec2();
@@ -285,10 +318,7 @@ impl Field {
                 for x in lo.x as usize..=w.min(hi.x as usize) {
                     let p = map.point(x, z);
                     if x < w && z < h && fall.pool(p + CELL * 0.5) {
-                        map.tiles[z * w + x] = Surface::Water;
-                        for i in map.corners(x, z) {
-                            map.heights[i] = 0.;
-                        }
+                        map.set_tile(x, z, Surface::Water);
                     }
                     // Feather sculpted banks into the level waterline.
                     let q = fall.local(p);
@@ -307,30 +337,44 @@ impl Field {
             && self.heights.iter().all(|v| v.abs() <= MAX_HEIGHT)
     }
     pub fn pristine(&self) -> bool {
-        self.size == default_size()
-            && self.tiles.iter().all(|s| *s == Surface::Ground)
-            && self.heights.iter().all(|h| *h == 0.)
+        self.size == default_size() && self.unedited()
     }
-    pub fn surface(&self, p: Vec2) -> Surface {
+    fn unedited(&self) -> bool {
+        self.tiles.iter().all(|s| *s == Surface::Ground) && self.heights.iter().all(|h| *h == 0.)
+    }
+    fn raw_surface(&self, p: Vec2) -> Surface {
         let [w, h] = self.dimensions();
         let tile = ((p + self.extent()) / CELL).as_uvec2();
         self.tiles[tile.y.min(h as u32 - 1) as usize * w + tile.x.min(w as u32 - 1) as usize]
     }
-    fn elevation(&self, i: usize) -> f32 {
-        let [w, _] = self.dimensions();
-        let x = (i % (w + 1)) as i32;
-        let z = (i / (w + 1)) as i32;
+    pub fn inherits_preset(&self, p: Vec2) -> bool {
+        self.raw_surface(p) == Surface::Ground
+    }
+    pub fn surface(&self, p: Vec2) -> Surface {
+        match self.raw_surface(p) {
+            Surface::Bare => Surface::Ground,
+            surface => surface,
+        }
+    }
+    fn elevation(&self, i: usize, terrain: Terrain) -> f32 {
+        let [w, h] = self.dimensions();
+        let x = i % (w + 1);
+        let z = i / (w + 1);
         let mut count = 0;
-        for (a, b) in [(0, 0), (-1, 0), (0, -1), (-1, -1)] {
-            match self.tile(x + a, z + b) {
-                Surface::Water => return self.heights[i],
-                Surface::Snow => count += 1,
-                _ => {}
+        for b in [z.saturating_sub(1), z.min(h - 1)] {
+            for a in [x.saturating_sub(1), x.min(w - 1)] {
+                if self.is_water(a, b, terrain) {
+                    return 0.;
+                }
+                count += usize::from(self.tiles[b * w + a] == Surface::Snow);
             }
         }
         self.heights[i] + [0., 0.055, 0.12, 0.19, 0.23][count]
     }
     pub fn height(&self, p: Vec2) -> f32 {
+        self.height_on(p, Terrain::Flat)
+    }
+    pub fn height_on(&self, p: Vec2, terrain: Terrain) -> f32 {
         let [w, h] = self.dimensions();
         let grid = (p + self.extent()) / CELL;
         let x = grid.x as usize;
@@ -338,7 +382,7 @@ impl Field {
         if x >= w || z >= h || grid.min_element() < 0. {
             return 0.;
         }
-        let [a, b, c, d] = self.corners(x, z).map(|i| self.elevation(i));
+        let [a, b, c, d] = self.corners(x, z).map(|i| self.elevation(i, terrain));
         let uv = grid.fract();
         // Match the diagonal in Batch::quad, including on steep hills.
         if uv.y > uv.x {
@@ -349,19 +393,19 @@ impl Field {
     }
 
     // Intersect the orthographic view ray with the nearest visible slope.
-    pub fn unproject(&self, plane: Vec2) -> Vec2 {
+    pub fn unproject(&self, plane: Vec2, terrain: Terrain) -> Vec2 {
         let at = |height| plane + Vec2::Y * (height * (0.8 / 0.6));
         let mut upper = MAX_HEIGHT + 0.25;
         while upper > -MAX_HEIGHT {
             let mut lower = upper - 0.0625;
-            let ground = self.height(at(lower));
+            let ground = self.height_on(at(lower), terrain);
             if ground == lower {
                 return at(lower);
             }
             if ground > lower {
                 for _ in 0..10 {
                     let mid = (upper + lower) * 0.5;
-                    if self.height(at(mid)) > mid {
+                    if self.height_on(at(mid), terrain) > mid {
                         lower = mid;
                     } else {
                         upper = mid;

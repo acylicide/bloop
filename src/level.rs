@@ -1,5 +1,8 @@
 use crate::{
-    land, script,
+    land,
+    screens::{Phase, Screens},
+    script,
+    sound::{Request, Sound},
     terrain::{Falls, Field, Surface},
 };
 use bevy::prelude::*;
@@ -44,10 +47,19 @@ pub enum Kind {
     Spark,
     Cube,
     Particles,
+    Wall,
+    WindowWall,
+    Door,
+    Roof,
+    Fence,
+    Tent,
+    Campfire,
+    CampLog,
+    Firewood,
     Imported(usize),
 }
 
-pub const PALETTE: [Kind; 31] = [
+pub const PALETTE: [Kind; 40] = [
     Kind::Traveler,
     Kind::Oak,
     Kind::Pine,
@@ -79,9 +91,37 @@ pub const PALETTE: [Kind; 31] = [
     Kind::Basalt,
     Kind::Crag,
     Kind::Cobbles,
+    Kind::Wall,
+    Kind::WindowWall,
+    Kind::Door,
+    Kind::Roof,
+    Kind::Fence,
+    Kind::Tent,
+    Kind::Campfire,
+    Kind::CampLog,
+    Kind::Firewood,
 ];
 
 impl Kind {
+    pub fn modular(self) -> bool {
+        matches!(
+            self,
+            Self::Wall | Self::WindowWall | Self::Roof | Self::Fence
+        )
+    }
+
+    pub fn building(self) -> bool {
+        self.modular() || self == Self::Door
+    }
+
+    pub fn is_camp(self) -> bool {
+        self.building()
+            || matches!(
+                self,
+                Self::Tent | Self::Campfire | Self::CampLog | Self::Firewood
+            )
+    }
+
     pub fn is_rock(self) -> bool {
         matches!(
             self,
@@ -127,6 +167,15 @@ impl Kind {
             Self::Spark => "Spark",
             Self::Cube => "Block",
             Self::Particles => "Particles",
+            Self::Wall => "Wooden wall",
+            Self::WindowWall => "Window wall",
+            Self::Door => "Door",
+            Self::Roof => "Wooden roof",
+            Self::Fence => "Fence",
+            Self::Tent => "Tent",
+            Self::Campfire => "Campfire",
+            Self::CampLog => "Camp log",
+            Self::Firewood => "Firewood",
             Self::Imported(_) => "Imported",
         }
     }
@@ -167,6 +216,13 @@ impl Kind {
             Self::Spark => vec3(0.38, 1.32, 0.29),
             Self::Particles => vec3(0.9, 2.2, 0.9),
             Self::Cube => vec3(0.5, 1., 0.5),
+            Self::Wall | Self::WindowWall | Self::Door => vec3(1.11, 2.5, 0.21),
+            Self::Roof => vec3(1.14, 1.45, 1.18),
+            Self::Fence => vec3(1.11, 1.27, 0.15),
+            Self::Tent => vec3(1.64, 2.19, 1.55),
+            Self::Campfire => vec3(0.74, 1.25, 0.74),
+            Self::CampLog => vec3(1., 0.52, 0.26),
+            Self::Firewood => vec3(0.64, 0.59, 0.43),
             Self::Imported(i) => level.assets[i].bounds,
         }
     }
@@ -259,6 +315,8 @@ pub struct Object {
     pub script: String,
     #[serde(default)]
     pub extensions: u8,
+    #[serde(default, skip_serializing_if = "crate::camp::Build::is_default")]
+    pub build: crate::camp::Build,
 }
 impl Object {
     pub fn new(kind: Kind, at: Vec2) -> Self {
@@ -280,6 +338,11 @@ impl Object {
             Kind::Cobbles => 0.51,
             Kind::Sign => 0.24,
             Kind::Cube => 0.53,
+            Kind::Wall | Kind::WindowWall | Kind::Door | Kind::Fence => 0.12,
+            Kind::Tent => 1.13,
+            Kind::Campfire => 0.61,
+            Kind::CampLog => 0.24,
+            Kind::Firewood => 0.4,
             _ => 0.,
         };
         let role = match kind {
@@ -291,7 +354,7 @@ impl Object {
             name: kind.label().into(),
             kind,
             role,
-            position: [at.x, 0., at.y],
+            position: [at.x, if kind == Kind::Roof { 2.5 } else { 0. }, at.y],
             yaw: 0.,
             scale: 1.,
             radius,
@@ -300,6 +363,7 @@ impl Object {
             effect: Effect::default(),
             script: String::new(),
             extensions: 0,
+            build: default(),
         }
     }
     pub fn pos(&self) -> Vec2 {
@@ -316,6 +380,7 @@ impl Object {
                 Kind::Bridge => 0.7,
                 kind if kind.is_rock() => crate::rocks::spacing(kind) * 0.5,
                 Kind::Cube => 0.5,
+                k if k.modular() => self.build.width * 0.5,
                 _ => 0.,
             }
     }
@@ -343,9 +408,17 @@ impl Object {
             0.
         }
     }
+    pub fn contact_half(&self) -> f32 {
+        match self.kind {
+            k if k.building() => self.half_span(),
+            Kind::CampLog => 0.79,
+            Kind::Firewood => 0.25,
+            _ => self.extra_half(),
+        }
+    }
     fn distance_sq(&self, p: Vec2) -> f32 {
         let local = Vec2::from_angle(self.yaw.to_radians()).rotate(p - self.pos());
-        let dx = (local.x.abs() - self.extra_half() * self.scale).max(0.);
+        let dx = (local.x.abs() - self.contact_half() * self.scale).max(0.);
         dx * dx + local.y * local.y
     }
     fn swing_depth(&self, p: Vec2) -> f32 {
@@ -440,6 +513,10 @@ pub struct Level {
     pub fireflies: bool,
     #[serde(default = "default_firefly_amount")]
     pub firefly_amount: u8,
+    #[serde(default)]
+    pub screens: Screens,
+    #[serde(default)]
+    pub sound: Sound,
     pub objects: Vec<Object>,
     pub assets: Vec<Arc<AssetFile>>,
 }
@@ -463,6 +540,8 @@ impl Level {
             haze: 1.,
             fireflies: default_fireflies(),
             firefly_amount: default_firefly_amount(),
+            screens: Screens::default(),
+            sound: Sound::default(),
             objects: vec![],
             assets: vec![],
         }
@@ -516,6 +595,8 @@ impl Level {
         level
     }
     pub fn validate(&self) -> Result<(), String> {
+        self.screens.validate()?;
+        self.sound.validate()?;
         if self.script.len() > script::MAX_BYTES {
             return Err("Script exceeds 64 KiB".into());
         }
@@ -541,13 +622,14 @@ impl Level {
             return Err("Invalid or unsupported level settings".into());
         }
         for o in &self.objects {
-            if !o.settings.valid() {
+            if !o.settings.valid() || !o.build.valid() {
                 return Err(format!("Invalid settings for {}", o.name));
             }
             if o.script.len() > script::MAX_BYTES {
                 return Err("Object script exceeds 64 KiB".into());
             }
             if o.extensions > 12
+                || (o.kind.is_camp() && !o.kind.modular() && o.extensions != 0)
                 || matches!(o.kind,Kind::Imported(i) if i>=self.assets.len())
                 || o.name.len() > 512
                 || !(0.05..=10.).contains(&o.scale)
@@ -562,17 +644,16 @@ impl Level {
         Ok(())
     }
     pub fn height(&self, p: Vec2) -> f32 {
-        if self.terrain == Terrain::Flat {
-            self.field.height(p)
-        } else {
-            0.
-        }
+        self.field.height_on(p, self.terrain)
     }
     pub fn surface(&self, p: Vec2) -> Surface {
-        match self.terrain {
-            Terrain::Flat => self.field.surface(p),
-            Terrain::Creek if land::bank_distance(p) < 0.24 => Surface::Water,
-            _ => Surface::Ground,
+        if self.terrain == Terrain::Creek
+            && self.field.inherits_preset(p)
+            && land::bank_distance(p) < 0.24
+        {
+            Surface::Water
+        } else {
+            self.field.surface(p)
         }
     }
     pub fn player(&self) -> Option<usize> {
@@ -582,7 +663,7 @@ impl Level {
     }
 }
 
-// The play snapshot is immutable. Index every touched half-unit cell once
+// Index every touched half-unit cell, updating moved footprints in place,
 // and visit only nearby footprints during movement and pickup checks.
 struct SpatialGrid {
     limit: Vec2,
@@ -599,48 +680,61 @@ impl SpatialGrid {
         let limit = level.field.limit();
         let size = Self::cell(limit, limit) + UVec2::ONE;
         let width = size.x as usize;
-        let mut max_step = 0.075_f32;
-        let mut cells = vec![Vec::new(); (size.x * size.y) as usize];
-        for (i, o) in level.objects.iter().enumerate() {
-            if i == player || !o.visible {
-                continue;
-            }
-            let mut radius = o.hint_range();
-            if o.role == Role::Pickup {
-                radius = o.pickup_range();
-                max_step = max_step.min(radius);
-            } else {
-                if matches!(
-                    o.kind,
-                    Kind::Cave | Kind::Overhang | Kind::Path | Kind::Waterfall
-                ) {
-                    radius = radius.max(3.2 * o.scale);
-                }
-                if o.kind == Kind::Bridge {
-                    radius = radius.max(2.56 * o.scale);
-                }
-                if o.kind == Kind::Oak && o.radius > 0. {
-                    radius = radius.max((SWING_CENTER + SWING_HALF_SIZE).length() * o.scale);
-                }
-                radius = radius.max(o.blocking_range());
-            }
-            if radius == 0. {
-                continue;
-            }
-            let radius = radius + o.extra_half() * o.scale;
-            let lo = Self::cell(o.pos() - Vec2::splat(radius), limit);
-            let hi = Self::cell(o.pos() + Vec2::splat(radius), limit);
-            for z in lo.y..=hi.y {
-                for x in lo.x..=hi.x {
-                    cells[z as usize * width + x as usize].push(i as u16);
-                }
-            }
-        }
-        Self {
+        let mut grid = Self {
             limit,
             width,
-            cells,
-            max_step,
+            cells: vec![Vec::new(); (size.x * size.y) as usize],
+            max_step: 0.075,
+        };
+        for (i, o) in level.objects.iter().enumerate() {
+            if i != player {
+                grid.index(i, o, true);
+            }
+        }
+        grid
+    }
+    fn index(&mut self, i: usize, o: &Object, add: bool) {
+        if !o.visible {
+            return;
+        }
+        let limit = self.limit;
+        let mut radius = o.hint_range();
+        if o.role == Role::Pickup {
+            radius = o.pickup_range();
+            self.max_step = self.max_step.min(radius);
+        } else {
+            if matches!(
+                o.kind,
+                Kind::Cave | Kind::Overhang | Kind::Path | Kind::Waterfall
+            ) {
+                radius = radius.max(3.2 * o.scale);
+            }
+            if o.kind == Kind::Door {
+                radius = radius.max(1.25);
+            }
+            if o.kind == Kind::Bridge {
+                radius = radius.max(2.56 * o.scale);
+            }
+            if o.kind == Kind::Oak && o.radius > 0. {
+                radius = radius.max((SWING_CENTER + SWING_HALF_SIZE).length() * o.scale);
+            }
+            radius = radius.max(o.blocking_range());
+        }
+        if radius == 0. {
+            return;
+        }
+        let radius = radius + o.contact_half() * o.scale;
+        let lo = Self::cell(o.pos() - Vec2::splat(radius), limit);
+        let hi = Self::cell(o.pos() + Vec2::splat(radius), limit);
+        for z in lo.y..=hi.y {
+            for x in lo.x..=hi.x {
+                let cell = &mut self.cells[z as usize * self.width + x as usize];
+                if add {
+                    cell.push(i as u16);
+                } else {
+                    cell.retain(|&id| id != i as u16);
+                }
+            }
         }
     }
     fn near(&self, p: Vec2) -> impl Iterator<Item = usize> + '_ {
@@ -674,13 +768,30 @@ impl Object {
         if !self.visible || self.role == Role::Pickup || self.radius == 0. {
             return false;
         }
-        let distance = self.distance_sq(to);
-        (distance < self.blocking_range().powi(2) && distance < self.distance_sq(from))
+        let distance = |p| {
+            let mut d = self.distance_sq(p);
+            if self.kind == Kind::Door && self.build.open {
+                // A clear opening between two short blocking jambs.
+                let gap = self.build.opening_half() - self.local(p).x.abs();
+                d += (gap.max(0.) * self.scale).powi(2);
+            }
+            d
+        };
+        let next = distance(to);
+        (next < self.blocking_range().powi(2) && next < distance(from))
             || (self.kind == Kind::Oak && self.swing_depth(to) > self.swing_depth(from).max(0.))
     }
 }
 
 pub struct Play {
+    pub scene: Option<Level>,
+    pub phase: Phase,
+    pub sounds: Vec<Request>,
+    pub button: Option<String>,
+    pub log: std::collections::VecDeque<String>,
+    pub frame: u64,
+    pub error_dismissed: bool,
+    spatial_change: bool,
     pub tracks: [Vec4; 32],
     track_index: usize,
     distance: f32,
@@ -705,6 +816,7 @@ pub struct Play {
     pub message: String,
     pickup_notice: Option<(usize, f32)>,
     nearby_hint: Option<usize>,
+    nearby_door: Option<usize>,
     pub lift: f32,
     pub hidden: Vec<bool>,
 }
@@ -719,6 +831,14 @@ impl Play {
         let falls: Vec<_> = Falls::active(level, None).collect();
         let field = Field::with_falls(level, &falls);
         let mut game = Self {
+            scene: script.as_ref().map(|_| level.clone()),
+            phase: Phase::Start,
+            sounds: vec![Request::Reset],
+            button: None,
+            log: Default::default(),
+            frame: 0,
+            error_dismissed: false,
+            spatial_change: false,
             field,
             falls,
             support: None,
@@ -727,6 +847,7 @@ impl Play {
             message: String::new(),
             pickup_notice: None,
             nearby_hint: None,
+            nearby_door: None,
             lift: 0.,
             hidden: vec![false; level.objects.len()],
             tracks: [Vec4::ZERO; 32],
@@ -765,7 +886,61 @@ impl Play {
                 game.offset = 0.;
             }
         }
+        if !level.screens.0[Phase::Start as usize].enabled {
+            game.begin(level);
+        }
         Some(game)
+    }
+
+    pub fn begin(&mut self, level: &Level) {
+        self.phase = Phase::Hud;
+        level.sound.cue(0, &mut self.sounds);
+        level.sound.cue(3, &mut self.sounds);
+    }
+
+    pub fn finish(&mut self, level: &Level) {
+        if self.completed_at.is_some() {
+            return;
+        }
+        self.completed_at = Some(self.elapsed);
+        level.sound.cue(2, &mut self.sounds);
+        if level.screens.0[Phase::End as usize].enabled {
+            self.phase = Phase::End;
+        }
+    }
+
+    pub fn apply_scene(
+        &mut self,
+        level: &mut Level,
+        additions: Vec<Object>,
+        edits: Vec<(usize, [f32; 3], [u8; 3])>,
+        visibility: Vec<(usize, bool)>,
+    ) {
+        let old_len = level.objects.len();
+        for obj in additions {
+            if obj.role == Role::Pickup {
+                self.total += 1;
+            }
+            self.hidden.push(false);
+            self.picked_at.push(None);
+            level.objects.push(obj);
+        }
+        for (i, position, tint) in edits {
+            let o = &mut level.objects[i];
+            o.settings.tint = tint;
+            if i != self.player && (i >= old_len || position != o.position) {
+                if i < old_len {
+                    self.grid.index(i, o, false);
+                }
+                o.position = position;
+                self.grid.index(i, o, true);
+                self.spatial_change = true;
+            }
+        }
+        for (i, hidden) in visibility {
+            self.spatial_change |= self.hidden[i] != hidden;
+            self.hidden[i] = hidden;
+        }
     }
 
     fn ground(&self, p: Vec2) -> f32 {
@@ -834,9 +1009,9 @@ impl Play {
             if self.hidden[i] || o.role != Role::Scenery {
                 return false;
             }
-            let anchor = if o.kind.is_rock() {
+            let anchor = if o.kind.is_rock() || o.kind.is_camp() {
                 let q = o.local(to);
-                let x = q.x.clamp(-o.extra_half(), o.extra_half());
+                let x = q.x.clamp(-o.contact_half(), o.contact_half());
                 o.pos() + Vec2::from_angle(-o.yaw.to_radians()) * (x * o.scale)
             } else {
                 o.pos()
@@ -845,6 +1020,11 @@ impl Play {
             let scale = o.scale * o.settings.height;
             if base > head || base + o.kind.bounds(level).y * scale <= floor + 0.02 {
                 return false;
+            }
+            if o.kind == Kind::Door && o.build.open && base + 2.04 * scale < head && o.radius > 0. {
+                // A shortened doorway must still leave clearance under the lintel.
+                let d = o.distance_sq(to);
+                return d < o.blocking_range().powi(2) && d < o.distance_sq(from);
             }
             if let Some(h) = o.deck(to) {
                 let top = self.ground(o.pos()) + h;
@@ -869,12 +1049,20 @@ impl Play {
         self.obstruction(level, from, to, self.floor)
     }
 
-    pub fn update(&mut self, level: &Level, input: script::Input) {
+    pub fn update(&mut self, source: &Level, input: script::Input) {
+        if self.phase != Phase::Hud {
+            return;
+        }
+        self.frame += 1;
+        let mut scene = self.scene.take();
         self.elapsed += input.dt;
         let mut speed = 1.;
         if let Some(runtime) = self.script.take() {
             let before = self.pos;
-            match runtime.tick(level, self, input) {
+            let level = scene.as_mut().expect("script runtime owns a scene");
+            let result = runtime.tick(level, self, input);
+            runtime.drain_log(&mut self.log);
+            match result {
                 Ok(multiplier) => {
                     speed = multiplier;
                     self.script = Some(runtime);
@@ -882,6 +1070,7 @@ impl Play {
                 Err(err) => {
                     self.script_error = Some(err.to_string());
                     self.lift = 0.;
+                    self.spatial_change = true;
                     self.hidden.fill(false);
                 }
             }
@@ -891,12 +1080,27 @@ impl Play {
                 self.falls = active().collect();
                 self.field = Field::with_falls(level, &self.falls);
             }
-            if before != self.pos
+            if self.spatial_change
+                || before != self.pos
                 || self.support.is_some_and(|id| self.hidden[id])
                 || (changed && self.support.is_none())
             {
                 self.resettle(level);
+                self.spatial_change = false;
             }
+        }
+        if input.interact
+            && let Some(i) = self.door_in_reach(scene.as_ref().unwrap_or(source))
+        {
+            let door = &mut scene.get_or_insert_with(|| source.clone()).objects[i];
+            if !door.build.open || door.distance_sq(self.pos) >= door.blocking_range().powi(2) {
+                door.build.open = !door.build.open;
+            }
+        }
+        let level = scene.as_ref().unwrap_or(source);
+        if self.phase == Phase::End {
+            self.scene = scene;
+            return;
         }
         if let Some((_, remaining)) = &mut self.pickup_notice {
             *remaining -= input.dt;
@@ -911,6 +1115,7 @@ impl Play {
             settings.walk_speed
         };
         self.walk(level, input.dir * base * speed * input.dt);
+        self.scene = scene;
     }
     pub fn pickup_age(&self, index: usize) -> Option<f32> {
         self.picked_at[index].map(|time| self.elapsed - time)
@@ -923,13 +1128,45 @@ impl Play {
             .map(|time| ((self.elapsed - time) * 2.2).clamp(0.001, 1.))
     }
     pub fn hud_message<'a>(&'a self, level: &'a Level) -> &'a str {
+        let level = self.scene.as_ref().unwrap_or(level);
         if !self.message.is_empty() {
             return &self.message;
         }
         self.pickup_notice
             .map(|(i, _)| i)
             .or(self.nearby_hint)
-            .map_or("", |i| level.objects[i].settings.message.as_str())
+            .map(|i| level.objects[i].settings.message.as_str())
+            .or_else(|| {
+                self.nearby_door.map(|i| {
+                    let door = &level.objects[i];
+                    if !door.build.open {
+                        "E  Open door"
+                    } else if door.distance_sq(self.pos) >= door.blocking_range().powi(2) {
+                        "E  Close door"
+                    } else {
+                        ""
+                    }
+                })
+            })
+            .unwrap_or("")
+    }
+    fn door_in_reach(&self, level: &Level) -> Option<usize> {
+        self.grid
+            .near(self.pos)
+            .filter_map(|i| {
+                let o = &level.objects[i];
+                if o.kind != Kind::Door
+                    || o.role != Role::Scenery
+                    || self.hidden[i]
+                    || !self.same_layer(o)
+                {
+                    return None;
+                }
+                let d = o.distance_sq(self.pos);
+                (d < 1.25_f32.powi(2)).then_some((i, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
     }
     pub fn walk(&mut self, level: &Level, step: Vec2) {
         let start = self.pos;
@@ -989,6 +1226,7 @@ impl Play {
                 self.yaw = step.x.atan2(step.y);
             }
         }
+        self.nearby_door = self.door_in_reach(level);
         self.nearby_hint = None;
         let mut closest = f32::INFINITY;
         for i in self.grid.near(self.pos) {
@@ -1018,13 +1256,20 @@ impl Play {
             {
                 self.picked_at[i] = Some(self.elapsed);
                 self.score += 1;
-                if self.score == self.total {
-                    self.completed_at = Some(self.elapsed);
+                level.sound.cue(1, &mut self.sounds);
+                if let Some(runtime) = &self.script
+                    && let Err(e) = runtime.mark_taken(i)
+                {
+                    self.script_error = Some(e.to_string());
+                    self.script = None;
                 }
                 if !o.settings.message.trim().is_empty() {
                     self.pickup_notice = Some((i, 2.));
                 }
             }
+        }
+        if self.score > 0 && self.score == self.total {
+            self.finish(level);
         }
     }
 }

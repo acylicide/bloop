@@ -16,6 +16,8 @@
 @group(#{MATERIAL_BIND_GROUP}) @binding(4) var<uniform> weather:vec4<f32>;
 // Player floor and logical pixels per unit.
 @group(#{MATERIAL_BIND_GROUP}) @binding(5) var<uniform> view_info:vec4<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(6) var<uniform> fires:array<vec4<f32>,8>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(7) var<uniform> clearings:array<vec4<u32>,384>;
 
 const SOLID = 0u;
 const GROUND = 1u;
@@ -36,6 +38,9 @@ const SNOW = 15u;
 const CASCADE = 16u;
 const FOAM = 17u;
 const SPRAY = 18u;
+const FLAME = 19u;
+const EMBER = 20u;
+const CANVAS = 21u;
 
 fn particle(kind: u32) -> bool {
     return kind >= FIREFLY && kind <= RAIN;
@@ -79,6 +84,21 @@ fn vertex(v: Vertex) -> VertexOutput {
             p.y += size*age*(1.-age)*(0.65+1.54*fract(v.uv.y*31.));
             p += matrix[2]*(age*0.49)+matrix[0]*(age*0.26*sin(v.uv.y*46.));
         }
+    }
+    if kind == FLAME || kind == EMBER {
+        var local = v.position;
+        if kind == FLAME {
+            let h = max(0.,local.y-0.26);
+            let phase = time*8.3+local.x*7.+local.z*5.;
+            local.y += h*(0.14*sin(phase)+0.085*sin(phase*1.67));
+            local.x += h*h*(0.19*sin(phase*0.71)+climate.x*0.12);
+            local.z += h*0.075*cos(phase);
+        } else {
+            let age = fract(v.uv.y+time*(0.51+0.27*fract(v.uv.y*13.)));
+            local.y += age*1.56;
+            local.x += age*(climate.x*0.32+0.17*sin(time*4.+v.uv.y*49.));
+        }
+        p = mesh_functions::mesh_position_local_to_world(matrix, vec4(local,1.));
     }
     if kind == BOOT {
         let step = sign(v.position.x) * walk_cycle;
@@ -252,6 +272,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let v=position_world_to_view(p);
     let n=normalize(in.world_normal);
     let t=player.w;
+    if in.color.a==0. && (kind==GRASS || kind==PETAL || (kind==SOLID && in.uv.y<0.)) {
+        let cell=vec2<i32>(floor(p.xz*4.+vec2(128.,96.)));
+        if all(cell>=vec2(0i)) && all(cell<vec2(256i,192i)) {
+            let bit=u32(cell.y*256+cell.x);
+            if (clearings[bit/128u][(bit/32u)%4u] & (1u<<(bit%32u))) != 0u { discard; }
+        }
+    }
     let hero=kind==HERO || kind==RIBBON || kind==BOOT;
     let delta=p.xz-player.xy;
     // Open a dithered sightline when the character walks behind a trunk.
@@ -288,7 +315,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         tag=0.76+scatter*0.024;
     }
     if kind==GROUND {
-        if climate.z>0.5 {
+        if climate.z>0.5 && in.color.g>0.5 {
             let cell = abs(fract(p.xz+0.5)-0.5);
             color=mix(vec3(0.39,0.48,0.55),vec3(0.56,0.64,0.71),1.-step(0.034,min(cell.x,cell.y)));
         } else {color=grassland(p.xz,in.uv.y);}
@@ -393,7 +420,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             tag=0.5;
         }
     }
-    if rain>0. && n.y>0.56 && (kind==WATER || kind==GROUND || kind==WOOD || kind==SOLID) {
+    if rain>0. && n.y>0.56 && (kind==WATER || kind==GROUND || kind==WOOD || kind==SOLID || kind==CANVAS) {
         let wet=rain*smoothstep(0.21,0.86,noise(p.xz*2.2));
         if kind!=WATER {color*=1.-wet*vec3(0.21,0.16,0.09);}
         let splash=raindrops(p.xz,t,rain,kind==WATER);
@@ -407,6 +434,29 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let dust=smoothstep(0.89,1.15,cover+weather.y*0.68)*up;
         let frost=mix(vec3(0.54,0.70,0.85),vec3(0.97,0.98,1.),lit);
         color=mix(color,frost,dust*weather.y*select(0.6,0.96,kind==LEAF || kind==WOOD));
+    }
+    // Tent canvas sheds snow. Only wood and solids receive painted snow.
+    if (kind==WOOD || kind==SOLID) && in.uv.y>0. {
+        let grains = noise(p.xz*6.4+p.y)*0.34 + noise(p.xz*2.7)*0.23;
+        let cover = smoothstep(0.74,0.96,in.uv.y*(0.29+max(0.,n.y)*0.61)+grains);
+        let frost = mix(vec3(0.56,0.70,0.86),vec3(1.,0.99,0.97),lit);
+        color=mix(color,frost,cover*smoothstep(0.04,0.54,n.y)*0.94);
+    }
+    for (var i=0u;i<8u;i++) {
+        let fire=fires[i];
+        if fire.w<=0. { break; }
+        let d=(fire.xyz-p.xyz)/fire.w;
+        let falloff=max(0.,1.-dot(d,d)*0.146);
+        let flicker=0.91+0.06*sin(t*9.4+fire.x)+0.03*cos(t*13.7);
+        let facing=0.28+0.72*max(0.,dot(n,d)*inverseSqrt(0.05+dot(d,d)));
+        color+=vec3(0.55,0.228,0.043)*falloff*falloff*facing*flicker;
+    }
+    if kind==FLAME || kind==EMBER {
+        color = in.color.rgb;
+        if kind==FLAME {
+            color=mix(color,vec3(1.,0.97,0.48),0.69*smoothstep(0.25,0.82,n.y));
+        }
+        tag=0.5;
     }
     if weather.w>0. {
         let drift=vec2(t*climate.x*0.18,t*0.038);

@@ -1,3 +1,5 @@
+mod debug;
+mod studio;
 use crate::{
     editor::{Editor, Shelf},
     files::Action,
@@ -238,6 +240,26 @@ fn tab(ui: &mut Ui, text: &str, on: bool) -> bool {
     tab_button(ui, text, on).clicked()
 }
 
+fn header_button(ui: &mut Ui, label: &str, pixels: &[&str], active: bool, enabled: bool) -> bool {
+    let response = ui.add_enabled(enabled, |ui: &mut Ui| {
+        let icon = Id::new(label);
+        let mut button = Button::new(Atom::custom(icon, Vec2::splat(20.)));
+        if active {
+            button = button.fill(ACTIVE).stroke(Stroke::new(1., MUTED));
+        }
+        let button = button.atom_ui(ui);
+        if let Some(rect) = button.rect(icon) {
+            paint_pixels(ui.painter(), rect.center(), pixels, 2.);
+        }
+        button.response
+    });
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, active, label));
+    response
+        .on_hover_text(label)
+        .on_disabled_hover_text(label)
+        .clicked()
+}
+
 fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
     TopBottomPanel::top("main")
         .exact_height(56.)
@@ -268,18 +290,10 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
                             }
                         }
                     });
-                    if ui
-                        .add_enabled(ed.can_undo(), Button::new("Undo").frame(false))
-                        .on_hover_text("Undo   Ctrl+Z")
-                        .clicked()
-                    {
+                    if header_button(ui, "Undo   Ctrl+Z", UNDO, false, ed.can_undo()) {
                         ed.history(false);
                     }
-                    if ui
-                        .add_enabled(ed.can_redo(), Button::new("Redo").frame(false))
-                        .on_hover_text("Redo   Ctrl+Y")
-                        .clicked()
-                    {
+                    if header_button(ui, "Redo   Ctrl+Y", REDO, false, ed.can_redo()) {
                         ed.history(true);
                     }
                     ui.add_space(4.);
@@ -323,6 +337,12 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
                 }
                 right(ui, |ui| {
                     if playing {
+                        if tab(ui, "Debug", ed.debug) {
+                            ed.debug = !ed.debug;
+                            if !ed.debug {
+                                ed.paused = false;
+                            }
+                        }
                         if let Some(play) = &ed.play {
                             ui.colored_label(
                                 WHITE,
@@ -337,12 +357,25 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
                         {
                             ed.action(Action::Save(false));
                         }
-                        if plain(ui, "Quick tour").clicked() {
+                        if ctx.content_rect().width() >= 1080. && plain(ui, "Quick tour").clicked()
+                        {
                             tour.step = Some(0);
                         }
-                        if tab(ui, "Script", ed.scripting) {
+                        if header_button(ui, "Script", CODE, ed.scripting, true) {
                             ed.scripting = !ed.scripting || ed.object_script;
                             ed.object_script = false;
+                        }
+                        if header_button(ui, "Sound", SPEAKER, ed.audio_open, true) {
+                            ed.audio_open = !ed.audio_open;
+                            if !ed.audio_open {
+                                ed.preview.push(crate::sound::Request::Reset);
+                            }
+                        }
+                        if header_button(ui, "Level UI", LEVEL_UI, ed.designer.open, true) {
+                            ed.designer.open = !ed.designer.open;
+                            if ed.designer.open {
+                                ed.scripting = false;
+                            }
                         }
                     }
                 });
@@ -358,6 +391,8 @@ fn status(ctx: &Context, ed: &Editor) {
             ui.horizontal_centered(|ui| {
                 let text = if ed.play.is_some() {
                     "WASD   Move      Shift   Sprint      Esc   Stop"
+                } else if ed.designer.open {
+                    "Drag a layer to move it    ·    Esc to return"
                 } else if ed.brush.is_some() {
                     "Drag to paint    ·    Esc to select objects"
                 } else {
@@ -395,7 +430,7 @@ fn status(ctx: &Context, ed: &Editor) {
                             .size(12.),
                     );
                     ui.add_space(4.);
-                    if ed.play.is_some() || ui.available_width() < 215. {
+                    if ed.play.is_some() || ed.designer.open || ui.available_width() < 215. {
                         return;
                     }
                     ui.label(
@@ -420,6 +455,7 @@ fn shelf(ctx: &Context, ed: &mut Editor) {
                     (Shelf::BuiltIn, "Built-in"),
                     (Shelf::Trees, "Trees"),
                     (Shelf::Rocks, "Rocks"),
+                    (Shelf::Build, "Build"),
                     (
                         Shelf::Imported,
                         &format!("Imported  {}", ed.level.assets.len()),
@@ -443,6 +479,7 @@ fn shelf(ctx: &Context, ed: &mut Editor) {
                                 Kind::Oak | Kind::Pine | Kind::Tree(_) | Kind::DeadTree(_)
                             ),
                             Shelf::Rocks => kind.is_rock(),
+                            Shelf::Build => kind.is_camp(),
                             Shelf::Imported => false,
                         });
                         let imports = (0..if shelf == Shelf::Imported {
@@ -478,7 +515,7 @@ fn shelf(ctx: &Context, ed: &mut Editor) {
                                 ed.add(kind);
                             }
                         }
-                        if matches!(shelf, Shelf::Trees | Shelf::Rocks) {
+                        if matches!(shelf, Shelf::Trees | Shelf::Rocks | Shelf::Build) {
                             return;
                         }
                         let (r, resp) = ui.allocate_exact_size(vec2(width, 87.), Sense::click());
@@ -659,6 +696,85 @@ fn object_choice<T: Copy + PartialEq + std::fmt::Debug>(
                 });
         });
     });
+}
+
+fn construction(ui: &mut Ui, obj: &mut Object) {
+    use crate::camp::{Fence, Roof};
+    if obj.kind.building() {
+        number(ui, "Bay width", &mut obj.build.width, 1.5..=4., 0.05)
+            .on_hover_text("Distance between posts. Snap joins nearby ends when dragging.");
+        ui.horizontal(|ui| {
+            ui.label(format!("Span {:.2}", 2. * obj.half_span() * obj.scale));
+            right(ui, |ui| {
+                if ui.button("Turn 90\u{b0}").clicked() {
+                    obj.yaw = (obj.yaw + 90.).rem_euclid(360.);
+                }
+            });
+        });
+    }
+    let b = &mut obj.build;
+    match obj.kind {
+        Kind::Wall | Kind::WindowWall | Kind::Door => {
+            if obj.extensions == 0 {
+                let mut door = obj.kind == Kind::Door;
+                if ui.checkbox(&mut door, "Doorway").changed() {
+                    let next = if door { Kind::Door } else { Kind::Wall };
+                    if obj.name == obj.kind.label() {
+                        obj.name = next.label().into();
+                    }
+                    obj.kind = next;
+                }
+            }
+            if obj.kind == Kind::Door {
+                ui.checkbox(&mut b.open, "Start open")
+                    .on_hover_text("Press E nearby in Play to open or close.");
+                return;
+            }
+            let mut windows = obj.kind == Kind::WindowWall;
+            if ui.checkbox(&mut windows, "Windows").changed() {
+                let next = if windows {
+                    Kind::WindowWall
+                } else {
+                    Kind::Wall
+                };
+                if obj.name == obj.kind.label() {
+                    obj.name = next.label().into();
+                }
+                obj.kind = next;
+            }
+        }
+        Kind::Roof => {
+            object_choice(
+                ui,
+                "Roof style",
+                &mut b.roof,
+                &[Roof::Gable, Roof::Shed, Roof::Flat],
+            );
+            number(ui, "Depth", &mut b.depth, 1.0..=12., 0.05);
+            number(ui, "Overhang", &mut b.overhang, 0.0..=0.6, 0.01);
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut b.left, "Left end");
+                ui.checkbox(&mut b.right, "Right end");
+            })
+            .response
+            .on_hover_text("Turn off the ends that touch another roof.");
+            if b.roof != Roof::Flat {
+                number(ui, "Rise", &mut b.rise, 0.25..=4., 0.05);
+                ui.checkbox(&mut b.ends, "Fill roof ends");
+            }
+        }
+        Kind::Fence => object_choice(
+            ui,
+            "Fence style",
+            &mut b.fence,
+            &[Fence::Rails, Fence::Cross, Fence::Picket],
+        ),
+        Kind::Campfire => {
+            ui.checkbox(&mut b.lit, "Lit")
+                .on_hover_text("Campfires go out in water.");
+        }
+        _ => (),
+    }
 }
 
 fn appearance(ui: &mut Ui, obj: &mut Object) {
@@ -924,7 +1040,8 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                             title(ui, "Transform");
                             right(ui, |ui| {
                                 if plain(ui, "Reset").clicked() {
-                                    obj.position = [0.; 3];
+                                    obj.position = Object::new(obj.kind,bevy::math::Vec2::ZERO).position;
+                                    if obj.kind.is_camp() { obj.build=Default::default(); obj.extensions=0; }
                                     obj.yaw = 0.;
                                     obj.scale = 1.;
                                     obj.settings.height = 1.;
@@ -952,12 +1069,15 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                             .on_hover_text(
                                 "Stretch vertically without changing width or hit radius.",
                             );
-                        if obj.kind.is_rock() || matches!(obj.kind, Kind::Bridge | Kind::Cube) {
+                        if obj.kind.modular() || obj.kind.is_rock() || matches!(obj.kind, Kind::Bridge | Kind::Cube) {
                             ui.horizontal(|ui| {
                                 ui.label("Extra sections");
                                 ui.add(DragValue::new(&mut obj.extensions).range(0..=12));
                             });
                         }
+                        let split = obj.role == Role::Scenery && obj.kind.modular() && obj.extensions>0
+                            && ui.button("Split bays").on_hover_text("Make each bay editable. The first keeps the original script.").clicked();
+                        construction(ui, obj);
                         appearance(ui, obj);
                         gameplay(ui, obj);
                         ui.add_space(5.);
@@ -977,7 +1097,8 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                             obj.position[0].clamp(-limit.x, limit.x);
                         obj.position[2] =
                             obj.position[2].clamp(-limit.y, limit.y);
-                        if !was_player && obj.role == Role::Player {
+                        if split { ed.split_bays(i); }
+                        else if !was_player && obj.role == Role::Player {
                             ed.make_player(i);
                         }
                         object_actions(ui, ed);
@@ -1016,9 +1137,6 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                         });
                     });
                     if ed.brush.is_none() { terrain_size(ui, ed); }
-                    if ed.level.terrain != Terrain::Flat {
-                        ed.brush = None;
-                    }
                     ui.horizontal(|ui| {
                         for t in [Light::Day, Light::Sunset, Light::Night] {
                             if tab(ui, &format!("{t:?}"), ed.level.light == t) {
@@ -1084,7 +1202,7 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
 }
 
 fn shortcuts(ctx: &Context, ed: &mut Editor) {
-    if ed.confirm.is_some() || ed.busy {
+    if ed.confirm.is_some() || ed.problem.is_some() || ed.busy {
         return;
     }
     let typing = ctx.wants_keyboard_input();
@@ -1099,6 +1217,23 @@ fn shortcuts(ctx: &Context, ed: &mut Editor) {
         if typing {
             if i.modifiers.command && i.key_pressed(Key::S) {
                 ed.action(Action::Save(i.modifiers.shift));
+            }
+            return;
+        }
+        if ed.designer.open {
+            if i.key_pressed(Key::Escape) {
+                ed.designer.open = false;
+            }
+            if i.modifiers.command {
+                if i.key_pressed(Key::Z) {
+                    ed.history(i.modifiers.shift);
+                }
+                if i.key_pressed(Key::Y) {
+                    ed.history(true);
+                }
+                if i.key_pressed(Key::S) {
+                    ed.action(Action::Save(i.modifiers.shift));
+                }
             }
             return;
         }
@@ -1213,37 +1348,54 @@ fn toolbar(ctx: &Context, ed: &mut Editor) {
     let stacked = width < 680.;
     let narrow = width < 450.;
     TopBottomPanel::top("tools")
-        .exact_height(if narrow { 120. } else if stacked { 84. } else { 48. })
+        .exact_height(if narrow {
+            120.
+        } else if stacked {
+            84.
+        } else {
+            48.
+        })
         .frame(bar(PANEL, 10, 4))
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing = vec2(6., 0.);
             ui.spacing_mut().button_padding = vec2(7., 5.);
             let options = |ui: &mut Ui, ed: &mut Editor| {
-                tool_option(ui, "Grid", GRID, &mut ed.grid).on_hover_text("Show the ground grid (G)");
-                tool_option(ui, "Snap", MAGNET, &mut ed.snap).on_hover_text("Move objects in half-unit steps");
+                tool_option(ui, "Grid", GRID, &mut ed.grid)
+                    .on_hover_text("Show the ground grid (G)");
+                tool_option(ui, "Snap", MAGNET, &mut ed.snap)
+                    .on_hover_text("Move objects in half-unit steps");
             };
-            ui.allocate_ui_with_layout(vec2(width, 40.), Layout::left_to_right(Align::Center), |ui| {
-                if section_tab(ui, "Select", CURSOR, ed.brush.is_none())
-                    .on_hover_text("Select and move objects (Esc to leave Terrain)").clicked() {
-                    ed.brush = None;
-                }
-                if section_tab(ui, "Terrain", GRASS_BLOCK, ed.brush.is_some())
-                    .on_hover_text("Switch to flat terrain to paint or sculpt. Restore a preset in Environment.")
-                    .clicked() && ed.brush.is_none() {
-                    ed.selected.set(None);
-                    ed.level.terrain = Terrain::Flat;
-                    ed.brush = Some(Brush::Paint(Surface::Grass));
-                }
-                if !narrow {
-                    ui.add(Separator::default().vertical().spacing(18.));
-                    options(ui, ed);
-                }
-                if !stacked {
-                    camera_controls(ui, ed);
-                }
-            });
+            ui.allocate_ui_with_layout(
+                vec2(width, 40.),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    if section_tab(ui, "Select", CURSOR, ed.brush.is_none())
+                        .on_hover_text("Select and move objects (Esc to leave Terrain)")
+                        .clicked()
+                    {
+                        ed.brush = None;
+                    }
+                    if section_tab(ui, "Terrain", GRASS_BLOCK, ed.brush.is_some())
+                        .on_hover_text("Paint or sculpt the current terrain")
+                        .clicked()
+                        && ed.brush.is_none()
+                    {
+                        ed.selected.set(None);
+                        ed.brush = Some(Brush::Paint(Surface::Grass));
+                    }
+                    if !narrow {
+                        ui.add(Separator::default().vertical().spacing(18.));
+                        options(ui, ed);
+                    }
+                    if !stacked {
+                        camera_controls(ui, ed);
+                    }
+                },
+            );
             if narrow {
-                ui.horizontal(|ui| { options(ui, ed); });
+                ui.horizontal(|ui| {
+                    options(ui, ed);
+                });
             }
             if stacked {
                 ui.horizontal(|ui| camera_controls(ui, ed));
@@ -1299,8 +1451,10 @@ pub fn draw(
         }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             viewport::draw(ui, ed, texture);
-            script_hud(ui, ed);
+            game_ui(ui, ed);
             if let Some(play) = &ed.play
+                && play.phase == crate::screens::Phase::Hud
+                && !ed.level.screens.0[play.phase as usize].enabled
                 && play.total > 0
             {
                 let origin = ui.max_rect().left_top() + vec2(22., 22.);
@@ -1319,6 +1473,7 @@ pub fn draw(
                 );
             }
         });
+        debug::show(ctx, ed);
         return Ok(());
     }
     if tour.step.is_none() {
@@ -1326,7 +1481,10 @@ pub fn draw(
     }
     header(ctx, ed, &mut tour);
     status(ctx, ed);
-    if ed.play.is_none() {
+    let designing = ed.play.is_none() && ed.designer.open;
+    if designing {
+        studio::panels(ctx, ed);
+    } else if ed.play.is_none() {
         shelf(ctx, ed);
         outliner(ctx, ed);
         inspector(ctx, ed);
@@ -1334,8 +1492,16 @@ pub fn draw(
     }
     CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
         viewport::draw(ui, ed, texture);
-        script_hud(ui, ed);
+        if designing {
+            studio::overlay(ui, ed);
+        } else if ed.play.is_some() {
+            game_ui(ui, ed);
+        }
     });
+    if ed.play.is_none() && ed.audio_open {
+        studio::sound(ctx, ed);
+    }
+    debug::show(ctx, ed);
     if ed.play.is_none() && ed.scripting {
         script_window(ctx, ed);
     }
@@ -1525,7 +1691,15 @@ fn script_window(ctx: &Context, ed: &mut Editor) {
             let target = selected.filter(|_| ed.object_script);
             ui.horizontal(|ui| {
                 if ui.button("Check all").on_hover_text("Load scripts and test one frame").clicked() {
-                    ed.diagnostic = Some(script::check(&ed.level));
+                    let report=script::check(&ed.level);
+                    if report.starts_with("Error") {
+                        ed.object_script=false;
+                        if let Some(i)=script::error_object(&report).filter(|&i| i<ed.level.objects.len()) {
+                            ed.selected.set(Some(i));
+                            ed.object_script=true;
+                        }
+                    }
+                    ed.diagnostic = Some(report);
                 }
                 let source = match target {
                     Some(i) => &mut ed.level.objects[i].script,
@@ -1552,14 +1726,17 @@ fn script_window(ctx: &Context, ed: &mut Editor) {
             });
             ui.collapsing("Scripting reference", |ui| {
                 ui.label("Object scripts run after the level in scene order. Use update(dt, game, this) with this.id, name, x, z, taken, hidden and extensions.");
+                ui.monospace("this.x = this.x + dt\nthis.tint = {255, 180, 90}\ngame.move('Gate', x, y, z)\ngame.tint('Gate', 255, 80, 40)\nlocal orb = game.create('Spark', 'Orb', 2, 0, 3)\ngame.play('Chime')   game.stop('Meadow')\ngame.finish = true   print(game.score)");
+                ui.label("Create objects once per unique name. F3 opens the console during play.");
                 ui.label("The engine calls update(dt, game) before movement each frame. dt is seconds. Locals outside the function persist during play.");
-                ui.monospace("game.dx, dz, sprint, space, interact (E)\ngame.surface, score, total, objects");
+                ui.monospace("game.dx, dz, sprint, space, interact (E), button\ngame.surface, score, total, objects");
                 ui.label("Set game.speed (0–8), x, z, lift or message. Look up objects by name. Give scripted objects unique names.");
                 ui.monospace("local gate = game.objects['Gate']\ngame.hidden[gate.id] = game.score > 0");
             });
             if let Some(msg) = &ed.diagnostic {
-                let color = if msg.starts_with("Error") { Color32::LIGHT_RED } else { WHITE };
-                ui.colored_label(color, msg);
+                if msg.starts_with("Error") {
+                    ScrollArea::vertical().id_salt("error").max_height(150.).show(ui,|ui|debug::detail(ui,&ed.level,msg));
+                } else {ui.label(msg);}
             }
             ui.add_space(4.);
             ScrollArea::both().auto_shrink([false,false]).show(ui, |ui| {
@@ -1571,26 +1748,42 @@ fn script_window(ctx: &Context, ed: &mut Editor) {
                     .code_editor().font(FontId::monospace(15.)).desired_rows(16).desired_width(f32::INFINITY)
                     .hint_text("function update(dt, game)\n    -- Your mechanics here\nend")
                     .char_limit(script::MAX_BYTES);
-                if ui.add(edit).changed() {
-                    ed.diagnostic = None;
-                }
+                ui.horizontal_top(|ui| {
+                    ui.add_space(48.);
+                    let output = edit.show(ui);
+                    if output.response.changed() {
+                        ed.diagnostic = None;
+                    }
+                    let mut line = 1;
+                    let mut start = true;
+                    for row in &output.galley.rows {
+                        let top = output.galley_pos.y + row.pos.y;
+                        if top > ui.clip_rect().bottom() {break;}
+                        if start && top + row.size.y >= ui.clip_rect().top() {
+                            ui.painter().text(pos2(output.galley_pos.x - 12., top),
+                                Align2::RIGHT_TOP,line.to_string(),FontId::monospace(15.),MUTED);
+                        }
+                        start = row.ends_with_newline;
+                        if start {line += 1;}
+                    }
+                });
             });
         });
 }
 
-fn script_hud(ui: &mut Ui, ed: &Editor) {
+fn game_ui(ui: &mut Ui, ed: &mut Editor) {
     let Some(game) = &ed.play else {
         return;
     };
-    let (msg, color) = if let Some(err) = &game.script_error {
-        (format!("Script stopped · {err}"), Color32::LIGHT_RED)
-    } else {
-        let message = game.hud_message(&ed.level);
-        if message.is_empty() {
-            return;
-        }
-        (message.to_owned(), WHITE)
-    };
+    if ed.level.screens.0[game.phase as usize].enabled {
+        studio::overlay(ui, ed);
+        return;
+    }
+    let msg = game.hud_message(&ed.level).to_owned();
+    if msg.is_empty() {
+        return;
+    }
+    let color = WHITE;
     let p = ui.painter();
     let text = p.layout(
         msg,
@@ -1713,11 +1906,87 @@ fn tour_navigation_and_dismissal() {
 }
 
 #[test]
+fn header_icons_control_history_and_panels() {
+    let ctx = Context::default();
+    style(&ctx);
+    let mut ed = Editor::default();
+    let mut tour = Tour::default();
+    let mut frame = |ed: &mut Editor, events| {
+        ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000., 660.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| header(ctx, ed, &mut tour),
+        )
+    };
+    frame(&mut ed, vec![]);
+    let output = frame(&mut ed, vec![]);
+    let mut icons = Vec::new();
+    for shape in output.shapes {
+        match shape.shape {
+            Shape::Mesh(mesh) => icons.push(mesh.calc_bounds().center()),
+            Shape::Text(t) => assert!(!matches!(
+                t.galley.text(),
+                "Undo" | "Redo" | "Level UI" | "Sound" | "Script"
+            )),
+            _ => {}
+        }
+    }
+    icons.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let [undo, redo, designer, sound, script] = <[Pos2; 5]>::try_from(icons).unwrap();
+    let mut click = |ed: &mut Editor, pos| {
+        // Egui hit-tests against the preceding frame's enabled controls.
+        frame(ed, vec![]);
+        for pressed in [true, false] {
+            frame(
+                ed,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+    };
+    ed.level.name = "Edited".into();
+    ed.record();
+    click(&mut ed, undo);
+    assert_eq!(ed.level.name, "Willow Creek");
+    click(&mut ed, redo);
+    assert_eq!(ed.level.name, "Edited");
+    click(&mut ed, script);
+    assert!(ed.scripting);
+    click(&mut ed, sound);
+    assert!(ed.audio_open);
+    click(&mut ed, sound);
+    assert!(!ed.audio_open);
+    click(&mut ed, designer);
+    assert!(ed.designer.open && !ed.scripting);
+}
+
+#[test]
 fn toolbar_keeps_options_independent_of_sections() {
-    for width in [285., 470., 700., 940.] {
+    for (width, terrain) in [
+        (285., Terrain::Flat),
+        (470., Terrain::Meadow),
+        (700., Terrain::Studio),
+        (940., Terrain::Creek),
+    ] {
         let ctx = Context::default();
         style(&ctx);
-        let mut ed = Editor::new(Level::empty(), None);
+        let mut ed = Editor::new(
+            Level {
+                terrain,
+                ..Level::demo()
+            },
+            None,
+        );
         let frame = |ed: &mut Editor, events| {
             ctx.run(
                 RawInput {
@@ -1763,6 +2032,8 @@ fn toolbar_keeps_options_independent_of_sections() {
         };
         click(&mut ed, "Terrain");
         assert!(ed.brush.is_some());
+        assert_eq!(ed.level.terrain, terrain);
+        assert!(!ed.dirty());
         ed.brush = Some(Brush::Raise);
         click(&mut ed, "Terrain");
         click(&mut ed, "Grid");
@@ -1780,7 +2051,13 @@ fn toolbar_keeps_options_independent_of_sections() {
 fn terrain_and_scenery_controls_work_in_the_inspector() {
     let ctx = Context::default();
     style(&ctx);
-    let mut ed = Editor::new(Level::empty(), None);
+    let mut ed = Editor::new(
+        Level {
+            terrain: Terrain::Meadow,
+            ..Level::empty()
+        },
+        None,
+    );
     let frame = |ed: &mut Editor, events| {
         ctx.run(
             RawInput {
@@ -1809,6 +2086,8 @@ fn terrain_and_scenery_controls_work_in_the_inspector() {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("missing {label}"));
+        // Move from the shelf before pressing, so the scroll area sees a stationary click.
+        frame(ed, vec![Event::PointerMoved(pos)]);
         for pressed in [true, false] {
             frame(
                 ed,
@@ -1828,6 +2107,8 @@ fn terrain_and_scenery_controls_work_in_the_inspector() {
     ed.terrain_size = MAX_SIZE;
     click(&mut ed, "Resize terrain");
     assert_eq!(ed.level.field.size(), MAX_SIZE);
+    assert_eq!(ed.brush, Some(Brush::Raise));
+    assert_eq!(ed.level.terrain, Terrain::Meadow);
     click(&mut ed, "Fit");
     let span = ed.level.field.extent() * bevy::math::vec2(2., 1.2) * ed.density();
     assert!(span.cmplt(ed.resolution().as_vec2()).all());
@@ -1839,4 +2120,17 @@ fn terrain_and_scenery_controls_work_in_the_inspector() {
     click(&mut ed, "Rocks");
     click(&mut ed, "River rock");
     assert_eq!(ed.level.objects[1].kind, Kind::RiverRock);
+    click(&mut ed, "Build");
+    click(&mut ed, "Wooden wall");
+    click(&mut ed, "Windows");
+    assert_eq!(ed.level.objects[2].kind, Kind::WindowWall);
+    click(&mut ed, "Doorway");
+    click(&mut ed, "Start open");
+    assert_eq!(ed.level.objects[2].kind, Kind::Door);
+    assert!(ed.level.objects[2].build.open);
+    click(&mut ed, "Wooden roof");
+    assert_eq!(ed.level.objects[3].position[1], 2.5);
+    click(&mut ed, "Campfire");
+    click(&mut ed, "Lit");
+    assert!(!ed.level.objects[4].build.lit);
 }

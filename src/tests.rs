@@ -1,3 +1,4 @@
+mod features;
 use super::*;
 use bevy::mesh::VertexAttributeValues;
 use editor::Editor;
@@ -7,7 +8,7 @@ use std::io::Cursor;
 #[test]
 fn ambient_fireflies_preserve_old_levels_and_disabled_amount() {
     let mut level: Level =
-        serde_json::from_str(include_str!("../levels/sunmeadow.mini.json")).unwrap();
+        serde_json::from_str(include_str!("../levels/amber-pines.mini.json")).unwrap();
     assert!(level.fireflies);
     assert_eq!(level.firefly_amount, 100);
     assert_eq!(level.lightning, 1.);
@@ -21,11 +22,18 @@ fn ambient_fireflies_preserve_old_levels_and_disabled_amount() {
 }
 
 #[test]
-fn sunmeadow_plays_from_the_embedded_level_and_restarts() {
+fn creek_plays_from_the_embedded_level_and_restarts() {
     use KeyCode::*;
-    use std::{path::Path, time::Duration};
+    use std::time::Duration;
 
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("levels/sunmeadow.mini.json");
+    let mut level = Level::demo();
+    level.objects[0].settings.bloom_on_completion = true;
+    level
+        .objects
+        .push(Object::new(Kind::Spark, vec2(-11.6, -4.65)));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("creek.mini.json");
+    std::fs::write(&path, serde_json::to_vec(&level).unwrap()).unwrap();
     let mut meshes = Assets::default();
     let editable = files::load(path.clone(), &mut meshes, false).unwrap();
     let embedded = files::load_embedded(&std::fs::read(path).unwrap(), &mut meshes).unwrap();
@@ -361,7 +369,13 @@ fn strokes_are_continuous_reversible_and_frame_rate_independent() {
         stroke.apply(&mut level.field, Vec2::X * 4., Brush::Raise, 1., 0.4);
     }
     assert_eq!(level.height(Vec2::ZERO), 0.4);
-    assert!(level.field.unproject(vec2(0., -0.4 * 0.8 / 0.6)).length() < 0.001);
+    assert!(
+        level
+            .field
+            .unproject(vec2(0., -0.4 * 0.8 / 0.6), level.terrain)
+            .length()
+            < 0.001
+    );
     for surface in [
         Surface::Grass,
         Surface::Sand,
@@ -424,6 +438,83 @@ fn brush_input_sweeps_the_viewport() {
     );
     for x in [-4., 0., 4.] {
         assert_eq!(ed.level.surface(vec2(x, 0.)), Surface::Sand);
+    }
+}
+
+#[test]
+fn all_presets_keep_viewport_edits_through_history_save_and_play() {
+    use bevy_egui::egui::{Modifiers, pos2};
+    use terrain::{Brush, Surface};
+    for terrain in [
+        Terrain::Flat,
+        Terrain::Creek,
+        Terrain::Meadow,
+        Terrain::Studio,
+    ] {
+        let mut level = Level {
+            terrain,
+            ..Level::empty()
+        };
+        level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+        let mut ed = Editor::new(level, None);
+        ed.focus = Vec2::ZERO;
+        for brush in [Brush::Paint(Surface::Sand), Brush::Raise] {
+            ed.brush = Some(brush);
+            viewport_gesture(&mut ed, pos2(320., 305.), pos2(480., 305.), Modifiers::NONE);
+            ed.record();
+        }
+        assert_eq!(ed.level.height(Vec2::ZERO), ed.strength);
+        ed.history(false);
+        assert_eq!(ed.brush, Some(Brush::Raise));
+        assert_eq!(ed.level.height(Vec2::ZERO), 0.);
+        assert_eq!(ed.level.surface(Vec2::ZERO), Surface::Sand);
+        ed.history(true);
+        let loaded: Level =
+            serde_json::from_slice(&serde_json::to_vec(&ed.level).unwrap()).unwrap();
+        loaded.validate().unwrap();
+        assert_eq!(loaded.terrain, terrain);
+        let play = Play::start(&loaded).unwrap();
+        assert_eq!(play.floor, ed.strength);
+        assert_eq!(play.surface(&loaded, Vec2::ZERO), Surface::Sand);
+    }
+}
+
+#[test]
+fn creek_can_be_repainted_without_losing_the_river_or_other_edits() {
+    use terrain::{Brush, Falls, Field, Stroke, Surface};
+    let mut level = Level::demo();
+    let river = vec2(land::creek(0.).0, 0.);
+    let upstream = vec2(land::creek(-4.).0, -4.);
+    assert_eq!(level.surface(river), Surface::Water);
+    Stroke::for_level(&level, river).apply(&mut level.field, river, Brush::Raise, 0.6, 0.5);
+    assert!(level.field.pristine());
+    Stroke::for_level(&level, river).apply(
+        &mut level.field,
+        river,
+        Brush::Paint(Surface::Ground),
+        1.,
+        0.,
+    );
+    Stroke::for_level(&level, river).apply(&mut level.field, river, Brush::Raise, 0.6, 0.5);
+    let level: Level = serde_json::from_slice(&serde_json::to_vec(&level).unwrap()).unwrap();
+    for waterfall in [false, true] {
+        let mut level = level.clone();
+        if waterfall {
+            level.objects.push(Object::new(Kind::Waterfall, Vec2::ZERO));
+        }
+        let falls: Vec<_> = Falls::active(&level, None).collect();
+        let field = Field::with_falls(&level, &falls).unwrap();
+        let play = Play::start(&level).unwrap();
+        assert_eq!(field.height(river), 0.5);
+        assert_eq!(field.height(river), level.height(river));
+        for (p, surface) in [(river, Surface::Ground), (upstream, Surface::Water)] {
+            assert_eq!(field.surface(p), surface);
+            assert_eq!(level.surface(p), surface);
+            assert_eq!(play.surface(&level, p), surface);
+        }
+        if waterfall {
+            assert_eq!(play.surface(&level, Vec2::Y), Surface::Water);
+        }
     }
 }
 
@@ -1230,4 +1321,211 @@ fn fitted_rocks_follow_each_rotated_section_and_water_depth() {
         let wet = placement.fitted(Some(&flat.field), flat.terrain).unwrap();
         assert!((dry - peak(&wet) - depth).abs() < 0.001);
     }
+}
+
+#[test]
+fn camp_kit_roundtrips_and_responds_to_painted_surfaces() {
+    use terrain::{Brush, Stroke, Surface};
+    let mut level: Level =
+        serde_json::from_str(include_str!("../levels/cedar-camp.mini.json")).unwrap();
+    level.validate().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Level>(&serde_json::to_vec(&level).unwrap()).unwrap(),
+        level
+    );
+    let at = Vec2::ZERO;
+    Stroke::new(&level.field, at).apply(&mut level.field, at, Brush::Paint(Surface::Snow), 4., 0.);
+    let uv = |mesh: &Mesh| {
+        let Some(VertexAttributeValues::Float32x2(data)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
+            panic!()
+        };
+        data.clone()
+    };
+    for kind in PALETTE.into_iter().filter(|k| k.is_camp()) {
+        assert!(level.objects.iter().any(|o| o.kind == kind));
+        let o = Object::new(kind, at);
+        let mesh = camp::Placement::from(&o)
+            .fitted(Some(&level.field), level.terrain)
+            .unwrap();
+        assert!(
+            mesh_positions(&mesh)
+                .iter()
+                .flatten()
+                .all(|v| v.is_finite())
+        );
+        let tags = uv(&mesh);
+        assert!(
+            tags.iter().any(|&[k, v]| k <= geometry::WOOD && v == 1.),
+            "{kind:?}"
+        );
+        if kind == Kind::Tent {
+            assert!(tags.iter().any(|&[k, _]| k == geometry::CANVAS));
+            assert!(tags.iter().all(|&[k, v]| k != geometry::CANVAS || v == 0.));
+            assert!(tags.iter().any(|&[k, v]| k == geometry::WOOD && v == 1.));
+        }
+    }
+    let fire = Object::new(Kind::Campfire, at);
+    let dry = props::mesh(Kind::Campfire, Effect::default(), 0);
+    assert!(uv(&dry).iter().any(|&[k, _]| k == geometry::FLAME));
+    Stroke::new(&level.field, at).apply(&mut level.field, at, Brush::Paint(Surface::Water), 3., 0.);
+    let wet = camp::Placement::from(&fire)
+        .fitted(Some(&level.field), level.terrain)
+        .unwrap();
+    assert!(
+        uv(&wet)
+            .iter()
+            .all(|&[k, _]| k != geometry::FLAME && k != geometry::EMBER)
+    );
+    level.objects[0].build.depth = 42.;
+    assert!(level.validate().is_err());
+}
+
+#[test]
+fn rotated_runs_follow_each_post_and_close_the_downhill_gap() {
+    use terrain::{Brush, Stroke};
+    let mut level = Level::empty();
+    let end = vec2(0., -4.5);
+    Stroke::new(&level.field, end).apply(&mut level.field, end, Brush::Raise, 2.4, 1.);
+    for kind in [Kind::Wall, Kind::WindowWall, Kind::Fence, Kind::Roof] {
+        let mut o = Object::new(kind, Vec2::ZERO);
+        o.yaw = 90.;
+        o.scale = 1.5;
+        o.settings.height = 0.5;
+        o.extensions = 2;
+        let mesh = camp::Placement::from(&o)
+            .fitted(Some(&level.field), level.terrain)
+            .unwrap();
+        let top = |sign: f32| {
+            mesh_positions(&mesh)
+                .iter()
+                .filter(|p| p[0] * sign > 2.65)
+                .map(|p| p[1])
+                .fold(f32::NEG_INFINITY, f32::max)
+        };
+        assert!(top(1.) > top(-1.) + 0.15, "{kind:?}");
+        if kind != Kind::Roof {
+            assert!(o.blocks(vec2(0.7, -4.3), vec2(0.1, -4.3)));
+            assert!(!o.blocks(vec2(0.7, -5.2), vec2(0.1, -5.2)));
+        }
+    }
+    let center = Vec2::ZERO;
+    Stroke::new(&level.field, center).apply(&mut level.field, center, Brush::Lower, 0.89, 1.);
+    let wall = Object::new(Kind::Wall, center);
+    let mesh = camp::Placement::from(&wall)
+        .fitted(Some(&level.field), level.terrain)
+        .unwrap();
+    assert!(
+        mesh_positions(&mesh)
+            .iter()
+            .any(|v| v[0].abs() < 0.2 && v[1] + level.height(center) < 0.1)
+    );
+}
+
+#[test]
+fn snapped_corners_and_split_bays_keep_offsets_and_history() {
+    let mut level = Level::empty();
+    let mut wall = Object::new(Kind::Wall, vec2(0.21, 0.11));
+    wall.yaw = 90.;
+    wall.scale = 1.25;
+    wall.extensions = 2;
+    wall.position[1] = 0.7;
+    let other = Object::new(Kind::Fence, Vec2::ZERO);
+    level.objects = vec![wall.clone(), other];
+    let mut ed = Editor::new(level.clone(), None);
+    let at = ed.snap_target(1, vec2(1.16, 3.98));
+    assert!(at.distance(vec2(1.21, 3.86)) < 0.00001);
+    ed.split_bays(0);
+    assert_eq!(ed.level.objects.len(), 4);
+    for (i, id) in [0, 2, 3].into_iter().enumerate() {
+        let o = &ed.level.objects[id];
+        assert_eq!(o.extensions, 0);
+        assert_eq!(o.position[1], 0.7);
+        assert!(
+            o.pos()
+                .distance(wall.pos() + Vec2::Y * (1. - i as f32) * 2.5)
+                < 0.001
+        );
+    }
+    ed.history(false);
+    assert_eq!(ed.level, level);
+}
+
+#[test]
+fn doors_interact_only_in_play_and_keep_jambs_solid() {
+    let mut level = Level::empty();
+    level.objects = vec![
+        Object::new(Kind::Traveler, vec2(0., 0.9)),
+        Object::new(Kind::Door, Vec2::ZERO),
+    ];
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, vec2(0., -2.));
+    assert!(game.pos.y > 0.3);
+    assert_eq!(game.hud_message(&level), "E  Open door");
+    let interact = script::Input {
+        interact: true,
+        ..default()
+    };
+    game.update(&level, interact);
+    assert!(!level.objects[1].build.open);
+    let door = &game.scene.as_ref().unwrap().objects[1];
+    assert!(door.build.open);
+    assert!(door.blocks(vec2(0.8, 0.6), vec2(0.8, 0.1)));
+    game.update(
+        &level,
+        script::Input {
+            dir: -Vec2::Y,
+            dt: 0.1,
+            ..default()
+        },
+    );
+    game.update(&level, interact);
+    assert!(game.scene.as_ref().unwrap().objects[1].build.open);
+    game.update(
+        &level,
+        script::Input {
+            dir: -Vec2::Y,
+            dt: 0.2,
+            ..default()
+        },
+    );
+    assert!(game.pos.y < -0.5);
+    game.update(&level, interact);
+    assert!(!game.scene.as_ref().unwrap().objects[1].build.open);
+}
+
+#[test]
+fn roof_edges_and_joined_fence_styles_are_independent() {
+    use camp::{Fence, Placement, Roof};
+    let mut level = Level::empty();
+    let mut o = Object::new(Kind::Roof, Vec2::ZERO);
+    o.extensions = 2;
+    o.build.depth = 4.;
+    o.build.rise = 2.;
+    for style in [Roof::Flat, Roof::Gable, Roof::Shed] {
+        o.build.roof = style;
+        let mesh = Placement::from(&o).fitted(None, Terrain::Flat).unwrap();
+        let top = mesh_positions(&mesh)
+            .iter()
+            .map(|p| p[1])
+            .fold(0., f32::max);
+        assert!((top - o.build.roof_height()).abs() < 0.3);
+    }
+    level.objects.push(o);
+    let mut ed = Editor::new(level, None);
+    ed.split_bays(0);
+    let parts = &ed.level.objects;
+    assert!(parts[0].build.left && !parts[0].build.right);
+    assert!(!parts[1].build.left && !parts[1].build.right);
+    assert!(!parts[2].build.left && parts[2].build.right);
+    assert_eq!(parts[1].pos(), Vec2::ZERO);
+    let mut fence = Object::new(Kind::Fence, Vec2::ZERO);
+    fence.extensions = 12;
+    fence.build.width = 1.5;
+    let counts = [Fence::Rails, Fence::Cross, Fence::Picket].map(|style| {
+        fence.build.fence = style;
+        let mesh = Placement::from(&fence).fitted(None, Terrain::Flat).unwrap();
+        mesh_positions(&mesh).len()
+    });
+    assert!(counts[0] < counts[1] && counts[1] < counts[2]);
 }

@@ -24,6 +24,7 @@ pub enum Action {
     CopyCode,
     PasteCode,
     Import(Option<PathBuf>),
+    Sound(Option<PathBuf>),
     Exit,
 }
 impl Action {
@@ -38,6 +39,7 @@ enum Response {
     Opened(PathBuf, Level, Vec<Decoded>),
     Saved(PathBuf, Level),
     Imported(AssetFile, Decoded),
+    Clip(String, Arc<str>),
     Cancelled,
     Code(String),
     Shared(Level, Vec<Decoded>),
@@ -188,6 +190,37 @@ fn run(action: Action, level: Level, path: Option<PathBuf>) -> Job {
                 return Ok(Response::Saved(path, level));
             }
         }
+        Action::Sound(path) => {
+            if level.sound.clips.len() >= 32 {
+                return Err("Sound library is full".into());
+            }
+            if let Some(path) = path.or_else(|| {
+                rfd::FileDialog::new()
+                    .add_filter("16-bit PCM audio", &["wav"])
+                    .pick_file()
+            }) {
+                let name = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .trim()
+                    .to_owned();
+                if name.is_empty() || name.len() > 128 || level.sound.names().any(|n| n == name) {
+                    return Err("Choose a WAV with a unique filename up to 128 bytes".into());
+                }
+                let bytes = read(&path, crate::sound::MAX_BYTES as u64)?;
+                crate::sound::wav(&bytes)?;
+                let data = STANDARD.encode(bytes);
+                if level.sound.clips.values().map(|a| a.len()).sum::<usize>()
+                    + level.assets.iter().map(|a| a.data.len()).sum::<usize>()
+                    + data.len()
+                    > 60 * 1024 * 1024
+                {
+                    return Err("Level asset budget is 60 MiB encoded".into());
+                }
+                return Ok(Response::Clip(name, data.into()));
+            }
+        }
         Action::Import(path) => {
             if level.assets.len() >= 256 {
                 return Err("Asset library is full".into());
@@ -206,7 +239,9 @@ fn run(action: Action, level: Level, path: Option<PathBuf>) -> Job {
                     .to_string_lossy()
                     .into_owned();
                 let data = STANDARD.encode(&bytes);
-                if level.assets.iter().map(|a| a.data.len()).sum::<usize>() + data.len()
+                if level.assets.iter().map(|a| a.data.len()).sum::<usize>()
+                    + level.sound.clips.values().map(|a| a.len()).sum::<usize>()
+                    + data.len()
                     > 60 * 1024 * 1024
                 {
                     return Err("Level asset budget is 60 MiB encoded".into());
@@ -251,6 +286,8 @@ pub fn files(
         {
             ed.action(if extension(path_buf) == "json" {
                 Action::Open(Some(path_buf.clone()))
+            } else if extension(path_buf) == "wav" {
+                Action::Sound(Some(path_buf.clone()))
             } else {
                 Action::Import(Some(path_buf.clone()))
             });
@@ -264,6 +301,11 @@ pub fn files(
         worker.0 = None;
         ed.busy = false;
         match result.unwrap_or_else(|_| Err("File operation failed".into())) {
+            Ok(Response::Clip(name, data)) => {
+                ed.status = format!("Imported {name}");
+                ed.level.sound.clips.insert(name, data);
+                ed.audio_open = true;
+            }
             Ok(Response::Imported(mut asset, decoded)) => {
                 asset.mesh = meshes.add(decoded.mesh);
                 let i = ed.level.assets.len();
@@ -285,6 +327,8 @@ pub fn files(
                 ed.status = if clipboard.get_text().as_deref() == Some(&code) {
                     format!("Level code copied ({} characters)", code.len())
                 } else {
+                    ed.problem =
+                        Some("Clipboard unavailable\nCould not copy the level code.".into());
                     "Could not copy level code".into()
                 };
             }
@@ -294,7 +338,10 @@ pub fn files(
                 ed.status = "Shared level opened. Save to keep a copy.".into();
             }
             Ok(Response::Cancelled) => ed.status = "Ready".into(),
-            Err(e) => ed.status = format!("Error · {e}"),
+            Err(e) => {
+                ed.status = format!("Error · {e}");
+                ed.problem = Some(e);
+            }
         }
     }
     let Some(action) = ed.request.take() else {
@@ -315,12 +362,21 @@ pub fn files(
             worker.0 = Some(std::sync::Mutex::new(rx));
             let paste = matches!(action, Action::PasteCode).then(|| clipboard.get_text());
             thread::spawn(move || {
+                let heading = match &action {
+                    Action::Open(_) => "Could not open level",
+                    Action::Save(_) => "Could not save level",
+                    Action::Sound(_) => "Could not import sound",
+                    Action::Import(_) => "Could not import asset",
+                    Action::CopyCode => "Could not create level code",
+                    Action::PasteCode => "Could not read level code",
+                    _ => "File operation failed",
+                };
                 let result = match paste {
                     Some(Some(text)) => decode_code(&text),
                     Some(None) => Err("No clipboard text available".into()),
                     None => run(action, level, path),
                 };
-                let _ = tx.send(result);
+                let _ = tx.send(result.map_err(|e| format!("{heading}\n{e}")));
             });
         }
     }

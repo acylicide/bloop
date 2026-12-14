@@ -1,11 +1,11 @@
 use crate::{
+    camp,
     editor::Editor,
     forest,
     geometry::{Batch, Rng, at},
     land,
     level::*,
-    props,
-    rocks::Placement,
+    props, rocks,
     terrain::{Bridge, Falls, Field},
 };
 use bevy::{
@@ -17,7 +17,8 @@ use bevy::{
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
     render::render_resource::{
-        AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat,
+        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+        TextureFormat,
     },
     shader::ShaderRef,
     sprite_render::{Material2d, Material2dPlugin},
@@ -49,6 +50,50 @@ impl Plugin for MeadowRenderer {
     }
 }
 
+// One bit per quarter-unit terrain cell across the maximum 64 x 48 map.
+// Mask only generated vegetation, without rebuilding the meadow on each drag.
+#[derive(ShaderType, Clone, Debug)]
+struct Clearings {
+    cells: [UVec4; 384],
+}
+
+impl Default for Clearings {
+    fn default() -> Self {
+        Self {
+            cells: [UVec4::ZERO; 384],
+        }
+    }
+}
+
+impl Clearings {
+    fn stamp(&mut self, o: &Object) {
+        let half = match o.kind {
+            Kind::Tent => vec2(1.34, 1.33),
+            Kind::Campfire => Vec2::splat(0.82),
+            Kind::CampLog => vec2(1.05, 0.28),
+            Kind::Firewood => vec2(0.66, 0.41),
+            Kind::Door => vec2(o.half_span(), 0.38),
+            _ => return,
+        } * o.scale;
+        let size = vec2(256., 192.);
+        let center = o.pos() * 4. + size * 0.5;
+        let rotation = Vec2::from_angle(o.yaw.to_radians());
+        let delta = rotation.abs();
+        let bounds = vec2(delta.dot(half), delta.dot(half.yx())) * 4.;
+        let lo = (center - bounds).max(Vec2::ZERO).as_uvec2();
+        let hi = (center + bounds).ceil().min(size).as_uvec2();
+        for z in lo.y..hi.y {
+            for x in lo.x..hi.x {
+                let p = rotation.rotate((vec2(x as f32, z as f32) + 0.5 - center) * 0.25);
+                if p.abs().cmple(half).all() {
+                    let i = (z * 256 + x) as usize;
+                    self.cells[i / 128][(i / 32) % 4] |= 1u32 << (i % 32);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
 pub struct Paint {
     #[uniform(0)]
@@ -63,6 +108,10 @@ pub struct Paint {
     weather: Vec4,
     #[uniform(5)]
     view_info: Vec4,
+    #[uniform(6)]
+    fires: [Vec4; 8],
+    #[uniform(7)]
+    clearings: Clearings,
 }
 
 impl Material for Paint {
@@ -116,19 +165,27 @@ pub struct Canvas {
     pixels: Handle<Pixels>,
     pub reference: bool,
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Placement {
+    Rock(rocks::Placement),
+    Camp(camp::Placement, bool),
+}
 #[derive(Resource, Default)]
 struct Library {
-    rocks: HashMap<usize, (Placement, Option<Handle<Mesh>>)>,
+    fitted: HashMap<usize, (Placement, Option<Handle<Mesh>>)>,
     models: HashMap<(Kind, Effect, u8), Handle<Mesh>>,
     field: Option<std::sync::Arc<crate::terrain::Field>>,
     surface: Option<std::sync::Arc<Field>>,
     falls: Vec<Falls>,
     bridges: Vec<Bridge>,
     backgrounds: HashMap<Terrain, Vec<(Handle<Mesh>, bool)>>,
+    perimeters: HashMap<Terrain, (Handle<Mesh>, u32)>,
     terrain: Option<Terrain>,
     scenery: Vec<Entity>,
     instances: Vec<(Entity, AssetId<Mesh>, AssetId<Paint>)>,
     bloom: Option<Entity>,
+    clearings: Clearings,
+    fires: [Vec4; 8],
 }
 
 fn setup(
@@ -230,13 +287,15 @@ fn setup(
 
 fn background(
     terrain: Terrain,
-    extent: Vec2,
+    canvas: &Field,
     meshes: &mut Assets<Mesh>,
+    perimeters: &mut HashMap<Terrain, (Handle<Mesh>, u32)>,
     field: Option<&Field>,
     bridges: &[Bridge],
     falls: &[Falls],
 ) -> Vec<(Handle<Mesh>, bool)> {
     let river = terrain == Terrain::Creek;
+    let extent = canvas.extent();
     let mut result = Vec::new();
     if let Some(field) = field {
         let (ground, decor) = field.scene_mesh(bridges, falls, terrain);
@@ -253,10 +312,22 @@ fn background(
         let mut r = Rng(463977);
         let mut grass = Batch::default();
         let mut decor = Batch::default();
-        land::meadow(&mut grass, &mut decor, &mut r, river, falls, extent);
-        forest::forest(&mut decor, &mut r, extent);
-        result.push((meshes.add(grass.finish()), false));
-        result.push((meshes.add(decor.finish()), true));
+        land::meadow(&mut grass, &mut decor, &mut r, river, falls, canvas, field);
+        // The trees outside the editable area only depend on preset and size.
+        // Resume the same random sequence for the shrubs inside the map.
+        let (trees, seed) = perimeters.entry(terrain).or_insert_with(|| {
+            let mut trees = Batch::default();
+            forest::perimeter(&mut trees, &mut r, extent);
+            (meshes.add(trees.finish()), r.0)
+        });
+        result.push((trees.clone(), true));
+        forest::undergrowth(&mut decor, &mut Rng(*seed), field.unwrap_or(canvas));
+        if !grass.is_empty() {
+            result.push((meshes.add(grass.finish()), false));
+        }
+        if !decor.is_empty() {
+            result.push((meshes.add(decor.finish()), true));
+        }
     }
     result
 }
@@ -275,9 +346,12 @@ fn sync_scene(
     )>,
 ) {
     let lib = &mut *library;
-    let level = &editor.level;
+    let level = editor
+        .play
+        .as_ref()
+        .and_then(|p| p.scene.as_ref())
+        .unwrap_or(&editor.level);
     let paint = MeshMaterial3d(canvas.paint.clone());
-    let flat = level.terrain == Terrain::Flat;
     let hidden = editor.play.as_ref().map(|g| g.hidden.as_slice());
     let falls = || Falls::active(level, hidden);
     let bridges = || {
@@ -304,18 +378,18 @@ fn sync_scene(
         .is_none_or(|old| old.size() != level.field.size());
     if resized {
         lib.backgrounds.clear();
+        lib.perimeters.clear();
     }
     if resized
         || lib.terrain != Some(level.terrain)
         || falls().ne(lib.falls.iter().copied())
-        || ((flat || !lib.falls.is_empty()) && bridges().ne(lib.bridges.iter().copied()))
-        || (flat
-            && lib
-                .field
-                .as_ref()
-                .is_none_or(|old| !std::sync::Arc::ptr_eq(old, &level.field)))
+        || (lib.surface.is_some() && bridges().ne(lib.bridges.iter().copied()))
+        || lib
+            .field
+            .as_ref()
+            .is_none_or(|old| !std::sync::Arc::ptr_eq(old, &level.field))
     {
-        lib.rocks.clear();
+        lib.fitted.clear();
         for entity in lib.scenery.drain(..) {
             commands.entity(entity).despawn();
         }
@@ -326,8 +400,9 @@ fn sync_scene(
         let parts = if let Some(field) = &lib.surface {
             background(
                 level.terrain,
-                level.field.extent(),
+                &level.field,
                 &mut meshes,
+                &mut lib.perimeters,
                 Some(field),
                 &lib.bridges,
                 &lib.falls,
@@ -338,8 +413,9 @@ fn sync_scene(
                 .or_insert_with(|| {
                     background(
                         level.terrain,
-                        level.field.extent(),
+                        &level.field,
                         &mut meshes,
+                        &mut lib.perimeters,
                         None,
                         &[],
                         &[],
@@ -357,23 +433,36 @@ fn sync_scene(
         lib.terrain = Some(level.terrain);
     }
     while lib.instances.len() > level.objects.len() {
-        lib.rocks.remove(&(lib.instances.len() - 1));
+        lib.fitted.remove(&(lib.instances.len() - 1));
         commands.entity(lib.instances.pop().unwrap().0).despawn();
     }
     let t = editor.elapsed;
     let mut bloom = None;
+    lib.fires.fill(Vec4::ZERO);
+    lib.clearings.cells.fill(UVec4::ZERO);
+    let mut fire_count = 0;
     for (i, obj) in level.objects.iter().enumerate() {
-        let fitted = if obj.kind.is_rock() && obj.role == Role::Scenery {
-            let placement = Placement::from(obj);
-            if lib.rocks.get(&i).is_none_or(|(old, _)| *old != placement) {
-                let mesh = placement
-                    .fitted(lib.surface.as_deref(), level.terrain)
-                    .map(|m| meshes.add(m));
-                lib.rocks.insert(i, (placement, mesh));
-            }
-            lib.rocks[&i].1.as_ref()
+        let placement = if obj.kind.is_rock() && obj.role == Role::Scenery {
+            Some(Placement::Rock(obj.into()))
+        } else if obj.kind.is_camp() {
+            Some(Placement::Camp(obj.into(), obj.role == Role::Scenery))
         } else {
-            lib.rocks.remove(&i);
+            None
+        };
+        let fitted = if let Some(placement) = placement {
+            if lib.fitted.get(&i).is_none_or(|(old, _)| *old != placement) {
+                let surface = lib.surface.as_deref();
+                let mesh = match placement {
+                    Placement::Rock(p) => p.fitted(surface, level.terrain),
+                    Placement::Camp(p, true) => p.fitted(surface, level.terrain),
+                    Placement::Camp(p, false) => p.fitted(None, Terrain::Flat),
+                }
+                .map(|m| meshes.add(m));
+                lib.fitted.insert(i, (placement, mesh));
+            }
+            lib.fitted[&i].1.as_ref()
+        } else {
+            lib.fitted.remove(&i);
             None
         };
         let mesh = fitted.unwrap_or_else(|| match obj.kind {
@@ -440,6 +529,21 @@ fn sync_scene(
                         .with_scale(tf.scale * growth),
                     );
                 }
+            }
+        }
+        if visible && obj.role == Role::Scenery && obj.kind.is_camp() && obj.position[1].abs() < 0.1
+        {
+            lib.clearings.stamp(obj);
+        }
+        if visible && obj.kind == Kind::Campfire && obj.build.lit && fire_count < lib.fires.len() {
+            let wet = lib.surface.as_ref().map_or_else(
+                || level.terrain == Terrain::Creek && land::bank_distance(obj.pos()) < 0.,
+                |f| f.surface(obj.pos()) == crate::terrain::Surface::Water,
+            );
+            if obj.role != Role::Scenery || obj.position[1] > 0. || !wet {
+                lib.fires[fire_count] =
+                    (tf.translation + Vec3::Y * tf.scale.y * 0.52).extend(obj.scale);
+                fire_count += 1;
             }
         }
         let vis = if visible {
@@ -518,6 +622,7 @@ fn sync_scene(
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct Materials<'w> {
+    library: Res<'w, Library>,
     paint: ResMut<'w, Assets<Paint>>,
     pixels: ResMut<'w, Assets<Pixels>>,
 }
@@ -579,6 +684,8 @@ fn camera(
     ] {
         let m = materials.paint.get_mut(handle).unwrap();
         m.weather = weather;
+        m.fires = materials.library.fires;
+        m.clearings.clone_from(&materials.library.clearings);
         m.view_info = vec4(hero_y, density, 0., 0.);
         m.tracks = editor.play.as_ref().map_or([Vec4::ZERO; 32], |g| g.tracks);
         m.player = vec4(hero.x, hero.y, actor, time.elapsed_secs());

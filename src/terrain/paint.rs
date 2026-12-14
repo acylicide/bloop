@@ -36,7 +36,7 @@ impl Field {
         if deep { WATER_Y } else { SHALLOW_Y }
     }
 
-    fn landscape(&self) -> Vec<Corner> {
+    fn landscape(&self, preset: Terrain) -> Vec<Corner> {
         let [w, h] = self.dimensions();
         let stride = w + 1;
         let mut vertices = Vec::with_capacity(stride * (h + 1));
@@ -73,14 +73,20 @@ impl Field {
                 // as Sunmeadow's footpath. Water doesn't erode a sandy beach.
                 let dry = wet.iter().filter(|w| !**w).count().max(1);
                 let sand = cells.iter().filter(|&&s| s == Surface::Sand).count();
-                let path = if sand == 0 {
+                let p = self.point(x, z);
+                let path = if preset == Terrain::Creek
+                    && cells
+                        .iter()
+                        .all(|s| matches!(s, Surface::Ground | Surface::Water))
+                {
+                    land::trail(p)
+                } else if sand == 0 {
                     1.
                 } else if sand == dry {
                     -1.
                 } else {
                     (0.5 - sand as f32 / dry as f32) * 0.84
                 };
-                let p = self.point(x, z);
                 let normal = vec3(
                     self.height(p - Vec2::X * CELL) - self.height(p + Vec2::X * CELL),
                     2. * CELL,
@@ -118,7 +124,7 @@ impl Field {
         let stride = w + 1;
         let mut ground = Batch::default();
         let mut decor = Batch::default();
-        let vertices = self.landscape();
+        let vertices = self.landscape(preset);
         // Continue the outer paint past the play boundary. A river reaching
         // the edge of the canvas should flow out of view.
         for z in -1..=h as i32 {
@@ -131,11 +137,15 @@ impl Field {
                     let i = b as usize * stride + a as usize;
                     let mut corner = vertices[i];
                     corner.p += vec2((u - a) as f32, (v - b) as f32) * 40.;
-                    if preset == Terrain::Creek {
-                        corner.path = land::trail(corner.p);
-                    }
                     let level = if corner.narrow { SHALLOW_Y } else { WATER_Y };
-                    let pos = at(corner.p, if water { level } else { self.elevation(i) });
+                    let pos = at(
+                        corner.p,
+                        if water {
+                            level
+                        } else {
+                            self.elevation(i, Terrain::Flat)
+                        },
+                    );
                     (pos, corner)
                 };
                 let quad = [get(x, z), get(x, z + 1), get(x + 1, z + 1), get(x + 1, z)];
@@ -181,6 +191,9 @@ impl Field {
                     }
                     continue;
                 }
+                // Studio's grid only covers the unpainted floor. Green marks
+                // where the shader should keep the grid instead of grass/sand.
+                let grid = f32::from(!matches!(tile, Surface::Sand | Surface::Grass));
                 let ids = quad.map(|(pos, c)| {
                     if water {
                         // Vertex red stores normalized distance to the nearest
@@ -200,7 +213,7 @@ impl Field {
                         ground.vertex(
                             pos,
                             c.normal,
-                            vec3(1. - c.snow, 1., 1.),
+                            vec3(1. - c.snow, grid, 1.),
                             if tile == Surface::Snow { SNOW } else { GROUND },
                             c.path,
                         )
@@ -214,7 +227,7 @@ impl Field {
                     let mid = if water {
                         ground.vertex(center, Vec3::Y, Vec3::ONE, WATER, 0.43)
                     } else {
-                        ground.vertex(center, quad[0].1.normal, Vec3::ONE, GROUND, -0.38)
+                        ground.vertex(center, quad[0].1.normal, vec3(1., grid, 1.), GROUND, -0.38)
                     };
                     ground.quad(ids[0], ids[1], mid, ids[3]);
                     ground.quad(ids[2], ids[3], mid, ids[1]);
@@ -237,7 +250,9 @@ impl Field {
                         let p = a.lerp(b, r.range(0.1, 0.9)).xz();
                         if !under_bridge(bridges, p)
                             && !falls.iter().any(|f| f.splash_zone(p))
-                            && (preset == Terrain::Flat || falls.iter().any(|f| f.pool(p)))
+                            && (preset != Terrain::Creek
+                                || land::bank_distance(p).abs() > 0.35
+                                || falls.iter().any(|f| f.pool(p)))
                             && r.unit() < 0.38
                         {
                             if r.unit() < 0.32 {
@@ -250,13 +265,18 @@ impl Field {
                 }
             }
         }
-        if preset == Terrain::Flat {
-            self.scatter(&mut ground, &mut decor, bridges, falls);
-        }
+        self.scatter(&mut ground, &mut decor, bridges, falls, preset);
         (ground.finish(), (!decor.is_empty()).then(|| decor.finish()))
     }
 
-    fn scatter(&self, grass: &mut Batch, decor: &mut Batch, bridges: &[Bridge], falls: &[Falls]) {
+    fn scatter(
+        &self,
+        grass: &mut Batch,
+        decor: &mut Batch,
+        bridges: &[Bridge],
+        falls: &[Falls],
+        preset: Terrain,
+    ) {
         let [w, h] = self.dimensions();
         // Independent random streams keep nearby flowers and stones still
         // when a distant brush stroke changes the number of accepted samples.
@@ -283,6 +303,7 @@ impl Field {
                 }
                 Surface::Water
                     if r.unit() < 0.055
+                        && (preset != Terrain::Creek || land::bank_distance(p) > 0.)
                         && !under_bridge(bridges, p)
                         && !falls.iter().any(|f| f.splash_zone(p))
                         && [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y]
@@ -457,12 +478,32 @@ mod tests {
     }
 
     #[test]
+    fn preset_mesh_keeps_paint_and_sculpting_alongside_creek_features() {
+        use crate::level::Level;
+        let mut level = Level::demo();
+        let hill = vec2(-3., 1.);
+        let grass = vec2(0., 3.);
+        paint(&mut level.field, hill, 1., Surface::Sand);
+        paint(&mut level.field, grass, 1., Surface::Grass);
+        Stroke::for_level(&level, hill).apply(&mut level.field, hill, Brush::Raise, 1., 0.5);
+        let composed = Field::with_falls(&level, &[]).unwrap();
+        let (mesh, _) = composed.scene_mesh(&[], &[], level.terrain);
+        assert!(
+            vertices(&mesh).any(|(p, k, d)| p.xz() == hill && p.y == 0.5 && k == GROUND && d < 0.)
+        );
+        assert!(vertices(&mesh).any(|(p, k, _)| p.xz().distance(grass) < 0.5 && k == GRASS));
+        assert!(vertices(&mesh).any(|(p, k, d)| p.xz() == grass && k == GROUND && d > 0.));
+        assert!(vertices(&mesh).any(|(p, k, d)| p.xz() == vec2(0., 5.) && k == GROUND && d < 0.));
+        assert!(vertices(&mesh).any(|(p, k, _)| land::bank_distance(p.xz()) < -1. && k == WATER));
+    }
+
+    #[test]
     fn rounded_banks_and_weighted_trails_preserve_the_field() {
         let mut field = Arc::new(Field::default());
         paint(&mut field, Vec2::ZERO, 3., Surface::Sand);
         paint(&mut field, Vec2::ZERO, 1.65, Surface::Water);
         let original = field.clone();
-        let grid = field.landscape();
+        let grid = field.landscape(Terrain::Flat);
         let [w, h] = field.dimensions();
         let stride = w + 1;
         let row = (h / 2) * stride + w / 2;

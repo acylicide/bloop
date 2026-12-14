@@ -1,0 +1,460 @@
+{
+  "version": 1,
+  "name": "Lantern Grove",
+  "terrain": "Meadow",
+  "light": "Sunset",
+  "beams": 0.9,
+  "wind": 0.8,
+  "haze": 0.7,
+  "screens": [
+    {
+      "enabled": true,
+      "dim": 145,
+      "layers": [
+        {
+          "kind": "Text",
+          "text": "A   M E A D O W   T R A I L",
+          "center": [
+            50,
+            28
+          ],
+          "size": [
+            85,
+            6
+          ],
+          "font": 18,
+          "ink": [
+            255,
+            219,
+            146
+          ],
+          "fill": [
+            15,
+            20,
+            30
+          ],
+          "opacity": 200
+        },
+        {
+          "kind": "Text",
+          "text": "{level}",
+          "center": [
+            50,
+            39
+          ],
+          "size": [
+            95,
+            16
+          ],
+          "font": 66,
+          "ink": [
+            255,
+            255,
+            255
+          ],
+          "fill": [
+            15,
+            20,
+            30
+          ],
+          "opacity": 200
+        },
+        {
+          "kind": "Text",
+          "text": "Find three sparks among the pines.",
+          "center": [
+            50,
+            49
+          ],
+          "size": [
+            92,
+            9
+          ],
+          "font": 22,
+          "ink": [
+            255,
+            255,
+            255
+          ],
+          "fill": [
+            15,
+            20,
+            30
+          ],
+          "opacity": 200
+        },
+        {
+          "kind": "Button",
+          "text": "Start exploring",
+          "center": [
+            50,
+            64
+          ],
+          "size": [
+            22,
+            9
+          ],
+          "font": 23,
+          "ink": [
+            16,
+            20,
+            33
+          ],
+          "fill": [
+            255,
+            219,
+            146
+          ],
+          "opacity": 255
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "dim": 0,
+      "layers": [
+        {
+          "kind": "Panel",
+          "text": "",
+          "center": [
+            12,
+            9
+          ],
+          "size": [
+            18,
+            9
+          ],
+          "font": 20,
+          "ink": [
+            255,
+            255,
+            255
+          ],
+          "fill": [
+            16,
+            20,
+            33
+          ],
+          "opacity": 210
+        },
+        {
+          "kind": "Text",
+          "text": "Sparks    {score} / {total}",
+          "center": [
+            12,
+            9
+          ],
+          "size": [
+            18,
+            9
+          ],
+          "font": 20,
+          "ink": [
+            255,
+            219,
+            146
+          ],
+          "fill": [
+            16,
+            20,
+            33
+          ],
+          "opacity": 255
+        },
+        {
+          "kind": "Text",
+          "text": "{message}",
+          "center": [
+            50,
+            91
+          ],
+          "size": [
+            90,
+            10
+          ],
+          "font": 23,
+          "ink": [
+            255,
+            255,
+            255
+          ],
+          "fill": [
+            15,
+            20,
+            30
+          ],
+          "opacity": 200
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "dim": 145,
+      "layers": [
+        {
+          "kind": "Text",
+          "text": "T R A I L   C O M P L E T E",
+          "center": [
+            50,
+            28
+          ],
+          "size": [
+            85,
+            6
+          ],
+          "font": 18,
+          "ink": [
+            255,
+            219,
+            146
+          ],
+          "fill": [
+            15,
+            20,
+            30
+          ],
+          "opacity": 200
+        },
+        {
+          "kind": "Text",
+          "text": "Grove aglow",
+          "center": [
+            50,
+            39
+          ],
+          "size": [
+            95,
+            16
+          ],
+          "font": 66,
+          "ink": [
+            255,
+            255,
+            255
+          ],
+          "fill": [
+            15,
+            20,
+            30
+          ],
+          "opacity": 200
+        },
+        {
+          "kind": "Text",
+          "text": "You found {score} of {total} sparks.",
+          "center": [
+            50,
+            49
+          ],
+          "size": [
+            92,
+            9
+          ],
+          "font": 22,
+          "ink": [
+            255,
+            255,
+            255
+          ],
+          "fill": [
+            15,
+            20,
+            30
+          ],
+          "opacity": 200
+        },
+        {
+          "kind": "Button",
+          "text": "Explore again",
+          "center": [
+            50,
+            64
+          ],
+          "size": [
+            22,
+            9
+          ],
+          "font": 23,
+          "ink": [
+            16,
+            20,
+            33
+          ],
+          "fill": [
+            255,
+            219,
+            146
+          ],
+          "opacity": 255
+        }
+      ]
+    }
+  ],
+  "sound": {
+    "events": [
+      "Chime",
+      "Spark",
+      "Fanfare",
+      ""
+    ],
+    "volume": 55
+  },
+  "objects": [
+    {
+      "kind": "Traveler",
+      "name": "Traveler",
+      "position": [
+        0,
+        0,
+        2
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "role": "Player",
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "kind": "Pine",
+      "name": "Pine",
+      "position": [
+        -5,
+        0,
+        -3
+      ],
+      "yaw": 0,
+      "scale": 1.3,
+      "role": "Scenery",
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "kind": "Pine",
+      "name": "Pine",
+      "position": [
+        5,
+        0,
+        -3
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "role": "Scenery",
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "kind": "Pine",
+      "name": "Pine",
+      "position": [
+        7,
+        0,
+        1
+      ],
+      "yaw": 0,
+      "scale": 1.25,
+      "role": "Scenery",
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "kind": "Pine",
+      "name": "Pine",
+      "position": [
+        -7,
+        0,
+        2
+      ],
+      "yaw": 0,
+      "scale": 0.9,
+      "role": "Scenery",
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "kind": "BerryBush",
+      "name": "Berries",
+      "position": [
+        3,
+        0,
+        -2
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "role": "Scenery",
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "kind": "Lavender",
+      "name": "Lavender",
+      "position": [
+        -2,
+        0,
+        3
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "role": "Scenery",
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "kind": "Rock",
+      "name": "Boulder",
+      "position": [
+        4,
+        0,
+        3
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "role": "Scenery",
+      "radius": 0.9,
+      "visible": true
+    },
+    {
+      "kind": "Mushroom",
+      "name": "Mushrooms",
+      "position": [
+        -4,
+        0,
+        1
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "role": "Scenery",
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "kind": "Spark",
+      "name": "West",
+      "position": [
+        -3,
+        0,
+        -1
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "role": "Pickup",
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "kind": "Spark",
+      "name": "East",
+      "position": [
+        3,
+        0,
+        1
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "role": "Pickup",
+      "radius": 0,
+      "visible": true
+    }
+  ],
+  "assets": [],
+  "script": "local orb, time, count = nil, 0, -1\nfunction update(dt, game)\n    if not orb then\n        orb = game.create(\"Spark\", \"Drifter\", 0, 0, -3)\n        orb.tint = {120, 225, 255}\n    end\n    time = time + dt\n    orb.x = math.sin(time) * 1.8\n    if count ~= game.score then\n        count = game.score\n        print(\"Sparks\", count)\n    end\n    game.message = \"WASD to explore    /    Shift to run\"\nend"
+}

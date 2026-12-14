@@ -1,3 +1,4 @@
+mod camp;
 mod editor;
 mod files;
 mod forest;
@@ -9,7 +10,9 @@ mod level;
 mod props;
 mod render;
 mod rocks;
+mod screens;
 mod script;
+mod sound;
 mod terrain;
 #[cfg(test)]
 mod tests;
@@ -68,7 +71,11 @@ fn run(title: &str, embedded: Option<&[u8]>) -> ExitCode {
         ..default()
     }))
     .add_plugins((EguiPlugin::default(), render::MeadowRenderer))
-    .add_systems(Update, (files::files, editor::simulate).chain())
+    .insert_non_send_resource(sound::Mixer::default())
+    .add_systems(
+        Update,
+        (files::files, editor::simulate, sound::output).chain(),
+    )
     .add_systems(EguiPrimaryContextPass, ui::draw);
 
     let editor = if let Some(data) = embedded {

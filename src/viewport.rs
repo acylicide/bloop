@@ -1,6 +1,6 @@
 use crate::{
     editor::Editor,
-    level::{Kind, Level, Object, Role, Terrain},
+    level::{Kind, Level, Object, Role},
     terrain::Stroke as BrushStroke,
     ui::WHITE,
 };
@@ -33,7 +33,16 @@ impl View {
     }
     fn bounds(&self, i: usize, level: &Level) -> Rect {
         let obj = &level.objects[i];
-        let mut size = obj.kind.bounds(level) * obj.scale;
+        let mut size = obj.kind.bounds(level);
+        if obj.kind.building() {
+            size.x += obj.build.width * 0.5 - 1.;
+            if obj.kind == Kind::Roof {
+                size.y = obj.build.roof_height() + 0.26;
+                size.z = obj.build.depth * 0.5 + obj.build.overhang + 0.08;
+                size.x += obj.build.overhang;
+            }
+        }
+        size *= obj.scale;
         size.y *= obj.settings.height;
         size.x += obj.extra_half() * obj.scale;
         let (s, c) = obj.yaw.to_radians().sin_cos();
@@ -46,10 +55,28 @@ impl View {
                 + obj.bob_offset(self.elapsed, i)
                 + size.y * 0.5,
         );
-        Rect::from_center_size(
+        let mut rect = Rect::from_center_size(
             center,
             (vec2(2. * x, size.y * 0.8 + 1.2 * z) * self.scale).max(Vec2::splat(18.)),
-        )
+        );
+        if obj.kind.building() && obj.role == Role::Scenery {
+            let dir = World::from_angle(-obj.yaw.to_radians());
+            for i in 0..=obj.extensions + 1 {
+                let dx = i as f32 * obj.build.width - obj.half_span();
+                let depth = if obj.kind == Kind::Roof {
+                    obj.build.depth * 0.5
+                } else {
+                    0.
+                };
+                for dz in [-depth, depth] {
+                    let pt = obj.pos() + dir.rotate(world(dx, dz)) * obj.scale;
+                    let y = level.height(pt) + obj.position[1];
+                    rect.extend_with(self.project(pt, y));
+                    rect.extend_with(self.project(pt, y + size.y));
+                }
+            }
+        }
+        rect
     }
     fn pick(&self, point: Pos2, level: &Level) -> Option<usize> {
         level
@@ -76,7 +103,11 @@ impl View {
 pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
     let (r, response) = ui.allocate_exact_size(
         ui.available_size().max(Vec2::splat(2.)),
-        Sense::click_and_drag(),
+        if ed.play.is_some() || ed.designer.open {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
+        },
     );
     let p = ui.painter().with_clip_rect(r);
     let physical = r.size() * ui.ctx().pixels_per_point();
@@ -88,7 +119,7 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
         Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
         Color32::WHITE,
     );
-    if ed.play.is_some() {
+    if ed.play.is_some() || ed.designer.open {
         return;
     }
     let limit = ed.level.field.limit();
@@ -111,11 +142,7 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
     if ed.grid {
         let stroke = Stroke::new(1., Color32::from_white_alpha(67));
         let line = |a: World, b: World| {
-            let steps = if ed.level.terrain == Terrain::Flat {
-                (a.distance(b) * 4.).ceil() as usize
-            } else {
-                1
-            };
+            let steps = (a.distance(b) * 4.).ceil() as usize;
             let points = (0..=steps)
                 .map(|i| {
                     let pt = a.lerp(b, i as f32 / steps as f32);
@@ -143,18 +170,19 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
 
 fn draw_ranges(p: &Painter, view: &View, level: &Level, obj: &Object) {
     // Two half circles joined along local X follow the actual extended footprint.
-    let outline = |radius: f32, color| {
+    let half = obj.contact_half() * obj.scale;
+    let outline = |radius: f32, color, start: f32, end: f32| {
         if radius == 0. {
             return;
         }
         let rotation = World::from_angle(-obj.yaw.to_radians());
-        let half = obj.extra_half() * obj.scale;
         let mut points = Vec::new();
         for side in [1., -1.] {
             for step in -16..=16 {
                 let angle = std::f32::consts::PI * step as f32 / 32.;
-                let local = world(half, 0.) + World::from_angle(angle) * radius;
-                let at = obj.pos() + rotation.rotate(local * side);
+                let x = if side > 0. { end } else { start };
+                let local = world(x, 0.) + World::from_angle(angle) * (radius * side);
+                let at = obj.pos() + rotation.rotate(local);
                 points.push(view.project(at, level.height(at)));
             }
         }
@@ -166,10 +194,27 @@ fn draw_ranges(p: &Painter, view: &View, level: &Level, obj: &Object) {
     };
     match obj.role {
         Role::Scenery => {
-            outline(obj.blocking_range(), Color32::from_rgb(255, 139, 102));
-            outline(obj.hint_range(), Color32::from_rgb(109, 207, 255));
+            let orange = Color32::from_rgb(255, 139, 102);
+            if obj.kind == Kind::Door && obj.build.open {
+                let edge = obj.build.opening_half() * obj.scale;
+                outline(obj.blocking_range(), orange, -half, -edge);
+                outline(obj.blocking_range(), orange, edge, half);
+            } else {
+                outline(obj.blocking_range(), orange, -half, half);
+            }
+            outline(
+                obj.hint_range(),
+                Color32::from_rgb(109, 207, 255),
+                -half,
+                half,
+            );
         }
-        Role::Pickup => outline(obj.pickup_range(), Color32::from_rgb(255, 222, 103)),
+        Role::Pickup => outline(
+            obj.pickup_range(),
+            Color32::from_rgb(255, 222, 103),
+            -half,
+            half,
+        ),
         Role::Player => {}
     }
 }
@@ -196,18 +241,19 @@ fn paint(ui: &Ui, ed: &mut Editor, view: &View, response: &Response, p: &Painter
         return;
     }
     let project = |pt| view.focus + view.delta(pt - view.center);
-    let mut at = ed.level.field.unproject(project(point));
+    let terrain = ed.level.terrain;
+    let mut at = ed.level.field.unproject(project(point), terrain);
     if response.clicked() || response.drag_started_by(primary) {
         let start = ui.input(|i| i.pointer.press_origin()).unwrap_or(point);
-        let hit = ed.level.field.unproject(project(start));
-        ui.data_mut(|d| d.insert_temp(id, BrushStroke::new(&ed.level.field, hit)));
+        let hit = ed.level.field.unproject(project(start), terrain);
+        ui.data_mut(|d| d.insert_temp(id, BrushStroke::for_level(&ed.level, hit)));
     }
     if (drawing || response.clicked())
         && let Some(mut stroke) = ui.data(|d| d.get_temp::<BrushStroke>(id))
     {
         // Use the surface as it was at mouse-down, so raising a hill does
         // not cause the cursor to creep along the Z axis.
-        at = stroke.original.unproject(project(point));
+        at = stroke.original.unproject(project(point), terrain);
         stroke.apply(
             &mut ed.level.field,
             at,
@@ -264,13 +310,11 @@ fn select(ui: &Ui, ed: &mut Editor, view: &View, response: &Response, p: &Painte
     {
         if let Some((i, pos)) = origin {
             if ed.selected.ids.contains(&i) {
-                let mut to = pos + view.delta(point - start);
-                if ed.level.terrain == Terrain::Flat {
-                    let plane = to - World::Y * ed.level.height(pos) * (0.8 / 0.6);
-                    to = ed.level.field.unproject(plane);
-                }
+                let plane =
+                    pos + view.delta(point - start) - World::Y * ed.level.height(pos) * (0.8 / 0.6);
+                let mut to = ed.level.field.unproject(plane, ed.level.terrain);
                 if ed.snap {
-                    to = (to * 2.).round() * 0.5;
+                    to = ed.snap_target(i, to);
                 }
                 ed.move_selection(to - ed.level.objects[i].pos());
                 ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
