@@ -9,7 +9,7 @@ A desktop editor and player for small 3D games with pixel-art rendering. Paint t
 Install [Rust](https://rustup.rs/) and a C compiler. On Windows, select **Desktop development with C++** in Visual Studio Build Tools.
 
 ```sh
-git clone https://github.com/unikqqe/miniengine.git
+git clone https://github.com/acylicide/miniengine.git
 cd miniengine
 cargo run --release --locked
 ```
