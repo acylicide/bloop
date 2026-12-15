@@ -207,13 +207,21 @@ fn dirt(p:vec2<f32>)->vec3<f32>{
 
 fn ice(p:vec2<f32>)->vec3<f32>{
     let frost=noise(p*1.3)*0.7+noise(p*5.2)*0.3;
-    var c=mix(vec3(0.29,0.60,0.84),vec3(0.78,0.95,1.),bands(frost,5.));
+    var c=mix(vec3(0.18,0.61,0.70),vec3(0.60,0.93,0.87),bands(frost,5.));
     // Thin fractures and diagonal bands of reflected sky stay fixed to the ice.
     let vein=abs(noise(p*2.15+frost*0.42)-0.47);
     let gleam=noise(vec2(p.x+p.y*0.65,p.y)*vec2(4.5,0.84));
     if vein<0.022 && frost<0.56 {c=mix(c,vec3(0.82,0.97,1.),0.65);}
     if gleam>0.72 {c+=vec3(0.15,0.09,0.06);}
     return c;
+}
+
+// Where painted dirt meets ice: x is the share of ice, y marks the rim along
+// the shoreline. Noise must stay within KEEP in terrain/paint.rs.
+fn thaw_line(p:vec2<f32>,thaw:f32)->vec2<f32>{
+    let coast=(noise(p*2.3+7.4)-0.5)*0.78+(noise(p*5.3)-0.5)*0.42;
+    let d=thaw+clamp(coast,-0.29,0.29)+(noise(p*vec2(10.2,13.6))-0.5)*0.2;
+    return vec2(1.-smoothstep(-0.05,0.05,d),1.-smoothstep(0.09,0.17,abs(d)));
 }
 
 fn water_palette(depth:f32,reflected:f32)->vec3<f32>{
@@ -357,22 +365,26 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         tag=0.76+scatter*0.024;
     }
     if ground {
-        if kind==DIRT {color=dirt(p.xz);}
-        else if kind==ICE {color=ice(p.xz);}
-        else if climate.z>0.5 && in.color.g>0.5 {
-            let cell = abs(fract(p.xz+0.5)-0.5);
-            color=mix(vec3(0.39,0.48,0.55),vec3(0.56,0.64,0.71),1.-step(0.034,min(cell.x,cell.y)));
-        } else {color=grassland(p.xz,in.uv.y);}
-        l=0.16+lit*0.77*clamp(0.32+diffuse,0.3,1.1);
-        if kind==ICE {l=0.36+l*0.69;}
-        if kind==GROUND && abs(in.color.b-1.)>0.08 {
-            let coverage=abs(in.color.b-1.)+(noise(p.xz*10.)-0.5)*0.24;
-            let edge=smoothstep(0.24,0.39,coverage);
-            if in.color.b<1. {color=mix(color,dirt(p.xz),edge);}
-            else {
-                color=mix(color,ice(p.xz),edge);
-                l=mix(l,0.36+l*0.69,edge);
+        // Dirt and ice cells are fully covered. Other cells feather them in.
+        var cover=1.;
+        if kind==GROUND {
+            cover=0.;
+            if in.color.b-1.>0.08 {
+                cover=smoothstep(0.24,0.39,in.color.b-1.+(noise(p.xz*10.)-0.5)*0.24);
             }
+            if climate.z>0.5 && in.color.g>0.5 {
+                let cell = abs(fract(p.xz+0.5)-0.5);
+                color=mix(vec3(0.39,0.48,0.55),vec3(0.56,0.64,0.71),1.-step(0.034,min(cell.x,cell.y)));
+            } else {color=grassland(p.xz,in.uv.y);}
+        }
+        l=0.16+lit*0.77*clamp(0.32+diffuse,0.3,1.1);
+        if cover>0. {
+            let line=thaw_line(p.xz,(in.color.g-round(in.color.g))*4.);
+            // Damp soil and a pale frozen lip keep the edge crisp.
+            let soil=dirt(p.xz)*mix(vec3(1.),vec3(0.72,0.75,0.82),line.y);
+            let frozen=mix(ice(p.xz),vec3(0.86,0.97,1.),line.y*0.6);
+            color=mix(color,mix(soil,frozen,line.x),cover);
+            l=mix(l,0.36+l*0.69,cover*line.x);
         }
     } else if kind==GRASS {
         color*=0.82+0.36*in.uv.y;

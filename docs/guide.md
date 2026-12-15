@@ -16,11 +16,15 @@ cargo run --release --locked -- --open levels/cedar-camp.mini.json
 
 The editor opens on Willow Creek. In **Firefly Crossing**, collect two sparks on the west bank to summon the bridge. Open **Script** to see how the level handles the crossing, a timer and faster movement on sand.
 
-On first launch, follow the highlighted controls to add an object, edit its transform, paint terrain, playtest and save. The guide advances as you work. Use **Back** and **Next** to browse the steps or **Skip onboarding** to dismiss it. Reopen **Quick tour** from the top bar or, in a narrow window, the **File** menu.
+On first launch, follow the highlighted controls to add an object, edit its transform, paint terrain, playtest and save. The guide advances as you work. Use **Back** and **Next** to browse the steps or **Skip onboarding** to dismiss it. Reopen **Quick tour** from the top bar.
 
 ## Editor settings
 
 Open **File > Settings** or press **Ctrl+,** while editing. Preview the editor and Lua font sizes, adjust spacing, or hide the status bar. **Apply** saves these preferences locally for all levels. **Reset defaults** restores the original values in the panel. **Cancel** or **Esc** discards pending changes.
+
+## Hide panels
+
+Open **View** in the top bar to show or hide **Objects**, **Add objects**, **Properties**, the toolbar and the status bar. You can also click the **×** on a panel. **Hide all panels** (**Ctrl+H**) leaves only the scene and the top bar, and pressing it again restores your layout. MiniEngine remembers the layout for all levels. Clicking **Terrain** shows **Properties** because the brushes live there. The quick tour temporarily shows every panel.
 
 After you finish or skip the quick tour, MiniEngine asks whether to share usage data. **No thanks** or **Esc** keeps telemetry off. To change your choice later, toggle **Telemetry** under **Privacy** and click **Apply**. Resetting appearance defaults preserves your privacy choice.
 
@@ -86,7 +90,7 @@ At default size, walk up a **High path** from either end along X, or walk under 
 ## Make a playable level
 
 1. Click a library tile to place it at the center of the view. Start with a Traveler, or give any visible object the **Player** role. Assigning a new player turns the previous one into scenery.
-2. Select one object in the scene or the **Objects** list. Drag the object to move it. Drag the gold ring around its base to rotate it. The white pointer shows which way it faces. Drag either the red or blue cube outward or inward to resize uniformly. Drag the green cube up or down to change height only. **Snap** moves in half-unit steps and rotates in 15° steps. For exact values, type in **Position**, **Rotation** or **Scale** under **Properties**.
+2. Select one object in the scene or the **Objects** list. Drag the object to move it. Drag the gold ring around its base to rotate it. The white pointer shows which way it faces. Drag either the red or blue cube outward or inward to resize uniformly. Drag the green cube up or down to change height only. **Snap** moves in half-unit steps and rotates in 15° steps. For exact values, type in **Position**, **Rotation** or **Scale** under **Properties**. Right-click an object in the scene or the list to rename, duplicate, center, hide, script or delete it. **Select all like this** picks every object of the same kind.
 3. Assign **Pickup** to collectibles. Set **Hit radius** on scenery to make a circular obstacle in the XZ plane. A radius of zero allows passage. Water crossings follow the position, rotation, and scale of each visible scenery bridge.
 4. Click **Play** to try the level. Click **Stop** to return to the editor with the original placements and pickups intact. Movement and standalone controls are listed under [Shortcuts](#shortcuts).
 5. Choose **Save** to keep a portable level. To play without the editor, pass the starting level after `--play`. Give the player the compiled executable and all linked level files.
@@ -257,8 +261,12 @@ The script environment includes `print`, `math`, `pairs`, `ipairs`, `type`, `tos
 | Clear selection or exit painting | Esc |
 | Focus selection | F or double-click the hierarchy entry |
 | Toggle grid | G |
+| Show or hide Objects, Add objects, Properties or the toolbar | Ctrl+1, 2, 3 or 4 |
+| Hide all panels or restore them | Ctrl+H |
 | Nudge the selection | Arrows, Shift for larger steps |
 | Duplicate or remove the selection | Ctrl+D or Delete |
+| Rename the selected object | F2 |
+| Open the object menu | Right-click in the scene or hierarchy |
 | Undo or redo | Ctrl+Z or Ctrl+Y |
 | New or open | Ctrl+N or Ctrl+O |
 | Save as | Ctrl+Shift+S |

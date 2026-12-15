@@ -85,7 +85,7 @@ cargo run --release --locked
 </pre>
   <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>The first build compiles Bevy and takes a few minutes. Later builds are incremental and much faster. Always pass <code>--release</code>; debug builds render far slower.</p></div>
   <h2>What opens</h2>
-  <p>The editor opens on <b>Willow Creek</b>. Click <b>Play</b> to explore it and <b>Stop</b> to get back to editing. Follow the highlighted controls to place and edit an object, paint terrain, playtest and save. Choose <b>Skip onboarding</b> to dismiss the guide. Reopen <b>Quick tour</b> from the top bar or, in narrow windows, the <b>File</b> menu. After the tour, MiniEngine asks once whether to share usage data. See <a class="inline" href="#/editor-settings">Settings &amp; privacy</a>.</p>
+  <p>The editor opens on <b>Willow Creek</b>. Click <b>Play</b> to explore it and <b>Stop</b> to get back to editing. Follow the highlighted controls to place and edit an object, paint terrain, playtest and save. Choose <b>Skip onboarding</b> to dismiss the guide. Reopen <b>Quick tour</b> from the top bar. After the tour, MiniEngine asks once whether to share usage data. See <a class="inline" href="#/editor-settings">Settings &amp; privacy</a>.</p>
 </section>
 
 <section class="page" id="first-level" data-group="Getting started" data-title="Quick start">
@@ -140,6 +140,8 @@ cargo run --release --locked -- --open levels/cedar-camp.mini.json
     <li><b>Reset defaults</b> restores the original values in the panel.</li>
     <li><b>Cancel</b> or <kbd>Esc</kbd> discards pending changes.</li>
   </ul>
+  <h2>Hide panels</h2>
+  <p>Open <b>View</b> in the top bar to show or hide Objects, Add objects, Properties, the toolbar and the status bar, or click the <b>×</b> on a panel. Press <kbd>Ctrl</kbd> <kbd>H</kbd> to hide every panel and again to restore your layout.</p>
   <h2>Telemetry</h2>
   <p>After you finish or skip the quick tour, MiniEngine asks whether to share usage data. <b>No thanks</b> or <kbd>Esc</kbd> keeps telemetry off. To change your mind later, toggle <b>Telemetry</b> under <b>Privacy</b> and click <b>Apply</b>. Resetting appearance defaults preserves your privacy choice.</p>
   <h3>What is sent</h3>
@@ -258,7 +260,7 @@ cargo run --release --locked -- --open levels/cedar-camp.mini.json
   <p class="lede">Every level needs <b>one player</b>. Pickups, obstacles and bridges do the rest.</p>
   <ol>
     <li>Click a library tile to place it at the center of the view. Start with a Traveler, or give any visible object the <b>Player</b> role. Assigning a new player turns the previous one into scenery.</li>
-    <li>Select one object in the scene or the <b>Objects</b> list. Drag the object to move it. Drag the gold ring around its base to rotate it. The white pointer shows which way it faces. Drag either the red or blue cube outward or inward to resize uniformly. Drag the green cube up or down to change height only. <b>Snap</b> moves in half-unit steps and rotates in 15° steps. For exact values, type in <b>Position</b>, <b>Rotation</b> or <b>Scale</b> under <b>Properties</b>.</li>
+    <li>Select one object in the scene or the <b>Objects</b> list. Drag the object to move it. Drag the gold ring around its base to rotate it. The white pointer shows which way it faces. Drag either the red or blue cube outward or inward to resize uniformly. Drag the green cube up or down to change height only. <b>Snap</b> moves in half-unit steps and rotates in 15° steps. For exact values, type in <b>Position</b>, <b>Rotation</b> or <b>Scale</b> under <b>Properties</b>. Right-click an object in the scene or the list to rename, duplicate, center, hide, script or delete it. <b>Select all like this</b> picks every object of the same kind.</li>
     <li>Assign <b>Pickup</b> to collectibles. Set <b>Hit radius</b> on scenery to make a circular obstacle in the XZ plane. A radius of zero allows passage.</li>
     <li>Click <b>Play</b> to try the level and <b>Stop</b> to return with the original placements and pickups intact.</li>
     <li>Choose <b>Save</b> to keep a portable level.</li>
@@ -654,6 +656,8 @@ end
       <tr><td>Focus selection</td><td><kbd>F</kbd>, or double-click the hierarchy entry</td></tr>
       <tr><td>Nudge the selection</td><td>Arrows, <kbd>Shift</kbd> for larger steps</td></tr>
       <tr><td>Duplicate or remove</td><td><kbd>Ctrl</kbd> <kbd>D</kbd> or <kbd>Delete</kbd></td></tr>
+      <tr><td>Rename the selected object</td><td><kbd>F2</kbd></td></tr>
+      <tr><td>Open the object menu</td><td>Right-click in the scene or hierarchy</td></tr>
     </tbody>
   </table></div>
   <h2>View</h2>
@@ -662,6 +666,8 @@ end
     <tbody>
       <tr><td>Pan and zoom</td><td>Right or middle drag, and scroll</td></tr>
       <tr><td>Toggle grid</td><td><kbd>G</kbd></td></tr>
+      <tr><td>Show or hide Objects, Add objects, Properties or the toolbar</td><td><kbd>Ctrl</kbd> + <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd> or <kbd>4</kbd></td></tr>
+      <tr><td>Hide all panels or restore them</td><td><kbd>Ctrl</kbd> <kbd>H</kbd></td></tr>
     </tbody>
   </table></div>
   <h2>File and history</h2>
@@ -762,6 +768,7 @@ cargo run --release --locked -- --benchmark --reference</pre>
   <ul>
     <li>The mascot logo (<code>assets/logo.png</code>) is not covered by this license.</li>
     <li>Geist fonts are licensed under the SIL Open Font License.</li>
+    <li>Lucide icons are licensed under the ISC License.</li>
     <li>Fonts and libraries keep their own licenses.</li>
   </ul>
 </section>

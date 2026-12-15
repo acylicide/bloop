@@ -22,6 +22,7 @@ pub(super) struct Preferences {
     pub script_size: u8,
     compact: bool,
     pub status_bar: bool,
+    pub panels: Panels,
     telemetry: Option<bool>,
 }
 
@@ -32,6 +33,7 @@ impl Default for Preferences {
             script_size: 15,
             compact: false,
             status_bar: true,
+            panels: Panels::default(),
             telemetry: None,
         }
     }
@@ -83,6 +85,9 @@ pub struct Settings {
     pub(super) support: support::Prompt,
     pub(super) initialized: bool,
     pub(super) open: bool,
+    pub(super) pinned: bool,
+    /// The layout to bring back after hiding every panel.
+    pub(super) hidden: Option<Panels>,
     pub(super) current: Preferences,
     draft: Preferences,
     error: Option<String>,
@@ -105,6 +110,29 @@ impl Settings {
             .as_deref()
             .ok_or_else(|| io::Error::other("No configuration folder"))?;
         self.draft.save(dir)
+    }
+
+    /// The panels to draw. The quick tour shows all of them without changing the saved layout.
+    pub(super) fn panels(&self) -> Panels {
+        if self.pinned {
+            Panels {
+                pinned: true,
+                ..Default::default()
+            }
+        } else {
+            self.current.panels
+        }
+    }
+
+    /// Saves changes made outside the settings dialog, such as hiding a panel.
+    pub(super) fn keep_layout(&mut self) {
+        if self.open || self.draft == self.current {
+            return;
+        }
+        self.draft = self.current;
+        if let Err(err) = self.save() {
+            bevy::log::warn!("Could not save the panel layout: {err}");
+        }
     }
 
     pub(super) fn track(&mut self, playing: bool) {
@@ -189,7 +217,9 @@ impl Settings {
                     right(ui, |ui| {
                         let mut enabled = self.draft.telemetry == Some(true);
                         let label = if enabled { "On" } else { "Off" };
-                        if ui.toggle_value(&mut enabled, label).changed() {
+                        // Keep the frame while off so it still looks like a switch.
+                        if ui.add(Button::new(label).selected(enabled)).clicked() {
+                            enabled = !enabled;
                             self.draft.telemetry = Some(enabled);
                         }
                     });
@@ -200,7 +230,7 @@ impl Settings {
                     ui.colored_label(Color32::LIGHT_RED, error);
                 }
                 ui.horizontal(|ui| {
-                    if plain(ui, "Reset defaults").clicked() {
+                    if ui.button("Reset defaults").clicked() {
                         self.draft = Preferences {
                             telemetry: self.current.telemetry,
                             ..Default::default()
@@ -210,7 +240,7 @@ impl Settings {
                         save = ui
                             .add(Button::new(RichText::new("Apply").color(FIELD)).fill(WHITE))
                             .clicked();
-                        if plain(ui, "Cancel").clicked() {
+                        if ui.button("Cancel").clicked() {
                             self.open = false;
                         }
                     });
@@ -317,6 +347,10 @@ mod tests {
             script_size: 21,
             compact: true,
             status_bar: false,
+            panels: Panels {
+                objects: false,
+                ..Default::default()
+            },
             telemetry: Some(true),
         };
         prefs.save(dir.path()).unwrap();
@@ -334,6 +368,24 @@ mod tests {
         );
         fs::write(&path, "{").unwrap();
         assert_eq!(Preferences::read(&path), Preferences::default());
+    }
+
+    #[test]
+    fn hidden_panels_persist() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut settings = Settings {
+            dir: Some(dir.path().into()),
+            ..Default::default()
+        };
+        settings.keep_layout();
+        assert!(!path.exists());
+        settings.current.panels.objects = false;
+        settings.keep_layout();
+        assert_eq!(Preferences::read(&path), settings.current);
+        // Settings saved before panels could be hidden still show everything.
+        fs::write(&path, r#"{"status_bar":false}"#).unwrap();
+        assert_eq!(Preferences::read(&path).panels, Panels::default());
     }
 
     #[test]

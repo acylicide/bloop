@@ -39,7 +39,7 @@ cargo run --release --locked -- --play levels/cedar-trail.mini.json
 
 [Editor guide](docs/guide.md) · [Lua scripting](docs/guide.md#script-a-mechanic) · [Shortcuts](docs/guide.md#shortcuts) · [Assets](docs/guide.md#asset-support) · [Development](docs/guide.md#performance-and-checks)
 
-Built with [Bevy](https://bevy.org/) and [egui](https://github.com/emilk/egui). Geist fonts are licensed under the [SIL Open Font License](assets/fonts/LICENSE.txt).
+Built with [Bevy](https://bevy.org/) and [egui](https://github.com/emilk/egui). Geist fonts are licensed under the [SIL Open Font License](assets/fonts/LICENSE.txt). [Lucide](https://lucide.dev/) icons are licensed under the [ISC License](assets/fonts/LUCIDE-LICENSE.txt).
 
 ## License
 

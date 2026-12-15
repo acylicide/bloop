@@ -89,6 +89,8 @@ pub struct Editor {
     pub confirm: Option<Action>,
     pub busy: bool,
     pub search: String,
+    /// Asks Properties to show and focus the selected object's name.
+    pub rename: bool,
     pub shelf: Shelf,
     saved: Option<Level>,
     undo: Vec<Level>,
@@ -142,6 +144,7 @@ impl Editor {
             confirm: None,
             busy: false,
             search: String::new(),
+            rename: false,
             shelf: Shelf::BuiltIn,
         }
     }
@@ -265,6 +268,27 @@ impl Editor {
         );
         self.selected.anchor = self.selected.ids.first().copied();
         self.brush = None;
+    }
+    pub fn focus_selection(&mut self) {
+        if self.selected.ids.is_empty() {
+            return;
+        }
+        let sum: Vec2 = self
+            .selected
+            .ids
+            .iter()
+            .map(|&i| self.level.objects[i].pos())
+            .sum();
+        self.focus = sum / self.selected.ids.len() as f32;
+    }
+    pub fn reset_view(&mut self) {
+        self.focus = vec2(0., -0.98);
+        self.zoom = 1.;
+    }
+    pub fn edit_object_script(&mut self) {
+        self.object_script = true;
+        self.scripting = true;
+        self.diagnostic = None;
     }
     pub fn snap_target(&self, id: usize, target: Vec2) -> Vec2 {
         let moving = &self.level.objects[id];

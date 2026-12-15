@@ -1,4 +1,6 @@
+pub(crate) mod context;
 mod debug;
+mod panels;
 mod settings;
 mod studio;
 mod support;
@@ -19,6 +21,7 @@ use crate::{
 };
 use bevy::prelude::{Res, ResMut, Result};
 use bevy_egui::{EguiContexts, egui::*};
+use panels::{Panels, close_button};
 use settings::Settings;
 pub(crate) use settings::config_dir;
 pub use tour::Tour;
@@ -31,6 +34,7 @@ const HOVER: Color32 = Color32::from_rgb(60, 60, 65);
 const ACTIVE: Color32 = Color32::from_rgb(76, 76, 82);
 pub const WHITE: Color32 = Color32::from_rgb(249, 249, 250);
 const MUTED: Color32 = Color32::from_rgb(193, 193, 199);
+const GRAY: Color32 = Color32::from_rgb(150, 150, 157);
 
 fn style(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
@@ -55,6 +59,19 @@ fn style(ctx: &Context) {
             .unwrap()
             .insert(0, name.into());
     }
+    fonts.font_data.insert(
+        LUCIDE.into(),
+        FontData::from_static(include_bytes!("../assets/fonts/Lucide.ttf"))
+            .tweak(FontTweak {
+                // Rounding to whole pixels otherwise leaves the icons slightly high.
+                y_offset_factor: 0.03,
+                ..Default::default()
+            })
+            .into(),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Name(LUCIDE.into()), vec![LUCIDE.into()]);
     ctx.set_fonts(fonts);
     settings::Preferences::default().apply(ctx);
     ctx.style_mut(|s| {
@@ -63,7 +80,7 @@ fn style(ctx: &Context) {
         v.window_fill = PANEL;
         v.extreme_bg_color = FIELD;
         v.faint_bg_color = BAR;
-        v.window_stroke = Stroke::NONE;
+        v.window_stroke = Stroke::new(1., CONTROL);
         v.window_corner_radius = CornerRadius::same(16);
         v.menu_corner_radius = CornerRadius::same(12);
         for widget in [
@@ -91,20 +108,20 @@ fn style(ctx: &Context) {
     });
 }
 fn title(ui: &mut Ui, label: &str) {
-    let kind = match label {
-        "Objects" => Kind::Oak,
-        "Add objects" => Kind::Mushroom,
-        "Properties" => Kind::Sign,
-        "Appearance" => Kind::Mushroom,
-        "Gameplay" => Kind::Traveler,
-        "Environment" => Kind::Pine,
-        "Sculpt" => Kind::Rock,
-        "Paint" => Kind::Particles,
-        _ => Kind::Cube,
+    let icon = match label {
+        "Objects" => LAYERS,
+        "Add objects" => SHAPES,
+        "Properties" => SLIDERS,
+        "Appearance" => SWATCHES,
+        "Gameplay" => GAMEPAD,
+        "Environment" => WEATHER,
+        "Sculpt" => SHOVEL,
+        "Paint" => BRUSH,
+        _ => AXES,
     };
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(24.), Sense::hover());
-        icon(ui.painter(), r.center(), kind, 2.);
+        lucide(ui.painter(), r.center(), icon, 18., WHITE);
         ui.label(
             RichText::new(label)
                 .color(WHITE)
@@ -121,32 +138,56 @@ fn bar(color: Color32, x: i8, y: i8) -> Frame {
 fn right(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
     ui.with_layout(Layout::right_to_left(Align::Center), draw);
 }
-fn plain(ui: &mut Ui, text: &str) -> Response {
-    ui.add(Button::new(text).frame(false))
-}
-fn tab_button(ui: &mut Ui, text: &str, on: bool) -> Response {
-    ui.add(
-        Button::new(RichText::new(text).color(if on { FIELD } else { MUTED })).fill(if on {
-            WHITE
-        } else {
-            Color32::TRANSPARENT
-        }),
-    )
+/// A low-key action that still reads as clickable, with an underline and a hand cursor.
+fn link(ui: &mut Ui, text: &str) -> Response {
+    let id = ui.next_auto_id();
+    let hot = ui
+        .ctx()
+        .read_response(id)
+        .is_some_and(|r| r.hovered() || r.has_focus());
+    let color = if hot { WHITE } else { GRAY };
+    ui.add(Button::new(RichText::new(text).color(color).underline()).frame(false))
 }
 fn tab(ui: &mut Ui, text: &str, on: bool) -> bool {
-    tab_button(ui, text, on).clicked()
+    let button = if on {
+        Button::new(RichText::new(text).color(FIELD)).fill(WHITE)
+    } else {
+        Button::new(text)
+    };
+    ui.add(button).clicked()
 }
 
-fn header_button(ui: &mut Ui, label: &str, pixels: &[&str], active: bool, enabled: bool) -> bool {
+/// Egui ignores its own `interact_cursor` setting, so give every click target a hand cursor here.
+/// Widgets that also drag, such as sliders and the scene, choose their own.
+fn pointing_cursor(ctx: &Context) {
+    if ctx.output(|o| o.cursor_icon) != CursorIcon::Default {
+        return;
+    }
+    let hovered = ctx.interaction_snapshot(|i| i.hovered.clone());
+    let clickable = hovered.into_iter().any(|id| {
+        ctx.read_response(id).is_some_and(|r| {
+            // Floating areas sense clicks only to come to the front.
+            r.enabled()
+                && r.sense.senses_click()
+                && !r.sense.senses_drag()
+                && id != r.layer_id.id.with("move")
+        })
+    });
+    if clickable {
+        ctx.set_cursor_icon(CursorIcon::PointingHand);
+    }
+}
+
+fn header_button(ui: &mut Ui, label: &str, icon: char, active: bool, enabled: bool) -> bool {
     let response = ui.add_enabled(enabled, |ui: &mut Ui| {
-        let icon = Id::new(label);
-        let mut button = Button::new(Atom::custom(icon, Vec2::splat(20.)));
+        let id = Id::new(label);
+        let mut button = Button::new(Atom::custom(id, Vec2::splat(20.)));
         if active {
             button = button.fill(ACTIVE).stroke(Stroke::new(1., MUTED));
         }
         let button = button.atom_ui(ui);
-        if let Some(rect) = button.rect(icon) {
-            paint_pixels(ui.painter(), rect.center(), pixels, 2.);
+        if let Some(rect) = button.rect(id) {
+            lucide(ui.painter(), rect.center(), icon, 18., WHITE);
         }
         button.response
     });
@@ -155,6 +196,15 @@ fn header_button(ui: &mut Ui, label: &str, pixels: &[&str], active: bool, enable
         .on_hover_text(label)
         .on_disabled_hover_text(label)
         .clicked()
+}
+
+fn icon_button(ui: &mut Ui, label: &str, icon: char) -> Response {
+    let id = Id::new(label);
+    let button = Button::new((Atom::custom(id, Vec2::splat(20.)), label)).atom_ui(ui);
+    if let Some(rect) = button.rect(id) {
+        lucide(ui.painter(), rect.center(), icon, 18., WHITE);
+    }
+    button.response
 }
 
 fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settings) {
@@ -187,10 +237,6 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                             }
                         }
                         ui.separator();
-                        if ctx.content_rect().width() < 1080. && ui.button("Quick tour").clicked() {
-                            tour.start(ed);
-                            ui.close();
-                        }
                         if ui.button("Settings     Ctrl+,").clicked() {
                             settings.open = true;
                             ui.close();
@@ -200,6 +246,8 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                             ui.close();
                         }
                     });
+                    let enabled = !settings.pinned && !ed.designer.open;
+                    panels::menu(ui, settings, enabled);
                     if header_button(ui, "Undo   Ctrl+Z", UNDO, false, ed.can_undo()) {
                         ed.history(false);
                     }
@@ -268,7 +316,9 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                         if save.clicked() {
                             ed.action(Action::Save(false));
                         }
-                        if ctx.content_rect().width() >= 1080. && plain(ui, "Quick tour").clicked()
+                        if icon_button(ui, "Quick tour", COMPASS)
+                            .on_hover_text("Learn the basics step by step")
+                            .clicked()
                         {
                             tour.start(ed);
                         }
@@ -361,17 +411,21 @@ fn status(ctx: &Context, ed: &Editor) {
                     if ed.play.is_some() || ed.designer.open || ui.available_width() < 215. {
                         return;
                     }
-                    ui.label(
-                        RichText::new("Right-drag to pan    ·    Scroll to zoom")
-                            .size(size)
-                            .color(MUTED),
-                    );
+                    let hint = if ed.brush.is_some() || ui.available_width() < 400. {
+                        "Right-drag to pan    ·    Scroll to zoom"
+                    } else {
+                        "Right-click for options    ·    Right-drag to pan    ·    Scroll to zoom"
+                    };
+                    ui.label(RichText::new(hint).size(size).color(MUTED));
                 });
             });
         });
 }
 
-fn shelf(ctx: &Context, ed: &mut Editor) {
+fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
+    if !panels.library {
+        return;
+    }
     TopBottomPanel::bottom("assets")
         .exact_height(150.)
         .frame(bar(PANEL, 16, 9))
@@ -392,6 +446,11 @@ fn shelf(ctx: &Context, ed: &mut Editor) {
                     if tab(ui, label, ed.shelf == shelf) {
                         ed.shelf = shelf;
                     }
+                }
+                if !panels.pinned {
+                    right(ui, |ui| {
+                        panels.library = close_button(ui, "Add objects", "Ctrl+2");
+                    });
                 }
             });
             let width = ((ui.available_width() - 10. * 8.) / 11.).clamp(98., 142.);
@@ -471,7 +530,13 @@ fn shelf(ctx: &Context, ed: &mut Editor) {
         });
 }
 
-fn outliner(ctx: &Context, ed: &mut Editor) {
+/// Height of a row in the Objects list.
+const ROW: f32 = 36.;
+
+fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
+    if !panels.objects {
+        return;
+    }
     SidePanel::left("scene")
         .resizable(true)
         .default_width(223.)
@@ -481,6 +546,9 @@ fn outliner(ctx: &Context, ed: &mut Editor) {
             ui.horizontal(|ui| {
                 title(ui, "Objects");
                 right(ui, |ui| {
+                    if !panels.pinned {
+                        panels.objects = close_button(ui, "Objects", "Ctrl+1");
+                    }
                     ui.colored_label(MUTED, ed.level.objects.len().to_string());
                 });
             });
@@ -511,11 +579,12 @@ fn outliner(ctx: &Context, ed: &mut Editor) {
             ScrollArea::vertical()
                 .id_salt("outliner")
                 .auto_shrink([false, false])
-                .show_rows(ui, 32., count, |ui, range| {
+                .show_rows(ui, ROW, count, |ui, range| {
+                    let mut rows = Vec::new();
                     for row in range {
                         let i = filtered.as_ref().map_or(row, |hits| hits[row]);
                         let (r, _) =
-                            ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());
+                            ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
                         let eye = Rect::from_center_size(
                             r.right_center() - vec2(14., 0.),
                             Vec2::splat(25.),
@@ -531,15 +600,17 @@ fn outliner(ctx: &Context, ed: &mut Editor) {
                                 .click(i, mods.command, mods.shift, filtered.as_deref());
                             ed.brush = None;
                         }
+                        let toggle = ui
+                            .interact(eye, ui.id().with(("eye", i)), Sense::click())
+                            .on_hover_text("Toggle visibility");
+                        if hit.secondary_clicked() || toggle.secondary_clicked() {
+                            context::target(ed, Some(i));
+                        }
                         let obj = &mut ed.level.objects[i];
                         if hit.double_clicked() {
                             ed.focus = obj.pos();
                         }
-                        if ui
-                            .interact(eye, ui.id().with(("eye", i)), Sense::click())
-                            .on_hover_text("Toggle visibility")
-                            .clicked()
-                        {
+                        if toggle.clicked() {
                             obj.visible = !obj.visible;
                         }
                         let p = ui.painter();
@@ -547,7 +618,7 @@ fn outliner(ctx: &Context, ed: &mut Editor) {
                         if selected || hit.hovered() {
                             p.rect_filled(r, 10, if selected { WHITE } else { HOVER });
                         }
-                        icon(p, r.left_center() + vec2(20., 0.), obj.kind, 1.);
+                        icon(p, r.left_center() + vec2(22., 0.), obj.kind, 2.);
                         let detail = if selected { HOVER } else { MUTED };
                         let color = if !obj.visible {
                             detail
@@ -559,7 +630,7 @@ fn outliner(ctx: &Context, ed: &mut Editor) {
                         let clip = Rect::from_min_max(r.min, pos2(eye.left(), r.bottom()))
                             .intersect(ui.clip_rect());
                         p.with_clip_rect(clip).text(
-                            r.left_center() + vec2(38., 0.),
+                            r.left_center() + vec2(44., 0.),
                             Align2::LEFT_CENTER,
                             &obj.name,
                             TextStyle::Body.resolve(ui.style()),
@@ -579,6 +650,11 @@ fn outliner(ctx: &Context, ed: &mut Editor) {
                                 Stroke::new(1.4, detail),
                             );
                         }
+                        rows.push(hit.union(toggle));
+                    }
+                    // The menu can remove objects, so wait until every row is drawn.
+                    for row in rows {
+                        row.context_menu(|ui| context::menu(ui, ed));
                     }
                 });
         });
@@ -711,7 +787,7 @@ fn appearance(ui: &mut Ui, obj: &mut Object) {
     ui.horizontal(|ui| {
         title(ui, "Appearance");
         right(ui, |ui| {
-            if plain(ui, "Reset").clicked() {
+            if ui.button("Reset").clicked() {
                 let defaults = ObjectSettings::default();
                 settings.tint = defaults.tint;
                 settings.cast_shadow = defaults.cast_shadow;
@@ -775,7 +851,8 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
     ui.horizontal(|ui| {
         title(ui, "Gameplay");
         right(ui, |ui| {
-            if plain(ui, "Reset")
+            if ui
+                .button("Reset")
                 .on_hover_text("Restore defaults for this role.")
                 .clicked()
             {
@@ -934,8 +1011,11 @@ fn object_actions(ui: &mut Ui, ed: &mut Editor) {
     });
 }
 
-fn inspector(ctx: &Context, ed: &mut Editor) -> Rect {
+fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
     let mut highlight = Rect::NOTHING;
+    if !panels.properties {
+        return highlight;
+    }
     SidePanel::right("details")
         .resizable(true)
         .default_width(260.)
@@ -950,8 +1030,11 @@ fn inspector(ctx: &Context, ed: &mut Editor) -> Rect {
                     ui.horizontal(|ui| {
                         title(ui, "Properties");
                         right(ui, |ui| {
+                            if !panels.pinned {
+                                panels.properties = close_button(ui, "Properties", "Ctrl+3");
+                            }
                             if (ed.brush.is_some() || !ed.selected.ids.is_empty())
-                                && plain(ui, "Level")
+                                && ui.button("Level")
                                     .on_hover_text("Show level settings")
                                     .clicked()
                             {
@@ -985,19 +1068,25 @@ fn inspector(ctx: &Context, ed: &mut Editor) -> Rect {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(35.), Sense::hover());
                             ui.painter().rect_filled(r, 10, BAR);
                             icon(ui.painter(), r.center(), obj.kind, 2.);
-                            ui.add(
-                                TextEdit::singleline(&mut obj.name)
-                                    .char_limit(110)
-                                    .margin(Margin::symmetric(8, 7))
-                                    .desired_width(f32::INFINITY),
-                            );
+                            let mut name = TextEdit::singleline(&mut obj.name)
+                                .char_limit(110)
+                                .margin(Margin::symmetric(8, 7))
+                                .desired_width(f32::INFINITY)
+                                .show(ui);
+                            if std::mem::take(&mut ed.rename) {
+                                name.response.request_focus();
+                                name.response.scroll_to_me(None);
+                                let all = text::CCursorRange::select_all(&name.galley);
+                                name.state.cursor.set_char_range(Some(all));
+                                name.state.store(ui.ctx(), name.response.id);
+                            }
                         });
                         ui.add_space(3.);
                         ui.add_space(4.);
                         ui.horizontal(|ui| {
                             title(ui, "Transform");
                             right(ui, |ui| {
-                                if plain(ui, "Reset").clicked() {
+                                if ui.button("Reset").clicked() {
                                     obj.position = Object::new(obj.kind,bevy::math::Vec2::ZERO).position;
                                     if obj.kind.is_camp() { obj.build=Default::default(); obj.extensions=0; }
                                     obj.yaw = 0.;
@@ -1042,18 +1131,13 @@ fn inspector(ctx: &Context, ed: &mut Editor) -> Rect {
                         appearance(ui, obj);
                         gameplay(ui, obj);
                         ui.add_space(5.);
-                        if ui
+                        let script = ui
                             .button(if obj.script.is_empty() {
                                 "Add object script"
                             } else {
                                 "Edit object script"
                             })
-                            .clicked()
-                        {
-                            ed.object_script = true;
-                            ed.scripting = true;
-                            ed.diagnostic = None;
-                        }
+                            .clicked();
                         obj.position[0] =
                             obj.position[0].clamp(-limit.x, limit.x);
                         obj.position[2] =
@@ -1062,6 +1146,7 @@ fn inspector(ctx: &Context, ed: &mut Editor) -> Rect {
                         else if !was_player && obj.role == Role::Player {
                             ed.make_player(i);
                         }
+                        if script { ed.edit_object_script(); }
                         object_actions(ui, ed);
                     } else {
                         ui.label(RichText::new("Level name").color(MUTED));
@@ -1206,6 +1291,20 @@ fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
             return;
         }
         if i.modifiers.command {
+            if !settings.pinned {
+                let panels = &mut settings.current.panels;
+                for (key, open) in [
+                    (Key::Num1, &mut panels.objects),
+                    (Key::Num2, &mut panels.library),
+                    (Key::Num3, &mut panels.properties),
+                    (Key::Num4, &mut panels.toolbar),
+                ] {
+                    *open ^= i.key_pressed(key);
+                }
+                if i.key_pressed(Key::H) {
+                    panels.toggle_all(&mut settings.hidden);
+                }
+            }
             if i.key_pressed(Key::A) {
                 ed.select_all();
             }
@@ -1238,14 +1337,11 @@ fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
                 ed.selected.set(None);
                 ed.brush = None;
             }
-            if i.key_pressed(Key::F) && !ed.selected.ids.is_empty() {
-                ed.focus = ed
-                    .selected
-                    .ids
-                    .iter()
-                    .map(|&i| ed.level.objects[i].pos())
-                    .sum::<bevy::math::Vec2>()
-                    / ed.selected.ids.len() as f32;
+            if i.key_pressed(Key::F) {
+                ed.focus_selection();
+            }
+            if i.key_pressed(Key::F2) {
+                ed.rename = ed.selected.only().is_some();
             }
             if i.key_pressed(Key::G) {
                 ed.grid = !ed.grid;
@@ -1269,23 +1365,24 @@ fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
     });
 }
 
-fn section_tab(ui: &mut Ui, label: &str, pixels: &[&str], active: bool) -> Response {
+fn section_tab(ui: &mut Ui, label: &str, icon: char, active: bool) -> Response {
     let id = Id::new(label);
+    let color = if active { FIELD } else { WHITE };
     let text = RichText::new(label)
         .size(TextStyle::Body.resolve(ui.style()).size + 2.)
         .strong()
-        .color(if active { FIELD } else { WHITE });
+        .color(color);
     let button = Button::new((Atom::custom(id, Vec2::splat(24.)), text))
         .selected(active)
         .fill(if active { WHITE } else { CONTROL })
         .atom_ui(ui);
     if let Some(rect) = button.rect(id) {
-        paint_pixels(ui.painter(), rect.center(), pixels, 2.);
+        lucide(ui.painter(), rect.center(), icon, 18., color);
     }
     button.response
 }
 
-fn tool_option(ui: &mut Ui, label: &str, pixels: &[&str], enabled: &mut bool) -> Response {
+fn tool_option(ui: &mut Ui, label: &str, icon: char, enabled: &mut bool) -> Response {
     let glyph = Id::new(label);
     let switch = glyph.with("switch");
     let mut button = Button::new((
@@ -1293,14 +1390,14 @@ fn tool_option(ui: &mut Ui, label: &str, pixels: &[&str], enabled: &mut bool) ->
         RichText::new(label).color(if *enabled { WHITE } else { MUTED }),
         Atom::custom(switch, vec2(24., 14.)),
     ))
-    .frame_when_inactive(false)
     .atom_ui(ui);
     if button.response.clicked() {
         *enabled = !*enabled;
         button.response.mark_changed();
     }
     if let Some(rect) = button.rect(glyph) {
-        paint_pixels(ui.painter(), rect.center(), pixels, 2.);
+        let color = if *enabled { WHITE } else { MUTED };
+        lucide(ui.painter(), rect.center(), icon, 16., color);
     }
     if let Some(rect) = button.rect(switch) {
         let p = ui.painter();
@@ -1343,7 +1440,7 @@ fn toolbar(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
                     {
                         ed.brush = None;
                     }
-                    let terrain = section_tab(ui, "Terrain", GRASS_BLOCK, ed.brush.is_some())
+                    let terrain = section_tab(ui, "Terrain", MOUNTAIN, ed.brush.is_some())
                         .on_hover_text("Paint or sculpt the current terrain");
                     tour.terrain = terrain.rect;
                     if terrain.clicked() && ed.brush.is_none() {
@@ -1372,28 +1469,43 @@ fn toolbar(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
 
 fn camera_controls(ui: &mut Ui, ed: &mut Editor) {
     right(ui, |ui| {
-        if plain(
-            ui,
-            if ui.available_width() < 220. {
+        if ui
+            .button(if ui.available_width() < 220. {
                 "Home"
             } else {
                 "Reset view"
-            },
-        )
-        .on_hover_text("Reset camera position and zoom")
-        .clicked()
+            })
+            .on_hover_text("Reset camera position and zoom")
+            .clicked()
         {
-            ed.focus = bevy::math::vec2(0., -0.98);
-            ed.zoom = 1.;
+            ed.reset_view();
         }
-        if plain(ui, "+").clicked() {
+        if ui.button("+").clicked() {
             ed.zoom = (ed.zoom * 1.1).min(4.);
         }
         ui.label(RichText::new(format!("{:.0}%", ed.zoom * 100.)).color(MUTED));
-        if plain(ui, "−").clicked() {
+        if ui.button("−").clicked() {
             ed.zoom = (ed.zoom / 1.1).max(ed.fit_zoom().min(0.55));
         }
     });
+}
+
+fn scene_panels(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settings) {
+    let mut panels = settings.panels();
+    // Renaming happens in Properties, so it brings the panel back.
+    panels.properties |= ed.rename;
+    shelf(ctx, ed, &mut panels);
+    outliner(ctx, ed, &mut panels);
+    tour.properties = inspector(ctx, ed, &mut panels);
+    if panels.toolbar {
+        let painting = ed.brush.is_some();
+        toolbar(ctx, ed, tour);
+        // The brushes live in Properties, so entering Terrain brings it back.
+        panels.properties |= !painting && ed.brush.is_some();
+    }
+    if !panels.pinned {
+        settings.current.panels = panels;
+    }
 }
 
 pub fn draw(
@@ -1416,6 +1528,8 @@ pub fn draw(
         if !ed.standalone {
             settings.load(ctx);
         }
+        // Egui binds new fonts on the next pass, and using the icon font before then panics.
+        return Ok(());
     }
     if ed.standalone {
         if !ed.session.confirm_reset
@@ -1453,6 +1567,7 @@ pub fn draw(
     }
     let ask = tour.normal_launch && !tour.active() && settings.needs_consent() && ed.play.is_none();
     let before = tour.watch(ed);
+    settings.pinned = tour.active();
     settings.support.tick(ed.elapsed, ctx.input(|i| i.focused));
     if !recovery.prompting && !settings.open && !ask && !settings.support.open {
         shortcuts(ctx, ed, &mut settings);
@@ -1465,11 +1580,9 @@ pub fn draw(
     if designing {
         studio::panels(ctx, ed);
     } else if ed.play.is_none() {
-        shelf(ctx, ed);
-        outliner(ctx, ed);
-        tour.properties = inspector(ctx, ed);
-        toolbar(ctx, ed, &mut tour);
+        scene_panels(ctx, ed, &mut tour, &mut settings);
     }
+    settings.keep_layout();
     CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
         viewport::draw(ui, ed, texture);
         if designing {
@@ -1530,6 +1643,7 @@ pub fn draw(
     if ed.play.is_none() && !ctx.input(|i| i.pointer.any_down()) && !ctx.wants_keyboard_input() {
         ed.record();
     }
+    pointing_cursor(ctx);
     Ok(())
 }
 
@@ -1577,7 +1691,8 @@ fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
     ui.horizontal(|ui| {
         ui.colored_label(MUTED, "Terrain size");
         right(ui, |ui| {
-            if plain(ui, "Fit")
+            if ui
+                .button("Fit")
                 .on_hover_text("Center and fit the terrain in the viewport")
                 .clicked()
             {
@@ -1611,7 +1726,7 @@ fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
             if ui.button("Resize terrain").clicked() {
                 ed.resize_terrain();
             }
-            if plain(ui, "Cancel").clicked() {
+            if ui.button("Cancel").clicked() {
                 ed.terrain_size = current;
             }
         });
@@ -1640,7 +1755,7 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
             (Surface::Dirt, 0xac7047),
             (Surface::Sand, 0xf5c481),
             (Surface::Snow, 0xe4f6ff),
-            (Surface::Ice, 0x92d6fa),
+            (Surface::Ice, 0x84dcdc),
             (Surface::Water, 0x56cadd),
         ]
         .into_iter()
@@ -1717,12 +1832,12 @@ fn script_window(ctx: &Context, ed: &mut Editor, font_size: f32) {
         .min_width(380.)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if ui.selectable_label(!ed.object_script, "Level").clicked() {
+                if tab(ui, "Level", !ed.object_script) {
                     ed.object_script = false;
                 }
                 if let Some(i) = selected {
                     let label = format!("#{} {}", i + 1, ed.level.objects[i].name);
-                    if ui.selectable_label(ed.object_script, label).clicked() {
+                    if tab(ui, &label, ed.object_script) {
                         ed.object_script = true;
                     }
                 }
@@ -1863,7 +1978,7 @@ fn inspector_shows_only_relevant_controls() {
                     ..Default::default()
                 },
                 |ctx| {
-                    inspector(ctx, ed);
+                    inspector(ctx, ed, &mut Panels::default());
                 },
             )
         };
@@ -1908,7 +2023,13 @@ fn header_icons_control_history_and_panels() {
     let mut icons = Vec::new();
     for shape in output.shapes {
         match shape.shape {
-            Shape::Mesh(mesh) => icons.push(mesh.calc_bounds().center()),
+            Shape::Text(t)
+                if [UNDO, REDO, LEVEL_UI, SPEAKER, CODE]
+                    .iter()
+                    .any(|icon| t.galley.text() == icon.to_string()) =>
+            {
+                icons.push(t.pos + t.galley.size() / 2.);
+            }
             Shape::Text(t) => assert!(!matches!(
                 t.galley.text(),
                 "Undo" | "Redo" | "Level UI" | "Sound" | "Script"
@@ -2048,8 +2169,8 @@ fn terrain_and_scenery_controls_work_in_the_inspector() {
                 ..Default::default()
             },
             |ctx| {
-                shelf(ctx, ed);
-                inspector(ctx, ed);
+                shelf(ctx, ed, &mut Panels::default());
+                inspector(ctx, ed, &mut Panels::default());
             },
         )
     };

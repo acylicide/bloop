@@ -95,7 +95,7 @@ impl Prompt {
                 });
                 ui.add_space(10.);
                 ui.horizontal(|ui| {
-                    if plain(ui, "No thanks").clicked() {
+                    if ui.button("No thanks").clicked() {
                         ui.close();
                     }
                     right(ui, |ui| {

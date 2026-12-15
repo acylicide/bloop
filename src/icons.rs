@@ -1,4 +1,4 @@
-//! Pixel art for the editor toolbar, shelf and outliner.
+//! Lucide icons for the editor's controls and pixel art for its objects.
 use crate::level::{Kind, Species};
 use bevy_egui::egui::*;
 
@@ -317,118 +317,45 @@ pub fn icon(p: &Painter, center: Pos2, kind: Kind, scale: f32) {
     paint_pixels(p, center, pixels, scale);
 }
 
-pub const UNDO: &[&str] = &[
-    "..........",
-    "...w......",
-    "..ww......",
-    ".wwwwwww..",
-    "wwwwwwwww.",
-    ".www...aww",
-    "..ww....ww",
-    "...w...aw.",
-    "......aa..",
-    "..........",
-];
-pub const REDO: &[&str] = &[
-    "..........",
-    "......w...",
-    "......ww..",
-    "..wwwwwww.",
-    ".wwwwwwwww",
-    "wwa...www.",
-    "ww....ww..",
-    ".wa...w...",
-    "..aa......",
-    "..........",
-];
-pub const LEVEL_UI: &[&str] = &[
-    "..........",
-    "ssssssssss",
-    "sdddddddds",
-    "ssssssssss",
-    "s..s.....s",
-    "s..s.ttt.s",
-    "s..s.ttt.s",
-    "s..s.....s",
-    "aaaaaaaaaa",
-    "..........",
-];
-pub const SPEAKER: &[&str] = &[
-    "..........",
-    "....y..s..",
-    "...yy...s.",
-    "yyyyy.s..s",
-    "yyyyy..s.s",
-    "yyyyy..s.s",
-    "ooooy.s..s",
-    "...yo...s.",
-    "....o..s..",
-    "..........",
-];
-pub const CODE: &[&str] = &[
-    "......s...",
-    "......s...",
-    "..t..s.t..",
-    ".tt..s.tt.",
-    "tt...s..tt",
-    "tt..s...tt",
-    ".tt.s..tt.",
-    "..t.s..t..",
-    "...s......",
-    "...s......",
-];
-pub const CURSOR: &[&str] = &[
-    ".dd.........",
-    ".dwd........",
-    ".dwwd.......",
-    ".dwwwd......",
-    ".dwwwwd.....",
-    ".dwwwwwd....",
-    ".dwwwwwwd...",
-    ".dwwwsdddd..",
-    ".dwddwsd....",
-    ".dd.dwsd....",
-    ".....dwsd...",
-    "......dd....",
-];
-pub const GRASS_BLOCK: &[&str] = &[
-    "............",
-    "..l...l..l..",
-    ".gllggllglg.",
-    "llllllllllll",
-    "ggglggggglgG",
-    "GggGGggGggGG",
-    "bGbobGgbGbbb",
-    "bobbbbGbbobb",
-    "bbobobbbobbb",
-    "bbbbbbobbbob",
-    "bbbbbbbbbbbb",
-    "............",
-];
-pub const GRID: &[&str] = &[
-    "sssssssss",
-    "s..a.a..s",
-    "s..a.a..s",
-    "saaaaaaas",
-    "s..a.a..s",
-    "saaaaaaas",
-    "s..a.a..s",
-    "s..a.a..s",
-    "sssssssss",
-];
-pub const MAGNET: &[&str] = &[
-    "sss...sss",
-    "aaa...aaa",
-    "rrR...rrR",
-    "rrR...rrR",
-    "rrR...rrR",
-    "rrR...rrR",
-    ".rrrrrrR.",
-    ".RrrrrRR.",
-    "..RRRRR..",
-];
+pub const LUCIDE: &str = "Lucide";
 
-pub fn paint_pixels(p: &Painter, center: Pos2, pixels: &[&str], scale: f32) {
+// Adding an icon also means adding its glyph to the subset in assets/fonts/Lucide.ttf.
+// These code points come from lucide-static 0.544.0.
+pub const UNDO: char = '\u{e2a1}'; // undo-2
+pub const REDO: char = '\u{e2a0}'; // redo-2
+pub const LEVEL_UI: char = '\u{e12c}'; // panels-top-left
+pub const SPEAKER: char = '\u{e1ab}'; // volume-2
+pub const CODE: char = '\u{e206}'; // code-xml
+pub const CURSOR: char = '\u{e1c3}'; // mouse-pointer-2
+pub const MOUNTAIN: char = '\u{e231}';
+pub const GRID: char = '\u{e0e9}'; // grid-3x3
+pub const MAGNET: char = '\u{e2b5}';
+pub const AXES: char = '\u{e2e5}'; // move-3d
+pub const GAMEPAD: char = '\u{e0df}'; // gamepad-2
+pub const SWATCHES: char = '\u{e1dd}'; // palette
+pub const WEATHER: char = '\u{e216}'; // cloud-sun
+pub const LAYERS: char = '\u{e52d}';
+pub const SHAPES: char = '\u{e4b7}';
+pub const SLIDERS: char = '\u{e29a}'; // sliders-horizontal
+pub const SHOVEL: char = '\u{e15d}';
+pub const BRUSH: char = '\u{e2e7}'; // paintbrush
+pub const COMPASS: char = '\u{e09b}';
+pub const PENCIL: char = '\u{e1f9}';
+pub const COPY: char = '\u{e09e}';
+pub const LOCATE: char = '\u{e1db}'; // locate-fixed
+pub const EYE: char = '\u{e0ba}';
+pub const EYE_OFF: char = '\u{e0bb}';
+pub const SIMILAR: char = '\u{e2d0}'; // boxes
+pub const SELECT_ALL: char = '\u{e50d}'; // square-dashed-mouse-pointer
+pub const RESET: char = '\u{e148}'; // rotate-ccw
+pub const TRASH: char = '\u{e18e}'; // trash-2
+
+pub fn lucide(p: &Painter, center: Pos2, icon: char, size: f32, color: Color32) {
+    let font = FontId::new(size, FontFamily::Name(LUCIDE.into()));
+    p.text(center, Align2::CENTER_CENTER, icon, font, color);
+}
+
+fn paint_pixels(p: &Painter, center: Pos2, pixels: &[&str], scale: f32) {
     let origin = (center - Vec2::splat(scale * pixels.len() as f32 * 0.5)).round();
     let mut mesh = Mesh::default();
     for (row, line) in pixels.iter().enumerate() {

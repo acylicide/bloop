@@ -3,7 +3,7 @@ use crate::{
     gizmo::{Gizmo, Grip},
     level::{Kind, Level, Object, Role},
     terrain::Stroke as BrushStroke,
-    ui::WHITE,
+    ui::{WHITE, context},
 };
 use bevy::math::{Vec2 as World, vec2 as world};
 use bevy_egui::egui::*;
@@ -142,6 +142,14 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
         paint(ui, ed, &view, &response, &p);
     } else if !transform_input(ui, ed, &view, &response) {
         select(ui, ed, &view, &response, &p);
+    }
+    if ed.brush.is_none() {
+        if response.secondary_clicked()
+            && let Some(point) = response.interact_pointer_pos()
+        {
+            context::target(ed, view.pick(point, &ed.level));
+        }
+        response.context_menu(|ui| context::menu(ui, ed));
     }
     if ed.grid {
         let stroke = Stroke::new(1., Color32::from_white_alpha(67));

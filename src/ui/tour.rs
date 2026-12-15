@@ -1,8 +1,6 @@
 use super::*;
 use std::{path::PathBuf, sync::Arc};
 
-const ACCENT: Color32 = Color32::from_rgb(157, 231, 184);
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
     Add,
@@ -159,7 +157,7 @@ impl Tour {
             Step::Edit => (
                 properties,
                 "Move, rotate or resize",
-                "Drag the object to move it. Drag the gold ring to rotate, a red or blue cube to resize, or the green cube to change height.",
+                "Drag the object to move it. Drag the gold ring to rotate, a red or blue cube to resize, or the green cube to change height. Right-click it for more options.",
             ),
             Step::Paint if ed.brush.is_none() => (
                 self.terrain.expand(3.),
@@ -200,7 +198,7 @@ impl Tour {
         if target.is_positive() {
             let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("tour-highlight")));
             p.rect_stroke(target, 10, Stroke::new(4., BAR), StrokeKind::Inside);
-            p.rect_stroke(target, 10, Stroke::new(2., ACCENT), StrokeKind::Inside);
+            p.rect_stroke(target, 10, Stroke::new(2., WHITE), StrokeKind::Inside);
         }
 
         let index = step as usize;
@@ -222,12 +220,12 @@ impl Tour {
             .show(ctx, |ui| {
                 bar(BAR, 16, 13)
                     .corner_radius(14)
-                    .stroke(Stroke::new(1., ACCENT))
+                    .stroke(Stroke::new(1., ACTIVE))
                     .show(ui, |ui| {
                         ui.set_width(316.);
                         ui.horizontal(|ui| {
                             ui.colored_label(
-                                ACCENT,
+                                WHITE,
                                 format!("Quick tour   {} / {}", index + 1, STEPS.len()),
                             );
                             right(ui, |ui| {
@@ -237,7 +235,7 @@ impl Tour {
                                     ui.painter().rect_filled(
                                         r,
                                         2,
-                                        if i <= index { ACCENT } else { CONTROL },
+                                        if i <= index { WHITE } else { CONTROL },
                                     );
                                 }
                             });
@@ -246,7 +244,7 @@ impl Tour {
                         ui.colored_label(MUTED, body);
                         ui.add_space(3.);
                         ui.horizontal(|ui| {
-                            if plain(ui, "Skip onboarding").clicked() {
+                            if link(ui, "Skip onboarding").clicked() {
                                 self.finish();
                             }
                             if !playing {
@@ -256,7 +254,7 @@ impl Tour {
                                     if ui
                                         .add(
                                             Button::new(RichText::new(label).color(FIELD))
-                                                .fill(ACCENT),
+                                                .fill(WHITE),
                                         )
                                         .clicked()
                                     {
@@ -265,7 +263,7 @@ impl Tour {
                                             None => self.finish(),
                                         }
                                     }
-                                    if index > 0 && plain(ui, "Back").clicked() {
+                                    if index > 0 && ui.button("Back").clicked() {
                                         self.step = Some(STEPS[index - 1]);
                                     }
                                 });
@@ -290,14 +288,12 @@ mod tests {
             |ctx| {
                 let before = tour.watch(ed);
                 let mut settings = Settings::default();
+                settings.pinned = tour.active();
                 shortcuts(ctx, ed, &mut settings);
                 header(ctx, ed, tour, &mut settings);
                 status(ctx, ed);
                 if ed.play.is_none() {
-                    shelf(ctx, ed);
-                    outliner(ctx, ed);
-                    tour.properties = inspector(ctx, ed);
-                    toolbar(ctx, ed, tour);
+                    scene_panels(ctx, ed, tour, &mut settings);
                 }
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     viewport::draw(ui, ed, TextureId::User(0));
@@ -362,7 +358,7 @@ mod tests {
             .unwrap()
             .rect;
         assert!(output.shapes.iter().any(|s| matches!(&s.shape,
-            Shape::Rect(r) if r.stroke.color == ACCENT && r.rect == shelf.shrink(4.)
+            Shape::Rect(r) if r.stroke.color == WHITE && r.rect == shelf.shrink(4.)
         )));
         let card = ctx.memory(|m| m.area_rect("quick-tour")).unwrap();
         assert!(!card.intersects(shelf));
