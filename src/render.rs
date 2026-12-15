@@ -3,6 +3,7 @@ use crate::{
     editor::Editor,
     forest,
     geometry::{Batch, Rng, at},
+    gizmo::{Gizmo, Grip},
     land,
     level::*,
     props, rocks,
@@ -43,7 +44,9 @@ impl Plugin for MeadowRenderer {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (sync_scene, camera).chain().after(crate::editor::simulate),
+            (sync_scene, sync_gizmo, camera)
+                .chain()
+                .after(crate::editor::simulate),
         );
         load_internal_asset!(app, MEADOW, "../assets/meadow.wgsl", Shader::from_wgsl);
         load_internal_asset!(app, PIXELS, "../assets/pixels.wgsl", Shader::from_wgsl);
@@ -273,16 +276,53 @@ fn setup(
         RenderLayers::layer(2),
         PrimaryEguiContext,
     ));
+    let terrain_paint = paint.add(Paint::default());
+    for grip in Grip::ALL {
+        commands.spawn((
+            grip,
+            Mesh3d(meshes.add(grip.mesh())),
+            MeshMaterial3d(terrain_paint.clone()),
+            MeshTag(0),
+            NotShadowCaster,
+            Visibility::Hidden,
+        ));
+    }
     commands.insert_resource(Canvas {
         output,
         scene,
-        paint: paint.add(Paint::default()),
+        paint: terrain_paint,
         actor: paint.add(Paint::default()),
         selected: paint.add(Paint::default()),
         pixels,
         reference: std::env::args_os().any(|a| a == "--reference"),
     });
     commands.init_resource::<Library>();
+}
+
+fn sync_gizmo(
+    editor: Res<Editor>,
+    mut grips: Query<(&Grip, &mut Visibility, &mut Transform, &mut MeshTag)>,
+) {
+    let selected = Gizmo::selected(&editor);
+    for (&grip, mut visibility, mut transform, mut tag) in &mut grips {
+        let Some(gizmo) = &selected else {
+            *visibility = Visibility::Hidden;
+            continue;
+        };
+        *visibility = Visibility::Visible;
+        transform.translation = gizmo.pivot;
+        transform.scale = Vec3::splat(gizmo.radius);
+        if grip == Grip::Yaw {
+            transform.rotation =
+                Quat::from_rotation_y(editor.level.objects[gizmo.index].yaw.to_radians());
+        }
+        // The paint shader reads the high byte as the per-instance parameter.
+        tag.0 = if editor.gizmo_hover == Some(grip) {
+            100 << 24
+        } else {
+            0
+        };
+    }
 }
 
 fn background(

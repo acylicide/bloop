@@ -63,6 +63,30 @@ pub(super) fn detail(ui: &mut Ui, level: &Level, error: &str) {
 }
 
 pub(super) fn show(ctx: &Context, ed: &mut Editor) {
+    if ed.session.confirm_reset {
+        let response = Modal::new(Id::new("reset_progress")).show(ctx, |ui| {
+            ui.set_width(330.);
+            ui.heading("Start a new game?");
+            ui.label(
+                "Clear this run’s checkpoint and saved progress, then return to the first level.",
+            );
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    ed.session.confirm_reset = false;
+                }
+                if ui.button("Start new game").clicked() {
+                    ed.session.confirm_reset = false;
+                    if let Err(e) = ed.reset_run() {
+                        ed.problem = Some(format!("Could not clear progress\n{e}"));
+                    }
+                }
+            });
+        });
+        if response.should_close() {
+            ed.session.confirm_reset = false;
+        }
+        return;
+    }
     if ed.play.is_some() && ctx.input(|i| i.key_pressed(Key::F3)) {
         ed.debug = !ed.debug;
         if !ed.debug {
@@ -123,6 +147,7 @@ pub(super) fn show(ctx: &Context, ed: &mut Editor) {
                     ui.add(Label::new(error.lines().next().unwrap_or_default()).truncate());
                 }
                 ui.separator();
+                ui.label("F6  Checkpoint     R  Retry     Shift+R  New game");
                 ui.strong("Lua console");
                 ScrollArea::vertical()
                     .stick_to_bottom(true)
@@ -201,7 +226,7 @@ pub(super) fn show(ctx: &Context, ed: &mut Editor) {
             });
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            if !ed.standalone {
+            if !ed.standalone && ed.session.original.is_none() {
                 edit = ui.button("Edit script").clicked();
             }
             retry = ui.button("Restart").clicked();

@@ -16,6 +16,8 @@ cargo run --release --locked -- --open levels/cedar-camp.mini.json
 
 The editor opens on Willow Creek. In **Firefly Crossing**, collect two sparks on the west bank to summon the bridge. Open **Script** to see how the level handles the crossing, a timer and faster movement on sand.
 
+On first launch, follow the highlighted controls to add an object, edit its transform, paint terrain, playtest and save. The guide advances as you work. Use **Back** and **Next** to browse the steps or **Skip onboarding** to dismiss it. Reopen **Quick tour** from the top bar or, in a narrow window, the **File** menu.
+
 ## Editor settings
 
 Open **File > Settings** or press **Ctrl+,** while editing. Preview the editor and Lua font sizes, adjust spacing, or hide the status bar. **Apply** saves these preferences locally for all levels. **Reset defaults** restores the original values in the panel. **Cancel** or **Esc** discards pending changes.
@@ -23,6 +25,16 @@ Open **File > Settings** or press **Ctrl+,** while editing. Preview the editor a
 After you finish or skip the quick tour, MiniEngine asks whether to share usage data. **No thanks** or **Esc** keeps telemetry off. To change your choice later, toggle **Telemetry** under **Privacy** and click **Apply**. Resetting appearance defaults preserves your privacy choice.
 
 If you opt in, MiniEngine sends PostHog an editor launch event and one event the first time you playtest in that session. Events include the engine version and a random ID that changes each session. They exclude level content, scripts and file paths. Standalone games and launches with `--open`, `--play`, `--capture` or `--benchmark` skip telemetry and the prompt.
+
+After ten minutes with the editor in focus across sessions, MiniEngine asks if you'd like to star the project on GitHub. The prompt waits until you finish playtesting. Choose **No thanks** or press **Esc** to dismiss it permanently. MiniEngine saves the timer and your dismissal locally.
+
+## Recover unsaved edits
+
+Every ten seconds while you have unsaved changes, the editor checks for new edits and writes a local recovery draft in the background. The draft includes scripts and embedded assets, even for an untitled level. The editor keeps the asterisk beside the level name until you save or undo your changes.
+
+After an interruption, choose **Recover draft** to open the latest available draft as an unsaved copy. Use **Save** to choose a destination. **Later** keeps the draft available under **File → Recover draft**. **Discard draft** deletes it. A successful manual save, undoing back to the saved state or deliberately discarding changes clears the current draft. Edits since the last completed draft can still be lost.
+
+Drafts live in the `recovery` folder under MiniEngine's local settings directory. On Windows this is `%LOCALAPPDATA%\MiniEngine`. Elsewhere the editor uses `$XDG_CONFIG_HOME/MiniEngine` or `~/.config/MiniEngine`. Each open editor keeps its own draft. Player saves use a separate `progress` folder. Neither is included in level codes.
 
 ## Share a level
 
@@ -34,10 +46,10 @@ Copy the received code and choose **File → Paste level code**. The design open
 
 1. Open a level or start with Willow Creek. For a blank, flat map, choose **File → New level**.
 2. Select **Terrain** above the scene. Drag **Raise** or **Lower** to shape hills and valleys. Adjust **Brush radius** and **Height per stroke**. Repeated strokes build up to three units above or below the starting height. **Flatten** returns the brush area to zero.
-3. Paint **Grass**, **Sand**, **Snow** or **Water**. **Ground** removes a surface. Water levels its banks at zero and blocks movement. Span both banks with a scenery bridge to cross. **Undo** reverts a whole stroke.
+3. Paint **Grass**, **Dirt**, **Sand**, **Snow**, **Ice** or **Water**. **Ground** removes a surface. Water levels its banks at zero and blocks movement. To cross, place a bridge or paint a strip of **Ice** from bank to bank. **Undo** reverts a whole stroke.
 4. Choose **Select** to work with objects. Their Y values are offsets from the ground. Add **Particles** from the library, then choose **Fireflies**, **Petals** or **Rain** under **Effect**. Move and scale the emitter like any other object.
 
-Grass grows in varied tufts with wildflower patches. Sand picks up small stones. Wider streams and ponds gain reeds, rocks and lily pads. These details come from the brush strokes, so you can repaint or erase them without managing extra objects. Scenery bridges keep the crossing clear.
+Grass grows in varied tufts with wildflower patches. Sand picks up small stones. Dirt makes brown, speckled paths. Ice has pale cracks and streaks of reflected sky. Both follow the terrain and allow normal walking. Wider streams and ponds gain reeds, rocks and lily pads. These details come from the brush strokes, so you can repaint or erase them without managing extra objects. Scenery bridges keep the crossing clear.
 
 Use **Terrain size** in the Terrain panel or under **Environment** to set **Width** (12–64 units along X) and **Depth** (12–48 units along Z). Click **Resize terrain** to apply both values. Choose **Fit** to center the map and see the full extent. The default 28 × 19 grid has quarter-unit cells and playable limits of ±13.6 on X and ±9.3 on Z. Each edge keeps a small margin. Growing the map adds space around the center without moving objects or stretching brush strokes. Shrinking crops the outside of the canvas and is blocked if an object would be left outside. **Undo** restores the previous size and paint.
 
@@ -74,12 +86,50 @@ At default size, walk up a **High path** from either end along X, or walk under 
 ## Make a playable level
 
 1. Click a library tile to place it at the center of the view. Start with a Traveler, or give any visible object the **Player** role. Assigning a new player turns the previous one into scenery.
-2. Drag objects across the terrain. Drag or type in the inspector to edit X, Y, Z, yaw, and uniform scale. Use **Snap** for half-unit placement. Select overlapping objects from the hierarchy.
+2. Select one object in the scene or the **Objects** list. Drag the object to move it. Drag the gold ring around its base to rotate it. The white pointer shows which way it faces. Drag either the red or blue cube outward or inward to resize uniformly. Drag the green cube up or down to change height only. **Snap** moves in half-unit steps and rotates in 15° steps. For exact values, type in **Position**, **Rotation** or **Scale** under **Properties**.
 3. Assign **Pickup** to collectibles. Set **Hit radius** on scenery to make a circular obstacle in the XZ plane. A radius of zero allows passage. Water crossings follow the position, rotation, and scale of each visible scenery bridge.
 4. Click **Play** to try the level. Click **Stop** to return to the editor with the original placements and pickups intact. Movement and standalone controls are listed under [Shortcuts](#shortcuts).
-5. Choose **Save** to keep a portable level. To play without the editor, pass the saved path after `--play`. Give the player the compiled executable and the level file.
+5. Choose **Save** to keep a portable level. To play without the editor, pass the starting level after `--play`. Give the player the compiled executable and all linked level files.
 
 ![Amber Pines in standalone play, with a striped OBJ tent embedded in the level](play.png)
+
+## Link levels and save progress
+
+Try [Cedar Trail](../levels/cedar-trail.mini.json) with [Cedar Camp](../levels/cedar-camp.mini.json) in the same folder.
+
+```sh
+cargo run --release --locked -- --play levels/cedar-trail.mini.json
+```
+
+Press **E** at the campfire, collect a spark and press **R** to return to the fire. Follow both sparks east to the sign. Press **E** to enter Cedar Camp. Exit with **Esc** and run the same command again to resume there.
+
+1. Save each area as a separate `.mini.json` file in the same folder. Give each a visible Player at its entrance. Keep the filenames when sharing. A level code contains only one area.
+2. Select a scenery object. Under **Gameplay → On E**, choose **Checkpoint** to save at the player's position or **Exit** to link to another area. For an exit, enter just the filename, such as `cedar-camp.mini.json`. Folder paths are unsupported.
+3. Set **Hint radius** beyond the object's hit radius. Leave the nearby message blank for a default prompt or write your own, including the E key. A custom HUD needs a `{message}` layer for prompts. The nearest hint wins. On a door, the action replaces normal opening.
+4. Test with **Play**. **Stop** returns to the original design, including unsaved edits, and clears test progress. Use `--play` for saves that survive closing the game.
+
+Entering an area starts it from its authored layout and saves a new checkpoint. **F6** replaces the checkpoint during gameplay. **R** restores it or restarts the level if none exists. **Shift+R** asks before clearing progress and returning to the first level. Screen and debugger restart buttons replay the current area from its entrance.
+
+Each starting file path has one local save. Relaunch the same path to resume. Moving the starting file selects a different save. If the starting or saved area's file contents change, or the save is unreadable, the player reports the problem and starts at the beginning. Capture and benchmark runs skip disk saves. Games embedded through `run_game` can save by level content but have no folder for links.
+
+### Carry values between areas in Lua
+
+Use `game.progress` for shared values such as keys, quests or a running score. This example sends the player to camp on E after collecting a spark. Use it on a level with a pickup and no automatic End screen.
+
+```lua
+function update(dt, game)
+    if game.score > 0 and not game.progress.foundSpark then
+        game.progress.foundSpark = true
+        game.checkpoint()
+    elseif game.progress.foundSpark and game.interact then
+        game.transition("cedar-camp.mini.json")
+    end
+end
+```
+
+Scripts in the next area can read `game.progress.foundSpark`. Store up to 128 entries with string keys of 1–64 bytes. Values can be booleans, finite numbers or strings up to 1,024 bytes. Assign `nil` to remove a key. Call `game.checkpoint()`, `game.transition(filename)` or `game.respawn()` on events. The last request in a successful frame wins.
+
+Checkpoints restore the player, collected pickups, door states and movement, tint and visibility changes to placed objects in the current area. Lua locals and objects created by `game.create` start fresh. Use `game.progress` to recreate runtime objects or remember changes when revisiting an area. Pickups and score belong to each area.
 
 ## Customize an object without scripting
 
@@ -158,7 +208,7 @@ The engine calls `update(dt, game)` before movement each frame. `dt` is elapsed 
 | `game.dx`, `game.dz` | Normalized movement input |
 | `game.sprint`, `game.space`, `game.interact` | Shift held, Space held, E just pressed |
 | `game.score`, `game.total` | Pickups collected and total including runtime pickups |
-| `game.surface` | Ground, Grass, Sand, Snow or Water on the terrain below the player |
+| `game.surface` | Ground, Grass, Dirt, Sand, Snow, Ice or Water on the terrain below the player |
 | `game.objects["Name"]` | First object with that name. Shares live fields with the object script’s `this` |
 | `game.hidden[id]` | Write true to disable rendering, collisions and pickups. Write false to restore. Applies to initially visible non-player objects and persists across frames. |
 | `game.x`, `game.z` | Set to teleport inside the level bounds |
@@ -193,8 +243,10 @@ The script environment includes `print`, `math`, `pairs`, `ipairs`, `type`, `tos
 |---|---|
 | Play or stop | F5, or Esc to stop |
 | Move and sprint in play | WASD or arrows, Shift to sprint |
-| Open or close a nearby door in play | E |
-| Restart or exit the standalone player | R or Esc |
+| Use a door, checkpoint or exit | E |
+| Set or restore a checkpoint in play | F6 or R |
+| Clear progress and start over after confirmation | Shift+R |
+| Exit the standalone player | Esc |
 | Debug console in play | F3 |
 | Save | Ctrl+S |
 | Pan and zoom | Right or middle drag and scroll |

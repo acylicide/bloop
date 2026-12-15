@@ -135,7 +135,10 @@ pub struct Mixer {
 impl Mixer {
     fn run(&mut self, bank: &Sound, request: Request) -> Result<(), String> {
         match request {
-            Request::Reset => self.voices.clear(),
+            Request::Reset => {
+                self.voices.clear();
+                self.cache.clear();
+            }
             Request::Stop(name) => self.voices.retain(|(n, _)| n != &name),
             Request::Play(name, looping) => {
                 if self.device.is_none() {
@@ -147,7 +150,7 @@ impl Mixer {
                 if self.voices.len() >= 16 {
                     return Ok(());
                 }
-                // The bank is fixed for the duration of a play session.
+                // Reset clears this bank when the player enters another area.
                 let samples = if self.playing {
                     if !self.cache.contains_key(&name) {
                         self.cache

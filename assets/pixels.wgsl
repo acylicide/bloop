@@ -63,6 +63,8 @@ fn fragment(in:VertexOutput)->@location(0) vec4<f32>{
     let uv=(pixel+0.5)/dims;
     let origin=vec2<i32>(pixel)*2;
     let a=sample_at(origin);
+    // Editor geometry keeps a crisp one-pixel silhouette in all lighting.
+    if abs(a.a-0.25)<0.01 {return vec4(a.rgb,1.);}
     let b=sample_at(origin+vec2(1,0));
     let c=sample_at(origin+vec2(0,1));
     let d=sample_at(origin+vec2(1,1));
@@ -79,6 +81,7 @@ fn fragment(in:VertexOutput)->@location(0) vec4<f32>{
     let dirs=array<vec2<i32>,4>(vec2(2,0),vec2(0,2),vec2(-2,0),vec2(0,-2));
     for(var i=0u;i<4u;i++) {
         let q=sample_at(origin+dirs[i]);
+        if abs(q.a-0.25)<0.01 {return vec4(0.012,0.016,0.028,1.);}
         surround+=q.rgb*0.25;
         neighbor=min(neighbor,q.a);
         let id=sample_at(origin+dirs[i]*3).a;

@@ -14,6 +14,7 @@ struct Corner {
     path: f32,
     depth: f32,
     snow: f32,
+    soil_ice: f32,
     narrow: bool,
 }
 
@@ -98,6 +99,15 @@ impl Field {
                     normal,
                     path,
                     snow: cells.iter().filter(|&&s| s == Surface::Snow).count() as f32 * 0.25,
+                    // Signed coverage feathers the two paints into bare ground.
+                    soil_ice: cells
+                        .iter()
+                        .map(|s| match s {
+                            Surface::Dirt => 0.25,
+                            Surface::Ice => -0.25,
+                            _ => 0.,
+                        })
+                        .sum(),
                     narrow: wet.iter().any(|w| *w) && !wet.iter().all(|w| *w),
                     depth: if wet.iter().all(|w| *w) { 1.5 } else { 0. },
                 });
@@ -191,9 +201,13 @@ impl Field {
                     }
                     continue;
                 }
-                // Studio's grid only covers the unpainted floor. Green marks
-                // where the shader should keep the grid instead of grass/sand.
-                let grid = f32::from(!matches!(tile, Surface::Sand | Surface::Grass));
+                let grid = f32::from(matches!(tile, Surface::Ground | Surface::Bare));
+                let kind = match tile {
+                    Surface::Snow => SNOW,
+                    Surface::Dirt => DIRT,
+                    Surface::Ice => ICE,
+                    _ => GROUND,
+                };
                 let ids = quad.map(|(pos, c)| {
                     if water {
                         // Vertex red stores normalized distance to the nearest
@@ -213,8 +227,8 @@ impl Field {
                         ground.vertex(
                             pos,
                             c.normal,
-                            vec3(1. - c.snow, grid, 1.),
-                            if tile == Surface::Snow { SNOW } else { GROUND },
+                            vec3(1. - c.snow, grid, 1. - c.soil_ice),
+                            kind,
                             c.path,
                         )
                     }
@@ -411,6 +425,8 @@ fn bank(m: &mut Batch, a: Vec3, b: Vec3, surface: Surface) {
     let normal = Vec3::Y.cross(b - a).normalize();
     let edge = match surface {
         Surface::Sand => 0xdba767,
+        Surface::Dirt => 0x965b39,
+        Surface::Ice => 0x9adef8,
         Surface::Snow => 0xdceaf3,
         _ => 0x719643,
     };
@@ -466,6 +482,10 @@ mod tests {
         assert!(vertices(&field.mesh(&[]).0).any(|(_, kind, _)| kind == GRASS));
         paint(&mut field, dot, 0.2, Surface::Sand);
         assert!(vertices(&field.mesh(&[]).0).any(|(_, kind, d)| kind == GROUND && d < 0.));
+        for (surface, material) in [(Surface::Dirt, DIRT), (Surface::Ice, ICE)] {
+            paint(&mut field, dot, 0.2, surface);
+            assert!(vertices(&field.mesh(&[]).0).any(|(_, kind, _)| kind == material));
+        }
         paint(&mut field, dot, 0.2, Surface::Water);
         let (mesh, decor) = field.mesh(&[]);
         assert!(decor.is_none());

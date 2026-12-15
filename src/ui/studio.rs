@@ -416,6 +416,7 @@ pub(super) fn overlay(ui: &mut Ui, ed: &mut Editor) {
             return;
         };
         if ed.problem.is_some()
+            || ed.session.confirm_reset
             || ed.confirm.is_some()
             || (play.script_error.is_some() && !play.error_dismissed)
         {

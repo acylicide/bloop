@@ -25,12 +25,17 @@ The editor opens **Willow Creek**. Click **Play** to explore it, and **Stop** to
 
 Open [Cedar Camp](levels/cedar-camp.mini.json) to edit the cabin pictured above, or explore [Amber Pines](levels/amber-pines.mini.json) to see an imported OBJ tent.
 
+Start [Cedar Trail](levels/cedar-trail.mini.json) and press **E** at the campfire to set a checkpoint. Follow the sparks east and press **E** at the sign to enter Cedar Camp. Keep both files together. Run the same `--play` command again to resume.
+
 ```sh
 cargo run --release --locked -- --open levels/cedar-camp.mini.json
 cargo run --release --locked -- --play levels/firefly-crossing.mini.json
+cargo run --release --locked -- --play levels/cedar-trail.mini.json
 ```
 
 ## Documentation
+
+[Link levels and save progress](docs/guide.md#link-levels-and-save-progress) · [Recover unsaved edits](docs/guide.md#recover-unsaved-edits)
 
 [Editor guide](docs/guide.md) · [Lua scripting](docs/guide.md#script-a-mechanic) · [Shortcuts](docs/guide.md#shortcuts) · [Assets](docs/guide.md#asset-support) · [Development](docs/guide.md#performance-and-checks)
 

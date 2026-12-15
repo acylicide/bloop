@@ -1,0 +1,345 @@
+{
+  "version": 1,
+  "name": "Cedar Trail",
+  "terrain": "Meadow",
+  "light": "Sunset",
+  "wind": 0.65,
+  "haze": 0.55,
+  "beams": 0.7,
+  "assets": [],
+  "objects": [
+    {
+      "name": "Traveler",
+      "kind": "Traveler",
+      "role": "Player",
+      "position": [
+        -2.35,
+        0,
+        1.5
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "name": "Rest here",
+      "kind": "Campfire",
+      "role": "Scenery",
+      "position": [
+        -3,
+        0,
+        0
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0.61,
+      "visible": true,
+      "settings": {
+        "interaction": "Checkpoint",
+        "message": "E  Save here    •    Follow the sparks east to Cedar Camp",
+        "message_radius": 2.2
+      }
+    },
+    {
+      "name": "Cedar Camp",
+      "kind": "Sign",
+      "role": "Scenery",
+      "position": [
+        3,
+        0,
+        0
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0.24,
+      "visible": true,
+      "settings": {
+        "interaction": "Exit",
+        "destination": "cedar-camp.mini.json",
+        "message": "E  Enter Cedar Camp",
+        "message_radius": 2.2
+      }
+    },
+    {
+      "name": "West spark",
+      "kind": "Spark",
+      "role": "Pickup",
+      "position": [
+        -1,
+        0,
+        1.5
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "name": "East spark",
+      "kind": "Spark",
+      "role": "Pickup",
+      "position": [
+        1,
+        0,
+        1.5
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "name": "Log",
+      "kind": "CampLog",
+      "role": "Scenery",
+      "position": [
+        -4.6,
+        0,
+        -0.6
+      ],
+      "yaw": 55,
+      "scale": 1,
+      "radius": 0.24,
+      "visible": true
+    },
+    {
+      "name": "Log",
+      "kind": "CampLog",
+      "role": "Scenery",
+      "position": [
+        -3,
+        0,
+        -1.6
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0.24,
+      "visible": true
+    },
+    {
+      "name": "Wood pile",
+      "kind": "Firewood",
+      "role": "Scenery",
+      "position": [
+        -1.7,
+        0,
+        -0.6
+      ],
+      "yaw": -24,
+      "scale": 0.85,
+      "radius": 0.4,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        -6,
+        0,
+        -1
+      ],
+      "yaw": 0,
+      "scale": 1.1,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        -5,
+        0,
+        -3
+      ],
+      "yaw": 0,
+      "scale": 0.9,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        -3,
+        0,
+        -4
+      ],
+      "yaw": 0,
+      "scale": 1.1,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        -1.4,
+        0,
+        -3.6
+      ],
+      "yaw": 0,
+      "scale": 0.7,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        1,
+        0,
+        -4
+      ],
+      "yaw": 0,
+      "scale": 1.1,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        2.5,
+        0,
+        -3
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        4,
+        0,
+        -2
+      ],
+      "yaw": 0,
+      "scale": 0.85,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        5,
+        0,
+        0.3
+      ],
+      "yaw": 0,
+      "scale": 1.15,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        6,
+        0,
+        2
+      ],
+      "yaw": 0,
+      "scale": 0.75,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Pine",
+      "kind": "Pine",
+      "role": "Scenery",
+      "position": [
+        -6,
+        0,
+        2
+      ],
+      "yaw": 0,
+      "scale": 0.85,
+      "radius": 0.34,
+      "visible": true
+    },
+    {
+      "name": "Lavender",
+      "kind": "Lavender",
+      "role": "Scenery",
+      "position": [
+        3.8,
+        0,
+        0.4
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "name": "Lavender",
+      "kind": "Lavender",
+      "role": "Scenery",
+      "position": [
+        -5,
+        0,
+        1.2
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "name": "Lavender",
+      "kind": "Lavender",
+      "role": "Scenery",
+      "position": [
+        -2,
+        0,
+        3.8
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "name": "Lavender",
+      "kind": "Lavender",
+      "role": "Scenery",
+      "position": [
+        3.6,
+        0,
+        3
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0,
+      "visible": true
+    },
+    {
+      "name": "Lavender",
+      "kind": "Lavender",
+      "role": "Scenery",
+      "position": [
+        0.3,
+        0,
+        -1.5
+      ],
+      "yaw": 0,
+      "scale": 1,
+      "radius": 0,
+      "visible": true
+    }
+  ]
+}

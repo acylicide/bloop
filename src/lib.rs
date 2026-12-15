@@ -3,11 +3,14 @@ mod editor;
 mod files;
 mod forest;
 mod geometry;
+mod gizmo;
 mod icons;
 mod import;
 mod land;
 mod level;
+mod progress;
 mod props;
+mod recovery;
 mod render;
 mod rocks;
 mod screens;
@@ -74,7 +77,14 @@ fn run(title: &str, embedded: Option<&[u8]>) -> ExitCode {
     .insert_non_send_resource(sound::Mixer::default())
     .add_systems(
         Update,
-        (files::files, editor::simulate, sound::output).chain(),
+        (
+            files::files,
+            recovery::update,
+            editor::simulate,
+            progress::update,
+            sound::output,
+        )
+            .chain(),
     )
     .add_systems(EguiPrimaryContextPass, ui::draw);
 
@@ -95,7 +105,30 @@ fn run(title: &str, embedded: Option<&[u8]>) -> ExitCode {
         Ok(editor::Editor::default())
     };
     match editor {
-        Ok(editor) => {
+        Ok(mut editor) => {
+            if editor.standalone && !bench && capture.is_none() {
+                let result = ui::config_dir()
+                    .ok_or_else(|| "No local configuration folder.".to_owned())
+                    .and_then(|dir| {
+                        editor.enable_progress(
+                            &dir,
+                            &mut app.world_mut().resource_mut::<Assets<Mesh>>(),
+                        )
+                    });
+                if let Err(e) = result {
+                    editor.problem = Some(format!(
+                        "Could not load progress\n{e}\nStarting at the first level."
+                    ));
+                }
+            }
+            let recovery = if !editor.standalone && !bench && capture.is_none() {
+                ui::config_dir()
+                    .map(|dir| recovery::Recovery::new(&dir))
+                    .unwrap_or_default()
+            } else {
+                default()
+            };
+            app.insert_resource(recovery);
             app.insert_resource(editor);
         }
         Err(error) => {

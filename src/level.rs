@@ -9,6 +9,9 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+mod checkpoint;
+pub use checkpoint::Checkpoint;
+
 const SWING_CENTER: Vec2 = vec2(2.185, 0.32);
 const SWING_HALF_SIZE: Vec2 = vec2(0.88, 0.53);
 
@@ -243,6 +246,14 @@ pub enum Effect {
     Rain,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub enum Interaction {
+    #[default]
+    None,
+    Checkpoint,
+    Exit,
+}
+
 // Keep settings when switching roles, including on objects from older levels.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(default)]
@@ -259,6 +270,8 @@ pub struct ObjectSettings {
     pub bob_height: f32,
     pub message: String,
     pub message_radius: f32,
+    pub interaction: Interaction,
+    pub destination: String,
 }
 
 impl Default for ObjectSettings {
@@ -276,6 +289,8 @@ impl Default for ObjectSettings {
             bob_height: 0.13,
             message: String::new(),
             message_radius: 2.,
+            interaction: Interaction::None,
+            destination: String::new(),
         }
     }
 }
@@ -293,6 +308,7 @@ impl ObjectSettings {
             && (0.1..=10.).contains(&self.pickup_radius)
             && (0.0..=2.).contains(&self.bob_height)
             && self.message.chars().count() <= 160
+            && self.destination.chars().count() <= 255
             && (0.1..=10.).contains(&self.message_radius)
     }
 }
@@ -402,7 +418,10 @@ impl Object {
         }
     }
     pub fn hint_range(&self) -> f32 {
-        if self.role == Role::Scenery && !self.settings.message.trim().is_empty() {
+        if self.role == Role::Scenery
+            && (self.settings.interaction != Interaction::None
+                || !self.settings.message.trim().is_empty())
+        {
             self.settings.message_radius
         } else {
             0.
@@ -784,6 +803,9 @@ impl Object {
 }
 
 pub struct Play {
+    pub progress: crate::progress::Values,
+    pub travel: Option<crate::progress::Request>,
+    pub notice: Option<(&'static str, f32)>,
     pub scene: Option<Level>,
     pub phase: Phase,
     pub sounds: Vec<Request>,
@@ -831,6 +853,9 @@ impl Play {
         let falls: Vec<_> = Falls::active(level, None).collect();
         let field = Field::with_falls(level, &falls);
         let mut game = Self {
+            progress: default(),
+            travel: None,
+            notice: None,
             scene: script.as_ref().map(|_| level.clone()),
             phase: Phase::Start,
             sounds: vec![Request::Reset],
@@ -1090,6 +1115,21 @@ impl Play {
             }
         }
         if input.interact
+            && self.travel.is_none()
+            && (self.script_error.is_none() || self.error_dismissed)
+            && let Some(i) = self.hint_in_reach(scene.as_ref().unwrap_or(source))
+        {
+            let settings = &scene.as_ref().unwrap_or(source).objects[i].settings;
+            self.travel = match settings.interaction {
+                Interaction::None => None,
+                Interaction::Checkpoint => Some(crate::progress::Request::Checkpoint),
+                Interaction::Exit => {
+                    Some(crate::progress::Request::Go(settings.destination.clone()))
+                }
+            };
+        }
+        if input.interact
+            && self.travel.is_none()
             && let Some(i) = self.door_in_reach(scene.as_ref().unwrap_or(source))
         {
             let door = &mut scene.get_or_insert_with(|| source.clone()).objects[i];
@@ -1129,13 +1169,26 @@ impl Play {
     }
     pub fn hud_message<'a>(&'a self, level: &'a Level) -> &'a str {
         let level = self.scene.as_ref().unwrap_or(level);
+        if let Some((text, _)) = self.notice {
+            return text;
+        }
         if !self.message.is_empty() {
             return &self.message;
         }
         self.pickup_notice
             .map(|(i, _)| i)
             .or(self.nearby_hint)
-            .map(|i| level.objects[i].settings.message.as_str())
+            .map(|i| {
+                let o = &level.objects[i];
+                if o.role == Role::Scenery && o.settings.message.trim().is_empty() {
+                    match o.settings.interaction {
+                        Interaction::Checkpoint => return "E  Save checkpoint",
+                        Interaction::Exit => return "E  Enter next area",
+                        Interaction::None => {}
+                    }
+                }
+                o.settings.message.as_str()
+            })
             .or_else(|| {
                 self.nearby_door.map(|i| {
                     let door = &level.objects[i];
@@ -1156,6 +1209,7 @@ impl Play {
             .filter_map(|i| {
                 let o = &level.objects[i];
                 if o.kind != Kind::Door
+                    || o.settings.interaction != Interaction::None
                     || o.role != Role::Scenery
                     || self.hidden[i]
                     || !self.same_layer(o)
@@ -1227,7 +1281,10 @@ impl Play {
             }
         }
         self.nearby_door = self.door_in_reach(level);
-        self.nearby_hint = None;
+        self.nearby_hint = self.hint_in_reach(level);
+    }
+    fn hint_in_reach(&self, level: &Level) -> Option<usize> {
+        let mut hint = None;
         let mut closest = f32::INFINITY;
         for i in self.grid.near(self.pos) {
             let o = &level.objects[i];
@@ -1238,9 +1295,10 @@ impl Play {
             let distance = o.distance_sq(self.pos);
             if distance < closest && distance < range.powi(2) {
                 closest = distance;
-                self.nearby_hint = Some(i);
+                hint = Some(i);
             }
         }
+        hint
     }
     fn same_layer(&self, o: &Object) -> bool {
         (self.floor - self.ground(o.pos()) - o.position[1]).abs() < 1.45

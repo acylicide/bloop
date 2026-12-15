@@ -21,6 +21,8 @@ pub enum Action {
     Demo,
     Open(Option<PathBuf>),
     Save(bool),
+    FindDraft,
+    Recover(PathBuf),
     CopyCode,
     PasteCode,
     Import(Option<PathBuf>),
@@ -31,7 +33,12 @@ impl Action {
     pub fn replaces_level(&self) -> bool {
         matches!(
             self,
-            Self::New | Self::Demo | Self::Open(_) | Self::PasteCode | Self::Exit
+            Self::New
+                | Self::Demo
+                | Self::Open(_)
+                | Self::PasteCode
+                | Self::Recover(_)
+                | Self::Exit
         )
     }
 }
@@ -43,6 +50,7 @@ enum Response {
     Cancelled,
     Code(String),
     Shared(Level, Vec<Decoded>),
+    Recovered(Level, Vec<Decoded>),
 }
 type Job = Result<Response, String>;
 const LEVEL_LIMIT: u64 = 64 * 1024 * 1024;
@@ -86,7 +94,7 @@ fn decode_code(text: &str) -> Job {
     let (level, decoded) = decode_level(&data)?;
     Ok(Response::Shared(level, decoded))
 }
-fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     let len = path.metadata().map_err(|e| e.to_string())?.len();
     if len > limit {
         return Err(format!("File exceeds {} MiB", limit >> 20));
@@ -99,15 +107,19 @@ fn extension(path: &Path) -> String {
         .to_string_lossy()
         .to_ascii_lowercase()
 }
-fn save(path: &Path, level: &Level) -> Result<(), String> {
+pub(crate) fn save(path: &Path, level: &Level) -> Result<(), String> {
     level.validate()?;
     let data = serde_json::to_vec_pretty(level).map_err(|e| e.to_string())?;
     if data.len() as u64 > LEVEL_LIMIT {
         return Err("Level exceeds 64 MiB".into());
     }
+    atomic_write(path, &data)
+}
+
+pub(crate) fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))
         .map_err(|e| e.to_string())?;
-    tmp.write_all(&data)
+    tmp.write_all(data)
         .and_then(|_| tmp.as_file().sync_all())
         .map_err(|e| e.to_string())?;
     tmp.persist(path).map_err(|e| e.to_string())?;
@@ -142,24 +154,28 @@ fn attach(level: &mut Level, decoded: Vec<Decoded>, meshes: &mut Assets<Mesh>) {
 }
 
 pub fn load(path: PathBuf, meshes: &mut Assets<Mesh>, standalone: bool) -> Result<Editor, String> {
-    let Response::Opened(path, level, decoded) = open(path)? else {
-        unreachable!()
-    };
-    launch(level, decoded, meshes, Some(path), standalone)
+    let data = read(&path, LEVEL_LIMIT)?;
+    launch(&data, meshes, Some(path), standalone)
 }
 
 pub fn load_embedded(data: &[u8], meshes: &mut Assets<Mesh>) -> Result<Editor, String> {
-    let (level, decoded) = decode_level(data)?;
-    launch(level, decoded, meshes, None, true)
+    launch(data, meshes, None, true)
+}
+
+pub(crate) fn area(path: &Path, meshes: &mut Assets<Mesh>) -> Result<(Level, u64), String> {
+    let data = read(path, LEVEL_LIMIT)?;
+    let (mut level, decoded) = decode_level(&data)?;
+    attach(&mut level, decoded, meshes);
+    Ok((level, crate::progress::fingerprint(&data)))
 }
 
 fn launch(
-    mut level: Level,
-    decoded: Vec<Decoded>,
+    data: &[u8],
     meshes: &mut Assets<Mesh>,
     path: Option<PathBuf>,
     standalone: bool,
 ) -> Result<Editor, String> {
+    let (mut level, decoded) = decode_level(data)?;
     attach(&mut level, decoded, meshes);
     let mut ed = Editor::new(level, path);
     if standalone {
@@ -168,6 +184,7 @@ fn launch(
             return Err("This level needs a visible Player to play.".into());
         }
         ed.standalone = true;
+        ed.session.entry_version = crate::progress::fingerprint(data);
     }
     Ok(ed)
 }
@@ -176,6 +193,10 @@ fn run(action: Action, level: Level, path: Option<PathBuf>) -> Job {
     let dialog = || rfd::FileDialog::new().add_filter("MiniEngine level", &["json"]);
     match action {
         Action::CopyCode => return encode_code(&level).map(Response::Code),
+        Action::Recover(path) => {
+            let (level, decoded) = decode_level(&read(&path, LEVEL_LIMIT)?)?;
+            return Ok(Response::Recovered(level, decoded));
+        }
         Action::Open(path) => {
             if let Some(path) = path.or_else(|| dialog().pick_file()) {
                 return open(path);
@@ -271,8 +292,8 @@ pub fn files(
     mut clipboard: ResMut<bevy_egui::EguiClipboard>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut drops: MessageReader<FileDragAndDrop>,
-    mut close: MessageReader<WindowCloseRequested>,
-    mut exit: MessageWriter<AppExit>,
+    (mut close, mut exit): (MessageReader<WindowCloseRequested>, MessageWriter<AppExit>),
+    mut recovery: ResMut<crate::recovery::Recovery>,
 ) {
     let ed = &mut *editor;
     if close.read().next().is_some() {
@@ -315,11 +336,15 @@ pub fn files(
             }
             Ok(Response::Opened(path, mut level, decoded)) => {
                 attach(&mut level, decoded, &mut meshes);
+                recovery.clear();
                 *ed = Editor::new(level, Some(path));
                 ed.status = "Level opened".into();
             }
             Ok(Response::Saved(path, level)) => {
                 ed.saved(path, level);
+                if !ed.dirty() {
+                    recovery.clear();
+                }
                 ed.status = "Level saved".into();
             }
             Ok(Response::Code(code)) => {
@@ -334,8 +359,15 @@ pub fn files(
             }
             Ok(Response::Shared(mut level, decoded)) => {
                 attach(&mut level, decoded, &mut meshes);
+                recovery.clear();
                 *ed = Editor::from_code(level);
                 ed.status = "Shared level opened. Save to keep a copy.".into();
+            }
+            Ok(Response::Recovered(mut level, decoded)) => {
+                attach(&mut level, decoded, &mut meshes);
+                recovery.adopt();
+                *ed = Editor::from_code(level);
+                ed.status = "Draft recovered. Save to choose a level file.".into();
             }
             Ok(Response::Cancelled) => ed.status = "Ready".into(),
             Err(e) => {
@@ -349,13 +381,29 @@ pub fn files(
     };
     match action {
         Action::Exit => {
+            recovery.clear();
             exit.write(AppExit::Success);
         }
-        Action::New => *ed = Editor::new(Level::empty(), None),
-        Action::Demo => *ed = Editor::default(),
+        Action::New | Action::Demo => {
+            recovery.clear();
+            *ed = if matches!(action, Action::Demo) {
+                Editor::default()
+            } else {
+                Editor::new(Level::empty(), None)
+            };
+        }
+        Action::FindDraft => {
+            recovery.find();
+            if !recovery.prompting {
+                ed.problem = Some(
+                    "No draft to recover\nNo unsaved drafts from previous sessions were found."
+                        .into(),
+                );
+            }
+        }
         _ => {
             let (tx, rx) = mpsc::channel();
-            let level = ed.level.clone();
+            let level = ed.design().clone();
             let path = ed.path.clone();
             ed.busy = true;
             ed.status = "Working…".into();
@@ -364,6 +412,7 @@ pub fn files(
             thread::spawn(move || {
                 let heading = match &action {
                     Action::Open(_) => "Could not open level",
+                    Action::Recover(_) => "Could not recover draft",
                     Action::Save(_) => "Could not save level",
                     Action::Sound(_) => "Could not import sound",
                     Action::Import(_) => "Could not import asset",

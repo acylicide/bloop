@@ -1,10 +1,13 @@
 mod debug;
 mod settings;
 mod studio;
+mod support;
 mod telemetry;
+mod tour;
 use crate::{
     editor::{Editor, Shelf},
     files::Action,
+    gizmo::Grip,
     icons::*,
     level::*,
     render::Canvas,
@@ -17,6 +20,8 @@ use crate::{
 use bevy::prelude::{Res, ResMut, Result};
 use bevy_egui::{EguiContexts, egui::*};
 use settings::Settings;
+pub(crate) use settings::config_dir;
+pub use tour::Tour;
 
 const PANEL: Color32 = Color32::from_rgb(20, 20, 22);
 const BAR: Color32 = Color32::from_rgb(14, 14, 16);
@@ -26,110 +31,6 @@ const HOVER: Color32 = Color32::from_rgb(60, 60, 65);
 const ACTIVE: Color32 = Color32::from_rgb(76, 76, 82);
 pub const WHITE: Color32 = Color32::from_rgb(249, 249, 250);
 const MUTED: Color32 = Color32::from_rgb(193, 193, 199);
-
-pub struct Tour {
-    normal_launch: bool,
-    marker: Option<std::path::PathBuf>,
-    step: Option<usize>,
-}
-
-impl Default for Tour {
-    fn default() -> Self {
-        let marker = settings::config_dir().map(|dir| dir.join("tour-v1"));
-        let launch = std::env::args_os().any(|a| {
-            matches!(
-                a.to_str(),
-                Some("--open" | "--play" | "--capture" | "--benchmark")
-            )
-        });
-        let show = !launch && !marker.as_ref().is_some_and(|p| p.exists());
-        Self {
-            normal_launch: !launch,
-            marker,
-            step: show.then_some(0),
-        }
-    }
-}
-
-impl Tour {
-    fn show(&mut self, ctx: &Context) {
-        let Some(step) = self.step else { return };
-        let pages = [
-            (
-                Kind::Mushroom,
-                "Add your first object",
-                "Click a tile in Add objects below the scene. The object appears in the center of your view. Drag it into place.",
-            ),
-            (
-                Kind::Sign,
-                "Find and edit objects",
-                "Double-click a name in Objects to center the view. Change its size or role in Properties on the right. Click Undo to take back a change.",
-            ),
-            (
-                Kind::Traveler,
-                "Try your level",
-                "Click Play to try your level and walk around with WASD. Click Stop to come back, then Save to keep your work.",
-            ),
-        ];
-        let (kind, heading, body) = pages[step];
-        let last = step + 1 == pages.len();
-        let response = Modal::new(Id::new("quick-tour"))
-            .frame(bar(PANEL, 24, 22).corner_radius(18))
-            .show(ctx, |ui| {
-                ui.set_width(374.);
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(56.), Sense::hover());
-                    ui.painter().rect_filled(r, 12, FIELD);
-                    icon(ui.painter(), r.center(), kind, 4.);
-                    ui.add_space(4.);
-                    ui.vertical(|ui| {
-                        ui.colored_label(
-                            WHITE,
-                            format!("Quick tour    {} / {}", step + 1, pages.len()),
-                        );
-                        ui.heading(heading);
-                    });
-                });
-                ui.add_space(6.);
-                ui.label(RichText::new(body).size(15.).color(MUTED));
-                ui.add_space(10.);
-                ui.horizontal(|ui| {
-                    if plain(ui, "Skip tour").clicked() {
-                        self.step = None;
-                    }
-                    right(ui, |ui| {
-                        if ui
-                            .add_sized(
-                                [100., 34.],
-                                Button::new(
-                                    RichText::new(if last { "Start editing" } else { "Next" })
-                                        .color(FIELD),
-                                )
-                                .fill(WHITE),
-                            )
-                            .clicked()
-                        {
-                            self.step = (!last).then_some(step + 1);
-                        }
-                        if step > 0 && plain(ui, "Back").clicked() {
-                            self.step = Some(step - 1);
-                        }
-                    });
-                });
-            });
-        if response.should_close() {
-            self.step = None;
-        }
-        if self.step.is_none()
-            && let Some(path) = &self.marker
-            && let Some(dir) = path.parent()
-            && let Err(err) =
-                std::fs::create_dir_all(dir).and_then(|_| std::fs::write(path, b"seen"))
-        {
-            bevy::log::warn!("Could not save tour preference: {err}");
-        }
-    }
-}
 
 fn style(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
@@ -274,6 +175,7 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                             ("Open…           Ctrl+O", Action::Open(None)),
                             ("Save                Ctrl+S", Action::Save(false)),
                             ("Save as…", Action::Save(true)),
+                            ("Recover draft…", Action::FindDraft),
                             ("Copy level code", Action::CopyCode),
                             ("Paste level code", Action::PasteCode),
                             ("Import asset…", Action::Import(None)),
@@ -285,6 +187,10 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                             }
                         }
                         ui.separator();
+                        if ctx.content_rect().width() < 1080. && ui.button("Quick tour").clicked() {
+                            tour.start(ed);
+                            ui.close();
+                        }
                         if ui.button("Settings     Ctrl+,").clicked() {
                             settings.open = true;
                             ui.close();
@@ -319,6 +225,7 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                 );
                 let center = ui.max_rect().center();
                 let r = Rect::from_center_size(center, vec2(98., 32.));
+                tour.play = r;
                 if ui
                     .put(
                         r,
@@ -354,16 +261,16 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                             );
                         }
                     } else {
-                        if ui
+                        let save = ui
                             .add_sized([78., 32.], Button::new("Save").corner_radius(11))
-                            .on_hover_text("Save level   Ctrl+S")
-                            .clicked()
-                        {
+                            .on_hover_text("Save level   Ctrl+S");
+                        tour.save = save.rect;
+                        if save.clicked() {
                             ed.action(Action::Save(false));
                         }
                         if ctx.content_rect().width() >= 1080. && plain(ui, "Quick tour").clicked()
                         {
-                            tour.step = Some(0);
+                            tour.start(ed);
                         }
                         if header_button(ui, "Script", CODE, ed.scripting, true) {
                             ed.scripting = !ed.scripting || ed.object_script;
@@ -395,11 +302,27 @@ fn status(ctx: &Context, ed: &Editor) {
             ui.horizontal_centered(|ui| {
                 let size = TextStyle::Body.resolve(ui.style()).size - 2.;
                 let text = if ed.play.is_some() {
-                    "WASD   Move      Shift   Sprint      Esc   Stop"
+                    "WASD   Move     E   Use     F6   Save     R   Retry     Esc   Stop"
                 } else if ed.designer.open {
                     "Drag a layer to move it    ·    Esc to return"
                 } else if ed.brush.is_some() {
                     "Drag to paint    ·    Esc to select objects"
+                } else if let (Some(grip), Some(i)) = (ed.gizmo_hover, ed.selected.only()) {
+                    let obj = &ed.level.objects[i];
+                    match grip {
+                        Grip::Yaw => &format!(
+                            "Rotation  {:.0}°    ·    Drag around the gold ring",
+                            obj.yaw
+                        ),
+                        Grip::Height => &format!(
+                            "Height  {:.2}×    ·    Drag up or down",
+                            obj.settings.height
+                        ),
+                        Grip::ScaleLeft | Grip::ScaleRight => &format!(
+                            "Scale  {:.2}×    ·    Drag toward or away from the center",
+                            obj.scale
+                        ),
+                    }
                 } else {
                     &ed.status
                 };
@@ -868,6 +791,8 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
                     Role::Scenery => {
                         obj.radius = defaults.radius;
                         settings.message_radius = defaults.settings.message_radius;
+                        settings.interaction = Interaction::None;
+                        settings.destination.clear();
                         settings.message.clear();
                     }
                     Role::Pickup => {
@@ -920,6 +845,31 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
                     "The orange outline includes room for the player. Set to zero to walk through.",
                 ),
             };
+            object_choice(
+                ui,
+                "On E",
+                &mut settings.interaction,
+                &[
+                    Interaction::None,
+                    Interaction::Checkpoint,
+                    Interaction::Exit,
+                ],
+            );
+            if settings.interaction == Interaction::Exit {
+                ui.colored_label(MUTED, "Destination in this folder");
+                ui.add(
+                    TextEdit::singleline(&mut settings.destination)
+                        .char_limit(255)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("cave.mini.json"),
+                );
+                if !crate::progress::valid_name(&settings.destination) {
+                    ui.colored_label(
+                        Color32::LIGHT_YELLOW,
+                        "Use a .mini.json filename without folders.",
+                    );
+                }
+            }
             ui.colored_label(MUTED, "Message when nearby");
         }
         Role::Pickup => {
@@ -949,8 +899,10 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
                 "Try “Follow the river”"
             }),
     )
-    .on_hover_text("Optional. Leave blank for no message. Script messages take priority.");
-    if obj.role == Role::Scenery && !settings.message.trim().is_empty() {
+    .on_hover_text("Optional. Leave blank for the default prompt on checkpoints and exits. Script messages take priority.");
+    if obj.role == Role::Scenery
+        && (!settings.message.trim().is_empty() || settings.interaction != Interaction::None)
+    {
         number(
             ui,
             "Hint radius",
@@ -982,7 +934,8 @@ fn object_actions(ui: &mut Ui, ed: &mut Editor) {
     });
 }
 
-fn inspector(ctx: &Context, ed: &mut Editor) {
+fn inspector(ctx: &Context, ed: &mut Editor) -> Rect {
+    let mut highlight = Rect::NOTHING;
     SidePanel::right("details")
         .resizable(true)
         .default_width(260.)
@@ -1010,7 +963,7 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                     if ed.brush.is_some() {
                         terrain_size(ui, ed);
                         ui.add_space(4.);
-                        brush_panel(ui, ed);
+                        highlight = brush_panel(ui, ed);
                     } else if ed.selected.ids.len() > 1 {
                         ui.heading(format!("{} objects", ed.selected.ids.len()));
                         ui.colored_label(MUTED, "Drag or use arrow keys to move.");
@@ -1068,12 +1021,15 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                                 );
                             }
                         });
-                        number(ui, "Rotation °", &mut obj.yaw, -360.0..=360., 1.);
-                        number(ui, "Scale", &mut obj.scale, 0.05..=10., 0.02);
-                        number(ui, "Height ×", &mut obj.settings.height, 0.1..=5., 0.02)
+                        let rotation = number(ui, "Rotation °", &mut obj.yaw, -360.0..=360., 1.)
+                            .on_hover_text("Drag the gold ring in the scene or type an angle in degrees.");
+                        let scale = number(ui, "Scale", &mut obj.scale, 0.05..=10., 0.02)
+                            .on_hover_text("Drag the red or blue cube to resize uniformly, or type a size multiplier.");
+                        let height = number(ui, "Height ×", &mut obj.settings.height, 0.1..=5., 0.02)
                             .on_hover_text(
-                                "Stretch vertically without changing width or hit radius.",
+                                "Drag the green cube to stretch vertically without changing width or hit radius.",
                             );
+                        highlight = rotation.rect.union(scale.rect).union(height.rect).expand(4.).intersect(ui.clip_rect());
                         if obj.kind.modular() || obj.kind.is_rock() || matches!(obj.kind, Kind::Bridge | Kind::Cube) {
                             ui.horizontal(|ui| {
                                 ui.label("Extra sections");
@@ -1163,7 +1119,9 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                             ui.colored_label(MUTED, name);
                             right(ui, |ui| {
                                 ui.spacing_mut().slider_width = 96.;
-                                let slider = ui.add(Slider::new(value, 0.0..=2.).fixed_decimals(1));
+                                // Keep loaded precision until the user actually edits a slider.
+                                let slider = ui.add(Slider::new(value, 0.0..=2.)
+                                    .clamping(SliderClamping::Edits).fixed_decimals(1));
                                 match name {
                                     "Storm" => { slider.on_hover_text("Adds storm clouds, gusts and heavier rain."); }
                                     "Lightning" => { slider.on_hover_text("Flash strength during storms. Set to zero to disable flashes."); }
@@ -1204,10 +1162,11 @@ fn inspector(ctx: &Context, ed: &mut Editor) {
                     });
                 });
         });
+    highlight
 }
 
 fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
-    if ed.confirm.is_some() || ed.problem.is_some() || ed.busy {
+    if ed.confirm.is_some() || ed.problem.is_some() || ed.busy || ed.session.confirm_reset {
         return;
     }
     if ed.play.is_none() && ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma)) {
@@ -1352,7 +1311,7 @@ fn tool_option(ui: &mut Ui, label: &str, pixels: &[&str], enabled: &mut bool) ->
     button.response
 }
 
-fn toolbar(ctx: &Context, ed: &mut Editor) {
+fn toolbar(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
     let width = ctx.available_rect().width() - 20.;
     let stacked = width < 680.;
     let narrow = width < 450.;
@@ -1372,23 +1331,22 @@ fn toolbar(ctx: &Context, ed: &mut Editor) {
                 tool_option(ui, "Grid", GRID, &mut ed.grid)
                     .on_hover_text("Show the ground grid (G)");
                 tool_option(ui, "Snap", MAGNET, &mut ed.snap)
-                    .on_hover_text("Move objects in half-unit steps");
+                    .on_hover_text("Move in half-unit steps and rotate in 15° steps in the scene");
             };
             ui.allocate_ui_with_layout(
                 vec2(width, 40.),
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     if section_tab(ui, "Select", CURSOR, ed.brush.is_none())
-                        .on_hover_text("Select and move objects (Esc to leave Terrain)")
+                        .on_hover_text("Drag objects to move, the gold ring to rotate or the cubes to resize (Esc to leave Terrain)")
                         .clicked()
                     {
                         ed.brush = None;
                     }
-                    if section_tab(ui, "Terrain", GRASS_BLOCK, ed.brush.is_some())
-                        .on_hover_text("Paint or sculpt the current terrain")
-                        .clicked()
-                        && ed.brush.is_none()
-                    {
+                    let terrain = section_tab(ui, "Terrain", GRASS_BLOCK, ed.brush.is_some())
+                        .on_hover_text("Paint or sculpt the current terrain");
+                    tour.terrain = terrain.rect;
+                    if terrain.clicked() && ed.brush.is_none() {
                         ed.selected.set(None);
                         ed.brush = Some(Brush::Paint(Surface::Grass));
                     }
@@ -1444,6 +1402,7 @@ pub fn draw(
     mut settings: bevy::prelude::Local<Settings>,
     canvas: Res<Canvas>,
     mut editor: ResMut<Editor>,
+    mut recovery: ResMut<crate::recovery::Recovery>,
     mut exit: bevy::prelude::MessageWriter<bevy::prelude::AppExit>,
 ) -> Result {
     let Some(texture) = contexts.image_id(&canvas.output) else {
@@ -1459,7 +1418,10 @@ pub fn draw(
         }
     }
     if ed.standalone {
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        if !ed.session.confirm_reset
+            && ed.problem.is_none()
+            && ctx.input(|i| i.key_pressed(Key::Escape))
+        {
             exit.write(bevy::prelude::AppExit::Success);
         }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
@@ -1489,8 +1451,10 @@ pub fn draw(
         debug::show(ctx, ed);
         return Ok(());
     }
-    let ask = tour.normal_launch && settings.needs_consent();
-    if tour.step.is_none() && !settings.open && !ask {
+    let ask = tour.normal_launch && !tour.active() && settings.needs_consent() && ed.play.is_none();
+    let before = tour.watch(ed);
+    settings.support.tick(ed.elapsed, ctx.input(|i| i.focused));
+    if !recovery.prompting && !settings.open && !ask && !settings.support.open {
         shortcuts(ctx, ed, &mut settings);
     }
     header(ctx, ed, &mut tour, &mut settings);
@@ -1503,8 +1467,8 @@ pub fn draw(
     } else if ed.play.is_none() {
         shelf(ctx, ed);
         outliner(ctx, ed);
-        inspector(ctx, ed);
-        toolbar(ctx, ed);
+        tour.properties = inspector(ctx, ed);
+        toolbar(ctx, ed, &mut tour);
     }
     CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
         viewport::draw(ui, ed, texture);
@@ -1521,13 +1485,17 @@ pub fn draw(
     if ed.play.is_none() && ed.scripting {
         script_window(ctx, ed, settings.current.script_size as f32);
     }
-    if !ed.busy && ed.confirm.is_none() && ed.play.is_none() {
-        if settings.open && ed.problem.is_none() {
+    if !ed.busy && ed.confirm.is_none() && ed.problem.is_none() {
+        if recovery.prompting && ed.play.is_none() {
+            draft_prompt(ctx, ed, &mut recovery);
+        } else if settings.open && ed.play.is_none() {
             settings.show(ctx);
-        } else if tour.step.is_none() && ask && ed.problem.is_none() {
+        } else if tour.active() {
+            tour.show(ctx, ed, before);
+        } else if ask {
             settings.ask_consent(ctx);
-        } else {
-            tour.show(ctx);
+        } else if ed.play.is_none() && ed.request.is_none() {
+            settings.support.show(ctx);
         }
     }
     if tour.normal_launch {
@@ -1563,6 +1531,45 @@ pub fn draw(
         ed.record();
     }
     Ok(())
+}
+
+pub(crate) fn draft_prompt(
+    ctx: &Context,
+    ed: &mut Editor,
+    recovery: &mut crate::recovery::Recovery,
+) {
+    let Some(path) = recovery.offered().map(std::path::Path::to_owned) else {
+        return;
+    };
+    let response = Modal::new(Id::new("recover_draft")).show(ctx, |ui| {
+        ui.set_width(365.);
+        ui.heading("Recover unsaved work?");
+        ui.label("The latest recovery draft opens as an unsaved copy. Choose Later to keep it under File → Recover draft.");
+        if let Ok(modified) = path.metadata().and_then(|m| m.modified())
+            && let Ok(age) = modified.elapsed()
+        {
+            let minutes = age.as_secs() / 60;
+            ui.colored_label(MUTED, if minutes == 0 { "Saved less than a minute ago".into() }
+                else { format!("Saved {minutes} min ago") });
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Recover draft").clicked() {
+                recovery.prompting = false;
+                ed.action(Action::Recover(path));
+            }
+            if ui.button("Later").clicked() {
+                recovery.prompting = false;
+            }
+            if ui.button(RichText::new("Discard draft").color(Color32::LIGHT_RED)).clicked()
+                && let Err(e) = recovery.discard_offer()
+            {
+                ed.problem = Some(format!("Could not discard draft\n{e}"));
+            }
+        });
+    });
+    if response.should_close() {
+        recovery.prompting = false;
+    }
 }
 
 fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
@@ -1611,7 +1618,7 @@ fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
     }
 }
 
-fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
+fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
     title(ui, "Sculpt");
     ui.horizontal_wrapped(|ui| {
         for (name, brush) in [
@@ -1624,13 +1631,16 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
             }
         }
     });
+    let top = ui.next_widget_position();
     title(ui, "Paint");
     ui.columns(2, |cols| {
         for (i, (surface, color)) in [
             (Surface::Ground, 0xb6ce60),
             (Surface::Grass, 0x68a13e),
-            (Surface::Snow, 0xe4f6ff),
+            (Surface::Dirt, 0xac7047),
             (Surface::Sand, 0xf5c481),
+            (Surface::Snow, 0xe4f6ff),
+            (Surface::Ice, 0x92d6fa),
             (Surface::Water, 0x56cadd),
         ]
         .into_iter()
@@ -1669,6 +1679,7 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
             }
         }
     });
+    let palette = Rect::from_min_max(top, ui.min_rect().right_bottom());
     ui.add_space(3.);
     number(ui, "Brush radius", &mut ed.radius, 0.2..=4., 0.025);
     if matches!(ed.brush, Some(Brush::Raise | Brush::Lower)) {
@@ -1684,12 +1695,15 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) {
             Some(Brush::Paint(Surface::Snow)) => {
                 "Lay raised snow. Walk across it in Play to leave footprints."
             }
-            Some(Brush::Paint(Surface::Ground)) => {
-                "Replace grass, snow, sand or water with bare ground."
+            Some(Brush::Paint(Surface::Dirt)) => "Paint a brown dirt path that follows the slopes.",
+            Some(Brush::Paint(Surface::Ice)) => {
+                "Paint solid ice over water to make a walkable crossing."
             }
+            Some(Brush::Paint(Surface::Ground)) => "Erase surface paint and restore bare ground.",
             _ => "Drag in the scene to brush. Ctrl+Z undoes a stroke.",
         },
     );
+    palette.expand(4.).intersect(ui.clip_rect())
 }
 
 fn script_window(ctx: &Context, ed: &mut Editor, font_size: f32) {
@@ -1757,6 +1771,8 @@ fn script_window(ctx: &Context, ed: &mut Editor, font_size: f32) {
                 ui.monospace("game.dx, dz, sprint, space, interact (E), button\ngame.surface, score, total, objects");
                 ui.label("Set game.speed (0–8), x, z, lift or message. Look up objects by name. Give scripted objects unique names.");
                 ui.monospace("local gate = game.objects['Gate']\ngame.hidden[gate.id] = game.score > 0");
+                ui.label("Use these on events. Playtests keep progress only until Stop. Link levels saved in the same folder.");
+                ui.monospace("game.progress.key = true\ngame.checkpoint()    game.respawn()\ngame.transition('cave.mini.json')");
             });
             if let Some(msg) = &ed.diagnostic {
                 if msg.starts_with("Error") {
@@ -1846,7 +1862,9 @@ fn inspector_shows_only_relevant_controls() {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000., 1200.))),
                     ..Default::default()
                 },
-                |ctx| inspector(ctx, ed),
+                |ctx| {
+                    inspector(ctx, ed);
+                },
             )
         };
         frame(&mut ed);
@@ -1862,71 +1880,9 @@ fn inspector_shows_only_relevant_controls() {
         assert_eq!(has("Effect speed"), kind == Kind::Particles);
         assert_eq!(has("Walk speed"), role == Role::Player);
         assert_eq!(has("Hit radius"), role == Role::Scenery);
+        assert_eq!(has("On E"), role == Role::Scenery);
         assert_eq!(has("Hint radius"), role == Role::Scenery);
         assert_eq!(has("Pickup radius"), role == Role::Pickup);
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn tour_navigation_and_dismissal() {
-    let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("seen");
-    let mut tour = Tour {
-        normal_launch: true,
-        marker: Some(marker.clone()),
-        step: Some(0),
-    };
-    let ctx = Context::default();
-    let frame = |tour: &mut Tour, events| {
-        ctx.run(
-            RawInput {
-                events,
-                ..Default::default()
-            },
-            |ctx| tour.show(ctx),
-        )
-    };
-    for (label, expected) in [
-        ("Next", Some(1)),
-        ("Back", Some(0)),
-        ("Next", Some(1)),
-        ("Next", Some(2)),
-        ("Start editing", None),
-        ("Skip tour", None),
-    ] {
-        if tour.step.is_none() {
-            tour.step = Some(0);
-        }
-        frame(&mut tour, vec![]);
-        let output = frame(&mut tour, vec![]);
-        let pos = output
-            .shapes
-            .iter()
-            .find_map(|s| match &s.shape {
-                Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() * 0.5),
-                _ => None,
-            })
-            .unwrap();
-        for pressed in [true, false] {
-            frame(
-                &mut tour,
-                vec![
-                    Event::PointerMoved(pos),
-                    Event::PointerButton {
-                        pos,
-                        button: PointerButton::Primary,
-                        pressed,
-                        modifiers: Modifiers::NONE,
-                    },
-                ],
-            );
-        }
-        assert_eq!(tour.step, expected, "{label}");
-        assert_eq!(marker.exists(), expected.is_none());
-        if marker.exists() {
-            std::fs::remove_file(&marker).unwrap();
-        }
     }
 }
 
@@ -2020,7 +1976,7 @@ fn toolbar_keeps_options_independent_of_sections() {
                     events,
                     ..Default::default()
                 },
-                |ctx| toolbar(ctx, ed),
+                |ctx| toolbar(ctx, ed, &mut Tour::default()),
             )
         };
         frame(&mut ed, vec![]);
@@ -2135,6 +2091,10 @@ fn terrain_and_scenery_controls_work_in_the_inspector() {
     assert_eq!(ed.level.field.size(), MAX_SIZE);
     assert_eq!(ed.brush, Some(Brush::Raise));
     assert_eq!(ed.level.terrain, Terrain::Meadow);
+    for surface in [Surface::Dirt, Surface::Ice] {
+        click(&mut ed, &format!("{surface:?}"));
+        assert_eq!(ed.brush, Some(Brush::Paint(surface)));
+    }
     click(&mut ed, "Fit");
     let span = ed.level.field.extent() * bevy::math::vec2(2., 1.2) * ed.density();
     assert!(span.cmplt(ed.resolution().as_vec2()).all());

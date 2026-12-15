@@ -7,7 +7,7 @@ use std::{
 
 const DISCLOSURE: &str = "Send editor launches and first playtests to PostHog with the engine version and a random session ID. No project content or file paths.";
 
-pub(super) fn config_dir() -> Option<PathBuf> {
+pub(crate) fn config_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA")
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
         .map(PathBuf::from)
@@ -80,6 +80,7 @@ impl Preferences {
 pub struct Settings {
     dir: Option<PathBuf>,
     session: telemetry::Session,
+    pub(super) support: support::Prompt,
     pub(super) initialized: bool,
     pub(super) open: bool,
     pub(super) current: Preferences,
@@ -90,6 +91,7 @@ pub struct Settings {
 impl Settings {
     pub(super) fn load(&mut self, ctx: &Context) {
         self.dir = config_dir();
+        self.support.load(self.dir.as_deref());
         if let Some(dir) = &self.dir {
             self.current = Preferences::read(&dir.join("settings.json"));
             self.draft = self.current;

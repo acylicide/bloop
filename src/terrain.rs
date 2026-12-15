@@ -80,6 +80,8 @@ pub enum Surface {
     Sand,
     Snow,
     Water,
+    Dirt,
+    Ice,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

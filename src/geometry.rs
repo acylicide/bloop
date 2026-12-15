@@ -25,6 +25,9 @@ pub const SPRAY: f32 = 18.;
 pub const FLAME: f32 = 19.;
 pub const EMBER: f32 = 20.;
 pub const CANVAS: f32 = 21.;
+pub const DIRT: f32 = 22.;
+pub const ICE: f32 = 23.;
+pub const GIZMO: f32 = 24.;
 
 pub struct Rng(pub u32);
 impl Rng {

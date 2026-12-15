@@ -1,5 +1,6 @@
 use crate::{
     editor::Editor,
+    gizmo::{Gizmo, Grip},
     level::{Kind, Level, Object, Role},
     terrain::Stroke as BrushStroke,
     ui::WHITE,
@@ -78,6 +79,15 @@ impl View {
         }
         rect
     }
+    /// The object's bounds if the point touches it. Space beside an oak's
+    /// trunk, under the canopy, doesn't count.
+    fn hit(&self, i: usize, point: Pos2, level: &Level) -> Option<Rect> {
+        let rect = self.bounds(i, level);
+        let delta = (point - rect.center()) / rect.size();
+        let beside_trunk =
+            level.objects[i].kind == Kind::Oak && delta.y > 0.06 && delta.x.abs() > 0.16;
+        (rect.contains(point) && !beside_trunk).then_some(rect)
+    }
     fn pick(&self, point: Pos2, level: &Level) -> Option<usize> {
         level
             .objects
@@ -85,14 +95,7 @@ impl View {
             .enumerate()
             .filter(|(_, o)| o.visible)
             .filter_map(|(i, o)| {
-                let rect = self.bounds(i, level);
-                if !rect.contains(point) {
-                    return None;
-                }
-                let delta = (point - rect.center()) / rect.size();
-                if o.kind == Kind::Oak && delta.y > 0.06 && delta.x.abs() > 0.16 {
-                    return None;
-                }
+                let rect = self.hit(i, point, level)?;
                 Some((i, rect.area(), o.position[2]))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1).then(b.2.total_cmp(&a.2)))
@@ -119,6 +122,7 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
         Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
         Color32::WHITE,
     );
+    ed.gizmo_hover = None;
     if ed.play.is_some() || ed.designer.open {
         return;
     }
@@ -136,7 +140,7 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
     }
     if ed.brush.is_some() {
         paint(ui, ed, &view, &response, &p);
-    } else {
+    } else if !transform_input(ui, ed, &view, &response) {
         select(ui, ed, &view, &response, &p);
     }
     if ed.grid {
@@ -166,6 +170,115 @@ pub fn draw(ui: &mut Ui, ed: &mut Editor, texture: TextureId) {
             draw_ranges(&p, &view, &ed.level, obj);
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct HandleDrag {
+    grip: Grip,
+    pivot: Pos2,
+    start: Pos2,
+    axis: Vec2,
+    value: f32,
+}
+
+// Project the actual mesh tips. A single rectangular egui hit box would also
+// swallow clicks in the empty center of the ring.
+fn transform_input(ui: &Ui, ed: &mut Editor, view: &View, response: &Response) -> bool {
+    let Some(gizmo) = Gizmo::selected(ed) else {
+        return false;
+    };
+    let pivot = view.project(world(gizmo.pivot.x, gizmo.pivot.z), gizmo.pivot.y);
+    let extent = view.scale * gizmo.radius;
+    let axis = |grip: Grip| {
+        let v = grip.tip();
+        extent * vec2(v.x, 0.6 * v.z - 0.8 * v.y)
+    };
+    let pick = |point: Pos2| {
+        let offset = point - pivot;
+        let tolerance = (extent.x * 0.2).max(11.);
+        for grip in [Grip::ScaleLeft, Grip::ScaleRight, Grip::Height] {
+            if (offset - axis(grip)).length() <= tolerance {
+                return Some(grip);
+            }
+        }
+        let radii = extent * vec2(1., 0.6);
+        if offset.y < 0. && view.hit(gizmo.index, point, &ed.level).is_some() {
+            return None;
+        }
+        let unit = offset / radii;
+        let edge = unit.normalized() * radii;
+        ((offset - edge).length() < (extent.x * 0.14).max(8.) && unit.length() > 0.5)
+            .then_some(Grip::Yaw)
+    };
+    let primary = PointerButton::Primary;
+    let id = response.id.with(("transform", gizmo.index));
+    let obj = &ed.level.objects[gizmo.index];
+    let hover = response.hover_pos().and_then(pick);
+    if response.drag_started_by(primary) {
+        ui.data_mut(|d| d.remove::<HandleDrag>(id));
+        if let Some(start) = ui.input(|i| i.pointer.press_origin())
+            && let Some(grip) = pick(start)
+        {
+            let value = match grip {
+                Grip::Yaw => obj.yaw,
+                Grip::Height => obj.settings.height,
+                _ => obj.scale,
+            };
+            ui.data_mut(|d| {
+                d.insert_temp(
+                    id,
+                    HandleDrag {
+                        grip,
+                        pivot,
+                        start,
+                        axis: axis(grip),
+                        value,
+                    },
+                )
+            });
+        }
+    }
+    let dragging = response.dragged_by(primary) || response.drag_stopped_by(primary);
+    if dragging && let Some(drag) = ui.data(|d| d.get_temp::<HandleDrag>(id)) {
+        if let Some(point) = response.interact_pointer_pos() {
+            let obj = &mut ed.level.objects[gizmo.index];
+            if drag.grip == Grip::Yaw {
+                // Invert the orthographic foreshortening before taking angles.
+                let start = view.delta(drag.start - drag.pivot);
+                let current = view.delta(point - drag.pivot);
+                if (point - drag.pivot).length() > 3. {
+                    let angle = drag.value + (start.to_angle() - current.to_angle()).to_degrees();
+                    let step = if ed.snap { 15. } else { 1. };
+                    obj.yaw = ((angle / step).round() * step).rem_euclid(360.);
+                }
+            } else {
+                let direction = drag.axis;
+                let factor = 1. + (point - drag.start).dot(direction) / direction.length_sq();
+                if drag.grip == Grip::Height {
+                    obj.settings.height = (drag.value * factor).clamp(0.1, 5.);
+                } else {
+                    obj.scale = (drag.value * factor).clamp(0.05, 10.);
+                }
+            }
+        }
+        if response.drag_stopped_by(primary) {
+            ui.data_mut(|d| d.remove::<HandleDrag>(id));
+        }
+        ed.gizmo_hover = Some(drag.grip);
+    } else if !dragging {
+        ed.gizmo_hover = hover;
+    }
+    if let Some(grip) = ed.gizmo_hover {
+        ui.ctx().set_cursor_icon(match grip {
+            Grip::Yaw if dragging => CursorIcon::Grabbing,
+            Grip::Yaw => CursorIcon::Grab,
+            Grip::Height => CursorIcon::ResizeVertical,
+            Grip::ScaleLeft => CursorIcon::ResizeNeSw,
+            Grip::ScaleRight => CursorIcon::ResizeNwSe,
+        });
+        return true;
+    }
+    false
 }
 
 fn draw_ranges(p: &Painter, view: &View, level: &Level, obj: &Object) {

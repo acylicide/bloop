@@ -379,6 +379,8 @@ fn strokes_are_continuous_reversible_and_frame_rate_independent() {
     for surface in [
         Surface::Grass,
         Surface::Sand,
+        Surface::Dirt,
+        Surface::Ice,
         Surface::Water,
         Surface::Ground,
     ] {
@@ -477,6 +479,43 @@ fn all_presets_keep_viewport_edits_through_history_save_and_play() {
         assert_eq!(play.floor, ed.strength);
         assert_eq!(play.surface(&loaded, Vec2::ZERO), Surface::Sand);
     }
+}
+
+#[test]
+fn dirt_and_ice_replace_water_and_reach_lua_after_reload() {
+    use terrain::{Brush, Stroke, Surface};
+    let mut level = Level::empty();
+    level.objects.push(Object::new(Kind::Traveler, -Vec2::X));
+    level.script = "function update(dt, game) game.message = game.surface end".into();
+    let mut ed = Editor::new(level, None);
+    for (surface, center, radius) in [
+        (Surface::Water, Vec2::ZERO, 3.),
+        (Surface::Dirt, -Vec2::X, 1.25),
+        (Surface::Ice, Vec2::X, 1.25),
+    ] {
+        Stroke::for_level(&ed.level, center).apply(
+            &mut ed.level.field,
+            center,
+            Brush::Paint(surface),
+            radius,
+            0.,
+        );
+        ed.record();
+    }
+    ed.history(false);
+    assert_eq!(ed.level.surface(Vec2::X), Surface::Water);
+    ed.history(true);
+    let saved: Level = serde_json::from_slice(&serde_json::to_vec(&ed.level).unwrap()).unwrap();
+    saved.validate().unwrap();
+    let mut game = Play::start(&saved).unwrap();
+    game.update(&saved, default());
+    assert_eq!(game.message, "Dirt");
+    game.walk(&saved, Vec2::X * 2.);
+    assert!(game.pos.abs_diff_eq(Vec2::X, 0.001));
+    game.update(&saved, default());
+    assert_eq!(game.message, "Ice");
+    game.walk(&saved, Vec2::X * 2.);
+    assert!(game.pos.x < 2.5);
 }
 
 #[test]
@@ -839,6 +878,121 @@ fn viewport_gesture(
     frame(vec![Event::PointerMoved(a), button(a, true)]);
     frame(vec![Event::PointerMoved(b)]);
     frame(vec![button(b, false)]);
+}
+
+#[test]
+fn selected_object_handles_rotate_and_resize_without_moving() {
+    use bevy_egui::egui::{Modifiers, pos2};
+    let mut level = Level::empty();
+    level.objects.push(Object::new(Kind::Cube, Vec2::ZERO));
+    let mut ed = Editor::new(level, None);
+    ed.focus = Vec2::ZERO;
+    ed.selected.set(Some(0));
+    ed.snap = true;
+    // At 50 pixels per unit the radius is 68 px. Drag the +Z side toward +X.
+    let pivot = pos2(400., 305.);
+    viewport_gesture(&mut ed, pos2(400., 346.), pos2(468., 307.), Modifiers::NONE);
+    assert_eq!(ed.level.objects[0].yaw, 90.);
+    ed.record();
+    let red = bevy_egui::egui::vec2(1.04, 1.04 * 0.6) * 68.;
+    viewport_gesture(&mut ed, pivot + red, pivot + red * 2., Modifiers::NONE);
+    assert_eq!(ed.selected.only(), Some(0));
+    let obj = &ed.level.objects[0];
+    assert_eq!(obj.pos(), Vec2::ZERO);
+    assert_eq!(obj.yaw, 90.);
+    assert!((obj.scale - 2.).abs() < 0.001);
+    ed.record();
+    ed.history(false);
+    assert_eq!(ed.level.objects[0].scale, 1.);
+    assert_eq!(ed.level.objects[0].yaw, 90.);
+    ed.history(false);
+    assert_eq!(ed.level.objects[0].yaw, 0.);
+    ed.history(true);
+    ed.history(true);
+    let saved: Level = serde_json::from_slice(&serde_json::to_vec(&ed.level).unwrap()).unwrap();
+    saved.validate().unwrap();
+    assert_eq!(saved.objects[0], ed.level.objects[0]);
+}
+
+#[test]
+fn height_and_left_scale_handles_change_only_their_own_value() {
+    use bevy_egui::egui::{Modifiers, pos2, vec2 as size};
+    let mut level = Level::empty();
+    level.objects.push(Object::new(Kind::Cube, Vec2::ZERO));
+    let mut ed = Editor::new(level, None);
+    ed.focus = Vec2::ZERO;
+    ed.selected.set(Some(0));
+    let original = ed.level.objects[0].clone();
+    let pivot = pos2(400., 305.);
+
+    // Height projects upward at 0.8, and the grip sits 1.72 radii above the base.
+    let green = size(0., -1.72 * 0.8) * 68.;
+    viewport_gesture(&mut ed, pivot + green, pivot + green * 2., Modifiers::NONE);
+    let mut expected = original.clone();
+    expected.settings.height = ed.level.objects[0].settings.height;
+    assert!((expected.settings.height - 2.).abs() < 0.001);
+    assert_eq!(ed.level.objects[0], expected);
+    ed.record();
+    ed.history(false);
+    assert_eq!(ed.level.objects[0], original);
+
+    let blue = size(-1.04, 1.04 * 0.6) * 68.;
+    viewport_gesture(&mut ed, pivot + blue, pivot + blue * 1.5, Modifiers::NONE);
+    let mut expected = original.clone();
+    expected.scale = ed.level.objects[0].scale;
+    assert!((expected.scale - 1.5).abs() < 0.001);
+    assert_eq!(ed.level.objects[0], expected);
+
+    // Dragging past the center stops at the smallest valid values.
+    ed.level.objects[0] = original;
+    viewport_gesture(&mut ed, pivot + green, pivot - green, Modifiers::NONE);
+    viewport_gesture(&mut ed, pivot + blue, pivot - blue, Modifiers::NONE);
+    assert_eq!(ed.level.objects[0].settings.height, 0.1);
+    assert_eq!(ed.level.objects[0].scale, 0.05);
+    ed.level.validate().unwrap();
+}
+
+#[test]
+fn large_objects_rotate_from_the_front_of_the_ring_at_any_zoom() {
+    use bevy_egui::egui::{Modifiers, pos2, vec2 as size};
+    for zoom in [0.55, 1., 4.] {
+        let mut level = Level::empty();
+        level.objects.push(Object::new(Kind::Oak, Vec2::ZERO));
+        let mut ed = Editor::new(level, None);
+        ed.focus = Vec2::ZERO;
+        ed.selected.set(Some(0));
+        ed.zoom = zoom;
+        // The oak is wide enough to reach the 108 px limit at every zoom.
+        let pivot = pos2(400., 305.);
+        let start = pivot + size(0., 0.6) * 108.;
+        viewport_gesture(&mut ed, start, pivot + size(108., 0.), Modifiers::NONE);
+        let obj = &ed.level.objects[0];
+        assert_eq!(obj.yaw, 90., "zoom {zoom}");
+        assert_eq!(obj.pos(), Vec2::ZERO, "zoom {zoom}");
+        // The trunk covers the back of the ring, so dragging there moves the tree.
+        ed.level.objects[0].yaw = 0.;
+        let back = pivot - size(0., 0.6) * 108.;
+        viewport_gesture(&mut ed, back, back + size(60., 0.), Modifiers::NONE);
+        assert_eq!(ed.level.objects[0].yaw, 0., "zoom {zoom}");
+        assert!(ed.level.objects[0].pos().x > 0., "zoom {zoom}");
+    }
+}
+
+#[test]
+fn back_of_the_ring_rotates_an_oak_where_it_shows_beside_the_trunk() {
+    use bevy_egui::egui::{Modifiers, pos2, vec2 as size};
+    let mut level = Level::empty();
+    level.objects.push(Object::new(Kind::Oak, Vec2::ZERO));
+    let mut ed = Editor::new(level, None);
+    ed.focus = Vec2::ZERO;
+    ed.selected.set(Some(0));
+    let pivot = pos2(400., 305.);
+    let (sin, cos) = 30f32.to_radians().sin_cos();
+    let start = pivot + size(cos, -sin * 0.6) * 108.;
+    viewport_gesture(&mut ed, start, pivot + size(108., 0.), Modifiers::NONE);
+    let obj = &ed.level.objects[0];
+    assert_eq!(obj.yaw, 330.);
+    assert_eq!(obj.pos(), Vec2::ZERO);
 }
 
 #[test]

@@ -41,6 +41,9 @@ const SPRAY = 18u;
 const FLAME = 19u;
 const EMBER = 20u;
 const CANVAS = 21u;
+const DIRT = 22u;
+const ICE = 23u;
+const GIZMO = 24u;
 
 fn particle(kind: u32) -> bool {
     return kind >= FIREFLY && kind <= RAIN;
@@ -139,6 +142,18 @@ fn vertex(v: Vertex) -> VertexOutput {
         p.y += sin(time*5.5+v.position.x*5.3)*climate.x*0.12 * (-v.position.x-0.44);
     }
     out.position = position_world_to_clip(p.xyz);
+    if kind == GIZMO {
+        // Let the selected object sit inside the ring. Offset the back arc
+        // just enough to clear grass, and depth-test the upright through the model.
+        if v.uv.y == 0. {
+            if p.z < matrix[3].z-0.05 {
+                out.position.z = position_world_to_clip(p.xyz+vec3(0.,0.18,0.24)).z;
+            } else {
+                // Reserve the near end of reversed depth for the grab points.
+                out.position.z = mix(out.position.w, out.position.z, 0.02);
+            }
+        }
+    }
     out.world_position = p;
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal,v.instance_index);
     out.color = vec4(v.color.rgb * tint, speed);
@@ -179,6 +194,26 @@ fn grassland(p:vec2<f32>,path:f32)->vec3<f32>{
         return c;
     }
     return mix(vec3(0.36,0.635,0.235),vec3(0.724,0.845,0.292),bands(region+fleck*0.19-0.11,4.));
+}
+
+fn dirt(p:vec2<f32>)->vec3<f32>{
+    let soil=noise(p*1.6)*0.63+noise(p*5.4)*0.37;
+    let grain=hash(floor(p*vec2(17.,25.)));
+    var c=mix(vec3(0.47,0.255,0.17),vec3(0.825,0.576,0.35),bands(soil+0.24*(grain-0.5),5.));
+    if grain<0.064 {c*=0.73;}
+    if grain>0.965 {c+=vec3(0.16,0.14,0.12);}
+    return c;
+}
+
+fn ice(p:vec2<f32>)->vec3<f32>{
+    let frost=noise(p*1.3)*0.7+noise(p*5.2)*0.3;
+    var c=mix(vec3(0.29,0.60,0.84),vec3(0.78,0.95,1.),bands(frost,5.));
+    // Thin fractures and diagonal bands of reflected sky stay fixed to the ice.
+    let vein=abs(noise(p*2.15+frost*0.42)-0.47);
+    let gleam=noise(vec2(p.x+p.y*0.65,p.y)*vec2(4.5,0.84));
+    if vein<0.022 && frost<0.56 {c=mix(c,vec3(0.82,0.97,1.),0.65);}
+    if gleam>0.72 {c+=vec3(0.15,0.09,0.06);}
+    return c;
 }
 
 fn water_palette(depth:f32,reflected:f32)->vec3<f32>{
@@ -271,6 +306,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let p=in.world_position.xyz;
     let v=position_world_to_view(p);
     let n=normalize(in.world_normal);
+    if kind==GIZMO {
+        let light=0.78+0.32*n.y-0.18*n.x;
+        let base=mix(in.color.rgb,vec3(1.,0.97,0.64),in.color.a*0.78);
+        let color=clamp(base*light+vec3(0.10)*max(0.,n.y),vec3(0.),vec3(1.));
+        return vec4(pow(color,vec3(2.2)),0.25);
+    }
     let t=player.w;
     if in.color.a==0. && (kind==GRASS || kind==PETAL || (kind==SOLID && in.uv.y<0.)) {
         let cell=vec2<i32>(floor(p.xz*4.+vec2(128.,96.)));
@@ -280,12 +321,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
     let hero=kind==HERO || kind==RIBBON || kind==BOOT;
+    let ground=kind==GROUND || kind==DIRT || kind==ICE;
     let delta=p.xz-player.xy;
     // Open a dithered sightline when the character walks behind a trunk.
     let gap=length(vec2(delta.x,0.8*(p.y-view_info.x-0.89)-0.6*delta.y));
     let in_front=0.8*delta.y + 0.6*(p.y-view_info.x-0.89);
     let overhead=p.y>view_info.x+1.68 && delta.y > -0.63;
-    if player.z<0.5 && !hero && kind!=GROUND && kind!=SNOW && kind!=SPARK && (in_front>0.34 || overhead) && gap<1.46 && p.y>view_info.x+0.38 {
+    if player.z<0.5 && !hero && !ground && kind!=SNOW && kind!=SPARK && (in_front>0.34 || overhead) && gap<1.46 && p.y>view_info.x+0.38 {
         let grid=floor(vec2(p.x,0.8*p.y-0.6*p.z)*20.);
         if gap<0.93 || hash(grid)>smoothstep(0.93,1.46,gap){discard;}
     }
@@ -314,12 +356,24 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         tag=0.76+scatter*0.024;
     }
-    if kind==GROUND {
-        if climate.z>0.5 && in.color.g>0.5 {
+    if ground {
+        if kind==DIRT {color=dirt(p.xz);}
+        else if kind==ICE {color=ice(p.xz);}
+        else if climate.z>0.5 && in.color.g>0.5 {
             let cell = abs(fract(p.xz+0.5)-0.5);
             color=mix(vec3(0.39,0.48,0.55),vec3(0.56,0.64,0.71),1.-step(0.034,min(cell.x,cell.y)));
         } else {color=grassland(p.xz,in.uv.y);}
         l=0.16+lit*0.77*clamp(0.32+diffuse,0.3,1.1);
+        if kind==ICE {l=0.36+l*0.69;}
+        if kind==GROUND && abs(in.color.b-1.)>0.08 {
+            let coverage=abs(in.color.b-1.)+(noise(p.xz*10.)-0.5)*0.24;
+            let edge=smoothstep(0.24,0.39,coverage);
+            if in.color.b<1. {color=mix(color,dirt(p.xz),edge);}
+            else {
+                color=mix(color,ice(p.xz),edge);
+                l=mix(l,0.36+l*0.69,edge);
+            }
+        }
     } else if kind==GRASS {
         color*=0.82+0.36*in.uv.y;
         l=0.04+lit*0.64+0.34*in.uv.y;
@@ -362,7 +416,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         l=0.65+0.35*lit;
     }
     color=shade(color,l);
-    if kind==SNOW || (kind==GROUND && in.color.r<0.99) {
+    if kind==SNOW || (ground && in.color.r<0.99) {
         let soil=color;
         let grain=hash(floor(p.xz*32.));
         let powder=noise(p.xz*2.1)*0.58+noise(p.xz*6.6)*0.42;
@@ -370,7 +424,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color=mix(vec3(0.54,0.68,0.85),vec3(1.,0.99,0.965),light);
         color+=0.041*bands(grain,3.);
         if grain>0.986 && lit>0.6 {color+=0.13;}
-        if kind==GROUND {
+        if ground {
             // Feather snow into neighboring cells in small uneven clumps.
             let coverage=1.-in.color.r+(noise(p.xz*12.)-0.5)*0.28;
             color=mix(soil,color,smoothstep(0.19,0.31,coverage));
@@ -420,13 +474,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             tag=0.5;
         }
     }
-    if rain>0. && n.y>0.56 && (kind==WATER || kind==GROUND || kind==WOOD || kind==SOLID || kind==CANVAS) {
+    if rain>0. && n.y>0.56 && (kind==WATER || ground || kind==WOOD || kind==SOLID || kind==CANVAS) {
         let wet=rain*smoothstep(0.21,0.86,noise(p.xz*2.2));
         if kind!=WATER {color*=1.-wet*vec3(0.21,0.16,0.09);}
         let splash=raindrops(p.xz,t,rain,kind==WATER);
         color=mix(color,vec3(0.78,0.93,0.97),splash*select(0.48,0.84,kind==WATER));
     }
-    if weather.y>0. && (kind==LEAF || kind==WOOD || kind==SOLID || kind==GRASS || kind==GROUND) {
+    if weather.y>0. && (kind==LEAF || kind==WOOD || kind==SOLID || kind==GRASS || ground) {
         // A light dusting on exposed upper faces. Only painted snow is deep
         // enough to change the walkable surface and hold impressions.
         let up=select(smoothstep(0.31,0.94,n.y),in.uv.y,kind==GRASS);

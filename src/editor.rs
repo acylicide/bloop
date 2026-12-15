@@ -59,6 +59,7 @@ pub struct Editor {
     pub level: Level,
     pub path: Option<PathBuf>,
     pub selected: Selection,
+    pub gizmo_hover: Option<crate::gizmo::Grip>,
     pub brush: Option<Brush>,
     pub terrain_size: [u16; 2],
     pub radius: f32,
@@ -80,6 +81,7 @@ pub struct Editor {
     pub pixel_size: u32,
     pub viewport: UVec2,
     pub play: Option<Play>,
+    pub session: crate::progress::Session,
     pub status: String,
     pub fps: f32,
     pub elapsed: f32,
@@ -101,6 +103,7 @@ impl Editor {
     pub fn new(level: Level, path: Option<PathBuf>) -> Self {
         Self {
             standalone: false,
+            gizmo_hover: None,
             selected: Selection {
                 ids: level.player().into_iter().collect(),
                 anchor: level.player(),
@@ -131,6 +134,7 @@ impl Editor {
             pixel_size: 2,
             viewport: uvec2(900, 600),
             play: None,
+            session: default(),
             status: "Ready".into(),
             fps: 0.,
             elapsed: 0.,
@@ -142,7 +146,10 @@ impl Editor {
         }
     }
     pub fn dirty(&self) -> bool {
-        self.saved.as_ref() != Some(&self.level)
+        self.saved.as_ref() != Some(self.design())
+    }
+    pub fn design(&self) -> &Level {
+        self.session.original.as_ref().unwrap_or(&self.level)
     }
     pub fn saved(&mut self, path: PathBuf, level: Level) {
         self.path = Some(path);
@@ -395,6 +402,9 @@ impl Editor {
         self.paused = false;
         self.step = false;
         self.play = Play::start(&self.level);
+        if let Some(game) = &mut self.play {
+            game.progress.clone_from(&self.session.entry_values);
+        }
         if skip_start
             && let Some(game) = &mut self.play
             && game.phase == crate::screens::Phase::Start
@@ -407,6 +417,10 @@ impl Editor {
         self.step = false;
         self.preview.clear();
         if let Some(game) = self.play.take() {
+            if let Some(original) = std::mem::take(&mut self.session).original {
+                self.level = original;
+                return;
+            }
             if let Some(error) = game.script_error {
                 self.object_script = false;
                 if let Some(i) =
@@ -478,14 +492,24 @@ pub fn simulate(
         ed.fps = sample.1 as f32 / sample.0;
         *sample = (0., 0);
     }
-    if ed.confirm.is_some() || ed.problem.is_some() {
-        return;
-    }
-    if ed.standalone && keyboard.just_pressed(KeyR) {
-        ed.restart(false);
+    if ed.confirm.is_some() || ed.problem.is_some() || ed.session.confirm_reset {
         return;
     }
     if let Some(play) = &mut ed.play {
+        if keyboard.just_pressed(KeyR) {
+            if keyboard.any_pressed([ShiftLeft, ShiftRight]) {
+                ed.session.confirm_reset = true;
+            } else if let Err(e) = ed.respawn() {
+                ed.problem = Some(e);
+            }
+            return;
+        }
+        if let Some((_, remaining)) = &mut play.notice {
+            *remaining -= time.delta_secs();
+            if *remaining <= 0. {
+                play.notice = None;
+            }
+        }
         if play.script_error.is_some() && !play.error_dismissed {
             return;
         }
@@ -512,5 +536,12 @@ pub fn simulate(
                 interact: keyboard.just_pressed(KeyE),
             },
         );
+        if keyboard.just_pressed(F6)
+            && play.phase == crate::screens::Phase::Hud
+            && (play.script_error.is_none() || play.error_dismissed)
+            && play.travel.is_none()
+        {
+            play.travel = Some(crate::progress::Request::Checkpoint);
+        }
     }
 }

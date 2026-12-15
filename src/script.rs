@@ -1,5 +1,6 @@
 //! Each play session owns an isolated Lua state. Only plain values cross into
 //! the simulation. Never expose the editor, filesystem, or the real globals.
+use crate::progress::{Request as Travel, Value, Values};
 use crate::{level::*, sound::Request};
 use bevy::math::{Vec2, vec2};
 use mlua::{ChunkMode, Error, ErrorContext, Function, HookTriggers, Lua, Result, StdLib, Table};
@@ -219,6 +220,10 @@ impl Runtime {
         self.values.raw_get::<Table>(i + 1)?.raw_set("taken", true)
     }
 
+    pub fn mark_hidden(&self, i: usize) -> Result<()> {
+        self.values.raw_get::<Table>(i + 1)?.raw_set("hidden", true)
+    }
+
     pub fn drain_log(&self, out: &mut VecDeque<String>) {
         out.extend(self.log.lock().unwrap().drain(..));
         out.drain(..out.len().saturating_sub(100));
@@ -238,10 +243,20 @@ impl Runtime {
         game.set("button", play.button.take())?;
         game.set("score", play.score)?;
         game.set("total", play.total)?;
+        let progress = self.lua.create_table()?;
+        for (key, value) in &play.progress {
+            match value {
+                Value::Flag(v) => progress.raw_set(key.as_str(), *v)?,
+                Value::Integer(v) => progress.raw_set(key.as_str(), *v)?,
+                Value::Number(v) => progress.raw_set(key.as_str(), *v)?,
+                Value::Text(v) => progress.raw_set(key.as_str(), v.as_str())?,
+            }
+        }
+        game.set("progress", progress)?;
         game.set("surface", format!("{:?}", play.surface(level, play.pos)))?;
         let hide = self.lua.create_table()?;
         game.set("hidden", hide.clone())?;
-        let (changes, created, sounds, public): (Table, Table, Table, Table) =
+        let (changes, created, sounds, public, travel): (Table, Table, Table, Table, Table) =
             self.begin.call(game.clone())?;
         budget(&self.lua)?;
         for (id, update) in &self.updates {
@@ -277,6 +292,48 @@ impl Runtime {
             .unwrap_or_default();
         // Validate the entire frame before changing the Rust scene.
         let finish = game.raw_get::<Option<bool>>("finish")?.unwrap_or(false);
+        let request = match travel.raw_get::<Option<String>>("action")?.as_deref() {
+            Some("go") => Some(Travel::Go(travel.raw_get("destination")?)),
+            Some("checkpoint") => Some(Travel::Checkpoint),
+            Some("respawn") => Some(Travel::Respawn),
+            _ => None,
+        };
+        let mut progress = Values::new();
+        for pair in game
+            .raw_get::<Table>("progress")?
+            .pairs::<mlua::Value, mlua::Value>()
+        {
+            let (key, value) = pair?;
+            let mlua::Value::String(key) = key else {
+                return Err(Error::runtime("game.progress needs string keys"));
+            };
+            if key.as_bytes().len() > 64 {
+                return Err(Error::runtime("game.progress keys must fit in 64 bytes"));
+            }
+            let value = match value {
+                mlua::Value::Boolean(v) => Value::Flag(v),
+                mlua::Value::Integer(v) => Value::Integer(v),
+                mlua::Value::Number(v) => Value::Number(v),
+                mlua::Value::String(v) if v.as_bytes().len() <= 1024 => {
+                    Value::Text(v.to_str()?.to_owned())
+                }
+                mlua::Value::String(_) => {
+                    return Err(Error::runtime(
+                        "game.progress strings must fit in 1024 bytes",
+                    ));
+                }
+                _ => {
+                    return Err(Error::runtime(
+                        "Use booleans, numbers or text in game.progress",
+                    ));
+                }
+            };
+            progress.insert(key.to_str()?.to_owned(), value);
+            if progress.len() > 128 {
+                return Err(Error::runtime("Too many game.progress entries"));
+            }
+        }
+        crate::progress::validate(&progress).map_err(Error::runtime)?;
         let mut additions = Vec::new();
         for data in created.sequence_values::<Table>() {
             let data = data?;
@@ -327,6 +384,8 @@ impl Runtime {
                 Request::Play(name, mode == "loop")
             });
         }
+        play.progress = progress;
+        play.travel = request;
         play.sounds.extend(audio);
         play.apply_scene(level, additions, edits, visibility);
         if finish {

@@ -59,7 +59,7 @@
   </ul>
   <h2>Where to go next</h2>
   <div class="cards">
-    <a class="card" href="#/terrain"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 20 6-10 4 6 3-4 5 8z"/></svg></span><h4>Shape the land <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></h4><p>Raise hills, carve rivers and paint grass, sand, snow and water.</p></a>
+    <a class="card" href="#/terrain"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 20 6-10 4 6 3-4 5 8z"/></svg></span><h4>Shape the land <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></h4><p>Raise hills, carve rivers and paint grass, dirt, sand, snow, ice and water.</p></a>
     <a class="card" href="#/playable"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 4v16l13-8z"/></svg></span><h4>Make it playable <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></h4><p>Pick a player, scatter pickups, add obstacles and press Play.</p></a>
     <a class="card" href="#/lua-basics"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></svg></span><h4>Teach a spark a trick <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></h4><p>Open gates, move objects and spawn new ones from Lua.</p></a>
     <a class="card" href="#/sharing"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg></span><h4>Share with one line <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></h4><p>Copy a level code and paste it anywhere. Nothing is uploaded.</p></a>
@@ -85,7 +85,7 @@ cargo run --release --locked
 </pre>
   <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>The first build compiles Bevy and takes a few minutes. Later builds are incremental and much faster. Always pass <code>--release</code>; debug builds render far slower.</p></div>
   <h2>What opens</h2>
-  <p>The editor opens on <b>Willow Creek</b>. Click <b>Play</b> to explore it and <b>Stop</b> to get back to editing. After the quick tour, MiniEngine asks once whether to share usage data; see <a class="inline" href="#/editor-settings">Settings &amp; privacy</a>.</p>
+  <p>The editor opens on <b>Willow Creek</b>. Click <b>Play</b> to explore it and <b>Stop</b> to get back to editing. Follow the highlighted controls to place and edit an object, paint terrain, playtest and save. Choose <b>Skip onboarding</b> to dismiss the guide. Reopen <b>Quick tour</b> from the top bar or, in narrow windows, the <b>File</b> menu. After the tour, MiniEngine asks once whether to share usage data. See <a class="inline" href="#/editor-settings">Settings &amp; privacy</a>.</p>
 </section>
 
 <section class="page" id="first-level" data-group="Getting started" data-title="Quick start">
@@ -154,12 +154,12 @@ cargo run --release --locked -- --open levels/cedar-camp.mini.json
   <ol>
     <li>Open a level or start with Willow Creek. For a blank, flat map, choose <b>File → New level</b>.</li>
     <li>Select <b>Terrain</b> above the scene. Drag <b>Raise</b> or <b>Lower</b> to shape hills and valleys. Adjust <b>Brush radius</b> and <b>Height per stroke</b>. Repeated strokes build up to three units above or below the starting height. <b>Flatten</b> returns the brush area to zero.</li>
-    <li>Paint <b>Grass</b>, <b>Sand</b>, <b>Snow</b> or <b>Water</b>. <b>Ground</b> removes a surface. <b>Undo</b> reverts a whole stroke.</li>
+    <li>Paint <b>Grass</b>, <b>Dirt</b>, <b>Sand</b>, <b>Snow</b>, <b>Ice</b> or <b>Water</b>. <b>Ground</b> removes a surface. <b>Undo</b> reverts a whole stroke.</li>
     <li>Choose <b>Select</b> to work with objects. Their Y values are offsets from the ground.</li>
   </ol>
-  <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>Water levels its banks at zero and blocks movement. Span both banks with a scenery bridge to cross.</p></div>
+  <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>Water levels its banks at zero and blocks movement. To cross, place a bridge or paint a strip of <b>Ice</b> from bank to bank.</p></div>
   <h2>Living surfaces</h2>
-  <p>Grass grows in varied tufts with wildflower patches. Sand picks up small stones. Wider streams and ponds gain reeds, rocks and lily pads. These details come from the brush strokes, so you can repaint or erase them without managing extra objects. Scenery bridges keep the crossing clear.</p>
+  <p>Grass grows in varied tufts with wildflower patches. Sand picks up small stones. Dirt makes brown, speckled paths. Ice has pale cracks and streaks of reflected sky. Both follow the terrain and allow normal walking. Wider streams and ponds gain reeds, rocks and lily pads. These details come from the brush strokes, so you can repaint or erase them without managing extra objects. Scenery bridges keep the crossing clear.</p>
   <h2>Particles</h2>
   <p>Add <b>Particles</b> from the library, then choose <b>Fireflies</b>, <b>Petals</b> or <b>Rain</b> under <b>Effect</b>. Move and scale the emitter like any other object.</p>
   <h2>Terrain size</h2>
@@ -258,16 +258,43 @@ cargo run --release --locked -- --open levels/cedar-camp.mini.json
   <p class="lede">Every level needs <b>one player</b>. Pickups, obstacles and bridges do the rest.</p>
   <ol>
     <li>Click a library tile to place it at the center of the view. Start with a Traveler, or give any visible object the <b>Player</b> role. Assigning a new player turns the previous one into scenery.</li>
-    <li>Drag objects across the terrain. Drag or type in the inspector to edit X, Y, Z, yaw and uniform scale. Use <b>Snap</b> for half-unit placement. Select overlapping objects from the hierarchy.</li>
+    <li>Select one object in the scene or the <b>Objects</b> list. Drag the object to move it. Drag the gold ring around its base to rotate it. The white pointer shows which way it faces. Drag either the red or blue cube outward or inward to resize uniformly. Drag the green cube up or down to change height only. <b>Snap</b> moves in half-unit steps and rotates in 15° steps. For exact values, type in <b>Position</b>, <b>Rotation</b> or <b>Scale</b> under <b>Properties</b>.</li>
     <li>Assign <b>Pickup</b> to collectibles. Set <b>Hit radius</b> on scenery to make a circular obstacle in the XZ plane. A radius of zero allows passage.</li>
     <li>Click <b>Play</b> to try the level and <b>Stop</b> to return with the original placements and pickups intact.</li>
     <li>Choose <b>Save</b> to keep a portable level.</li>
   </ol>
   <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>Water crossings follow the position, rotation and scale of each visible scenery bridge.</p></div>
   <h2>Ship it as a game</h2>
-  <p>To play without the editor, pass the saved path after <code>--play</code>. Give players the compiled executable and the level file.</p>
+  <p>To play without the editor, pass the starting level after <code>--play</code>. Give players the executable and all <a class="inline" href="#/progress">linked levels</a> together.</p>
   <pre data-lang="sh" data-title="Standalone player">cargo run --release --locked -- --play my-level.mini.json</pre>
-  <p>In the standalone player, <kbd>R</kbd> restarts, <kbd>Esc</kbd> exits and <kbd>F3</kbd> opens the debugger.</p>
+  <p>In the standalone player, <kbd>R</kbd> restores the checkpoint or restarts the level, <kbd>Esc</kbd> exits and <kbd>F3</kbd> opens the debugger.</p>
+</section>
+
+<section class="page" id="progress" data-group="Editor" data-title="Levels &amp; checkpoints">
+  <h1>Link levels and save progress</h1>
+  <p class="lede">Try Cedar Trail. Press <kbd>E</kbd> at the campfire to save, then follow the sparks east and use the sign to enter Cedar Camp.</p>
+  <pre data-lang="sh" data-title="From the repository">cargo run --release --locked -- --play levels/cedar-trail.mini.json</pre>
+  <h2>Connect two areas</h2>
+  <ol>
+    <li>Save each area as a <code>.mini.json</code> file in the same folder. Place a visible Player at each entrance.</li>
+    <li>Select scenery and set <b>Gameplay → On E</b> to <b>Checkpoint</b> or <b>Exit</b>. For an exit, enter just a filename such as <code>cedar-camp.mini.json</code>.</li>
+    <li>Make the hint radius large enough to reach. Leave the nearby message blank for the default prompt. Add <code>{message}</code> to a custom HUD. The closest hint wins, and an action on a door replaces its usual behavior.</li>
+    <li>Share every linked file together. A level code carries one area.</li>
+  </ol>
+  <h2>Save and resume</h2>
+  <p>Entering a level loads its original layout and sets a checkpoint. <kbd>F6</kbd> saves during gameplay. <kbd>R</kbd> restores the checkpoint or restarts if none exists. <kbd>Shift</kbd> + <kbd>R</kbd> asks before clearing progress and returning to the first level.</p>
+  <p>Editor playtests keep progress until Stop. Standalone games keep one local save per starting path. Run the same command to resume. If either the starting or saved level has changed, the player reports the problem and starts at the beginning.</p>
+  <h2>Use Lua across levels</h2>
+  <pre data-lang="lua" data-title="Level script">function update(dt, game)
+    if game.score &gt; 0 and not game.progress.foundSpark then
+        game.progress.foundSpark = true
+        game.checkpoint()
+    elseif game.progress.foundSpark and game.interact then
+        game.transition("cedar-camp.mini.json")
+    end
+end</pre>
+  <p>Call these functions on events. The last request in a successful frame wins. The next level can read <code>game.progress.foundSpark</code>. Use up to 128 string keys of 1–64 bytes with booleans, finite numbers or strings up to 1,024 bytes. Set a key to <code>nil</code> to remove it.</p>
+  <p>A checkpoint restores the player, collected pickups, door states and changes to placed objects in the current area. Lua locals and objects created by scripts start fresh. Use <code>game.progress</code> to recreate them or remember changes when revisiting an area.</p>
 </section>
 
 <section class="page" id="properties" data-group="Editor" data-title="Object properties">
@@ -396,6 +423,10 @@ end
   <div class="callout warn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></svg><p>Review scripts from unfamiliar sources before playing them. Scripts run in a <a class="inline" href="#/sandbox">sandbox</a>, but they can still change how the level behaves.</p></div>
   <h2>Level files</h2>
   <p>A saved <code>.mini.json</code> stores the source bytes of each imported asset once per library entry, so a level reopens without access to the original files. The editor saves through a temporary file before replacing a level.</p>
+  <h2>Recover unsaved edits</h2>
+  <p>Every ten seconds the editor checks for unsaved edits and updates a local draft in the background. Drafts include scripts and embedded assets, even on untitled levels. You can lose edits made after the last completed draft.</p>
+  <p>After an interruption, choose <b>Recover draft</b> to open an unsaved copy, then <b>Save</b> to choose its location. <b>Later</b> keeps it under <b>File → Recover draft</b>. <b>Discard draft</b> deletes it. Saving, undoing back to the saved state or deliberately discarding changes clears the current draft.</p>
+  <p>Each editor uses its own draft under <code>recovery</code> in the MiniEngine settings folder. Player saves live under <code>progress</code>. Neither travels with shared levels.</p>
 </section>
 
 <!-- ═══════════════ SCRIPTING ═══════════════ -->
@@ -493,7 +524,7 @@ end
     <tbody>
       <tr><td><code>game.score</code></td><td>Pickups collected</td></tr>
       <tr><td><code>game.total</code></td><td>Total pickups, including runtime pickups</td></tr>
-      <tr><td><code>game.surface</code></td><td><code>Ground</code>, <code>Grass</code>, <code>Sand</code>, <code>Snow</code> or <code>Water</code> below the player</td></tr>
+      <tr><td><code>game.surface</code></td><td><code>Ground</code>, <code>Grass</code>, <code>Dirt</code>, <code>Sand</code>, <code>Snow</code>, <code>Ice</code> or <code>Water</code> below the player</td></tr>
       <tr><td><code>game.objects["Name"]</code></td><td>First object with that name. Shares live fields with an object script's <code>this</code></td></tr>
     </tbody>
   </table></div>
@@ -507,6 +538,7 @@ end
       <tr><td><code>game.speed</code></td><td>Movement multiplier, 0 to 8. Resets to 1 each frame.</td></tr>
       <tr><td><code>game.message</code></td><td>On-screen text for this frame, up to 160 characters</td></tr>
       <tr><td><code>game.finish</code></td><td>Set to <code>true</code> to end the level and show the End screen</td></tr>
+      <tr><td><code>game.progress</code></td><td>Values shared between areas and recorded at <a class="inline" href="#/progress">checkpoints</a></td></tr>
     </tbody>
   </table></div>
   <h2>Functions</h2>
@@ -518,6 +550,9 @@ end
       <tr><td><code>game.tint(ref, r, g, b)</code></td><td>Tints an object, channels 0–255</td></tr>
       <tr><td><code>game.play(name, loop)</code></td><td>Plays a sound once, or loops it if <code>loop</code> is true</td></tr>
       <tr><td><code>game.stop(name)</code></td><td>Stops a clip</td></tr>
+      <tr><td><code>game.transition(filename)</code></td><td>Enters another level in the same folder and sets a checkpoint</td></tr>
+      <tr><td><code>game.checkpoint()</code></td><td>Saves the current area and progress</td></tr>
+      <tr><td><code>game.respawn()</code></td><td>Restores the last checkpoint or restarts the level</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -600,8 +635,10 @@ end
     <tbody>
       <tr><td>Play or stop</td><td><kbd>F5</kbd>, or <kbd>Esc</kbd> to stop</td></tr>
       <tr><td>Move and sprint</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows, <kbd>Shift</kbd> to sprint</td></tr>
-      <tr><td>Open or close a nearby door</td><td><kbd>E</kbd></td></tr>
-      <tr><td>Restart or exit the standalone player</td><td><kbd>R</kbd> or <kbd>Esc</kbd></td></tr>
+      <tr><td>Use a door, checkpoint or exit</td><td><kbd>E</kbd></td></tr>
+      <tr><td>Set or restore a checkpoint</td><td><kbd>F6</kbd> or <kbd>R</kbd></td></tr>
+      <tr><td>Clear progress and start over after confirmation</td><td><kbd>Shift</kbd> + <kbd>R</kbd></td></tr>
+      <tr><td>Exit the standalone player</td><td><kbd>Esc</kbd></td></tr>
       <tr><td>Debug console</td><td><kbd>F3</kbd></td></tr>
     </tbody>
   </table></div>

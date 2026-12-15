@@ -97,6 +97,15 @@ local function begin(frame)
     game.tint = function(ref,r,g,b) target(ref).tint = {r,g,b} end
     game.play = function(name, loop) sound(name, loop and "loop" or "once") end
     game.stop = function(name) sound(name, "stop") end
+    local travel = {}
+    game.checkpoint = function() travel.action = "checkpoint" end
+    game.respawn = function() travel.action = "respawn" end
+    game.transition = function(file)
+        if type(file) ~= "string" or #file == 0 or #file > 255 then
+            error("game.transition requires a level filename", 2)
+        end
+        travel.action, travel.destination = "go", file
+    end
     local public = setmetatable({}, {
         __index = frame,
         __newindex = function(_, k, v)
@@ -113,7 +122,7 @@ local function begin(frame)
         end,
         __pairs = function() return next, frame, nil end
     })
-    return dirty, created, sounds, public
+    return dirty, created, sounds, public, travel
 end
 
 return register, begin, objects, values
