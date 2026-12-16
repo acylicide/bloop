@@ -1365,6 +1365,8 @@ pub(crate) fn draft_prompt(
                 else { format!("Saved {minutes} min ago") });
         }
         ui.horizontal(|ui| {
+            // The same height as the main action.
+            ui.spacing_mut().interact_size.y = BOX;
             if primary_button(ui, "Recover draft").clicked() {
                 recovery.prompting = false;
                 ed.action(Action::Recover(path));
