@@ -47,6 +47,8 @@
 //! - [`segments`] for 2 to 4 choices, with an icon and a name each. [`dropdown`] for longer
 //!   lists, or [`icon_dropdown`] with a [`choice`] per entry for lists that have icons.
 //! - [`color_field`] for a color: a swatch, its hex code and a friendly picker.
+//! - [`list_row`] for the rows of a list that can be selected, such as screen layers or sound
+//!   clips, drawn like the rows of Objects, with small icon actions on the right.
 //! - [`switch`] for an on/off setting with its name, [`toggle`] for the bare switch.
 //! - [`icon_action`] and [`reset_button`] for small secondary actions: an icon with a tooltip and
 //!   no background until hovered. [`quiet_button`] is the same with a short name beside the icon.
@@ -1300,13 +1302,158 @@ pub(super) fn quiet_button(ui: &mut Ui, icon: char, label: &str) -> Response {
     button.response
 }
 
-/// The main action of a dialog or a section, white with dark text. Use one at most per place.
+/// The main action of a dialog or a section, white with dark text, a little grayer under the
+/// pointer. Use one at most per place.
 pub(super) fn primary_button(ui: &mut Ui, label: &str) -> Response {
+    // Last frame's state of this button, to pick its fill before drawing it.
+    let id = ui.next_auto_id();
+    let (hot, down) = ui.ctx().read_response(id).map_or((false, false), |r| {
+        let enabled = r.enabled();
+        (
+            enabled && (r.hovered() || r.has_focus()),
+            enabled && r.is_pointer_button_down_on(),
+        )
+    });
+    let fill = if down {
+        Color32::from_rgb(208, 208, 214)
+    } else if hot {
+        Color32::from_rgb(228, 228, 233)
+    } else {
+        WHITE
+    };
     ui.add(
         Button::new(RichText::new(label).color(FIELD).strong())
-            .fill(WHITE)
+            .fill(fill)
             .min_size(vec2(0., BOX)),
     )
+}
+
+/// A row of a list, drawn like the rows of Objects: an icon and a name, white while selected and
+/// lit under the pointer, an optional muted `detail` on the right (pass `""` for none), then small
+/// icon actions with a tooltip each. Returns the row's response, which is clicked to select it,
+/// and the action clicked this frame, if any.
+///
+/// ```ignore
+/// let (row, action) = list_row(ui, TEXT, &layer.text, selected, "", &[(TRASH, "Delete layer")]);
+/// if row.clicked() { selected = i; }
+/// if action == Some(TRASH) { … }
+/// ```
+// Kept for the panels, which add these as they move to sections.
+#[allow(dead_code)]
+pub(super) fn list_row(
+    ui: &mut Ui,
+    icon: char,
+    name: &str,
+    selected: bool,
+    detail: &str,
+    actions: &[(char, &str)],
+) -> (Response, Option<char>) {
+    let (rect, space) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+    let enabled = ui.is_enabled();
+    // From the order of widgets, so it stays the same while the list scrolls.
+    let id = space.id.with("row");
+    let mut right = rect.right() - 4.;
+    let mut picked = None;
+    let mut spots = Vec::new();
+    for (k, &(glyph, tip)) in actions.iter().enumerate().rev() {
+        let spot = Rect::from_min_max(
+            pos2(right - 28., rect.center().y - 14.),
+            pos2(right, rect.center().y + 14.),
+        );
+        right = spot.left() - 2.;
+        let response = ui.interact(spot, id.with(k), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, tip));
+        if response.clicked() {
+            picked = Some(glyph);
+        }
+        spots.push((spot, glyph, response.on_hover_text(tip)));
+    }
+    let hit = Rect::from_min_max(rect.min, pos2(right, rect.bottom()));
+    let response = ui.interact(hit, id, Sense::click());
+    response
+        .widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, enabled, selected, name));
+    let hot = enabled && (response.hovered() || response.has_focus());
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(rect, 10, WHITE);
+    } else if hot {
+        p.rect_filled(rect, 10, HOVER);
+    }
+    if response.has_focus() {
+        focus_ring(p, rect, 10.);
+    }
+    let (ink, soft) = if selected {
+        (FIELD, HOVER)
+    } else {
+        (WHITE, MUTED)
+    };
+    let glyph_ink = if selected {
+        FIELD
+    } else if hot {
+        WHITE
+    } else {
+        MUTED
+    };
+    lucide(p, rect.left_center() + vec2(20., 0.), icon, 16., glyph_ink);
+    let font = TextStyle::Body.resolve(ui.style());
+    let mut text_end = right - 6.;
+    if !detail.is_empty() {
+        let galley = p.layout_no_wrap(detail.into(), font.clone(), soft);
+        let at = pos2(
+            text_end - galley.size().x,
+            rect.center().y - galley.size().y / 2.,
+        );
+        text_end = at.x - 10.;
+        p.galley(at, galley, soft);
+    }
+    let clip =
+        Rect::from_min_max(rect.min, pos2(text_end, rect.bottom())).intersect(ui.clip_rect());
+    let mut galley = p.layout_no_wrap(name.into(), font, ink);
+    let room = text_end - (rect.left() + 40.);
+    if galley.size().x > room {
+        // Too long: end the name with … instead of cutting it off.
+        let mut job = text::LayoutJob::simple_singleline(
+            name.into(),
+            TextStyle::Body.resolve(ui.style()),
+            ink,
+        );
+        job.wrap = text::TextWrapping::truncate_at_width(room.max(10.));
+        galley = ui.fonts_mut(|f| f.layout_job(job));
+    }
+    let p = ui.painter().with_clip_rect(clip);
+    p.galley(
+        pos2(rect.left() + 40., rect.center().y - galley.size().y / 2.),
+        galley,
+        ink,
+    );
+    let p = ui.painter();
+    for (spot, glyph, response) in spots {
+        let lit = enabled && (response.hovered() || response.has_focus());
+        if lit {
+            p.rect_filled(
+                spot,
+                8,
+                if selected {
+                    Color32::from_gray(222)
+                } else {
+                    ACTIVE
+                },
+            );
+        }
+        let color = match (selected, lit) {
+            (true, _) => FIELD,
+            (false, true) => WHITE,
+            (false, false) => MUTED,
+        };
+        lucide(
+            p,
+            spot.center(),
+            glyph,
+            15.,
+            if enabled { color } else { GRAY },
+        );
+    }
+    (response, picked)
 }
 
 /// Draws a bare on/off switch and flips `on` when clicked. `label` names it for screen readers.
@@ -1950,5 +2097,84 @@ mod tests {
         let words = text_rect(&output.unwrap(), "Welcome to the camp");
         assert!(area.height() > 2. * BOX, "{area:?}");
         assert!(words.top() - area.top() < 12., "{words:?} in {area:?}");
+    }
+
+    #[test]
+    fn list_rows_select_from_the_name_and_report_their_actions() {
+        let ctx = context();
+        let names = ["Start game", "Collect all the sparks"];
+        let frame = |selected: &mut usize, events| {
+            let mut action = None;
+            let output = show(&ctx, events, |ui| {
+                for (i, name) in names.into_iter().enumerate() {
+                    let (row, picked) = list_row(
+                        ui,
+                        TEXT,
+                        name,
+                        *selected == i,
+                        "Text",
+                        &[(TRASH, "Delete layer")],
+                    );
+                    if row.clicked() {
+                        *selected = i;
+                    }
+                    action = action.or(picked.map(|icon| (i, icon)));
+                }
+            });
+            (output, action)
+        };
+        let mut selected = 0;
+        frame(&mut selected, vec![]);
+        let (output, _) = frame(&mut selected, vec![]);
+        // The chosen row is white with dark words, like a selected object.
+        assert!(output.shapes.iter().any(|s| matches!(
+            &s.shape,
+            Shape::Rect(r) if r.fill == WHITE && r.rect.height() == ROW
+        )));
+        let second = text_rect(&output, names[1]);
+        let (_, action) = frame(&mut selected, click(second.center()));
+        assert_eq!((selected, action), (1, None));
+        let trash = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == TRASH.to_string() => {
+                    Some(Rect::from_min_size(t.pos, t.galley.size()).center())
+                }
+                _ => None,
+            })
+            .next_back()
+            .unwrap();
+        let (_, action) = frame(&mut selected, click(trash));
+        assert_eq!(action, Some((1, TRASH)));
+        assert_eq!(selected, 1, "the action doesn't select the row");
+    }
+
+    #[test]
+    fn the_primary_button_dims_under_the_pointer() {
+        let ctx = context();
+        let fills = |events| {
+            let mut rect = Rect::NOTHING;
+            let output = show(&ctx, events, |ui| {
+                rect = primary_button(ui, "Apply").rect;
+            });
+            let fill = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    Shape::Rect(r) if r.rect.intersects(rect) && r.rect.height() < 2. * BOX => {
+                        Some(r.fill)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            (rect, fill)
+        };
+        let (rect, idle) = fills(vec![]);
+        assert_eq!(idle, WHITE);
+        assert_eq!(rect.height(), BOX);
+        fills(vec![Event::PointerMoved(rect.center())]);
+        let (_, hot) = fills(vec![]);
+        assert_ne!(hot, WHITE);
     }
 }
