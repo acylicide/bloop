@@ -26,3 +26,10 @@ done
 
 # Then convert to WebP for the site, e.g. with Pillow:
 # python -c "from PIL import Image; Image.open('in.png').convert('RGB').save('website/img/out.webp', quality=86, method=6)"
+
+# The start screen and terrain pictures in assets/pictures come from --play captures too:
+#   Empty meadow, Cozy camp and Collect the sparks are the three starting levels, saved
+#   with File > Save as. Crop each 1440 x 900 frame to 1200 x 680 and shrink it to 300 x 170.
+#   Flat, Creek, Meadow and Studio use an empty level of that terrain whose player is a small
+#   lavender, as in make-levels.py. Crop a 720 x 224 strip above it and shrink to 180 x 56.
+# Shrink by whole steps with a box filter, then reduce to 256 colors without dithering.

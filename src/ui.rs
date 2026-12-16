@@ -1,4 +1,5 @@
 pub(crate) mod context;
+mod cute;
 mod debug;
 mod panels;
 mod settings;
@@ -6,6 +7,7 @@ mod studio;
 mod support;
 mod telemetry;
 mod tour;
+mod welcome;
 use crate::{
     editor::{Editor, Shelf},
     files::Action,
@@ -21,10 +23,12 @@ use crate::{
 };
 use bevy::prelude::{Res, ResMut, Result};
 use bevy_egui::{EguiContexts, egui::*};
+use cute::CALM;
 use panels::{Panels, close_button};
 use settings::Settings;
 pub(crate) use settings::config_dir;
 pub use tour::Tour;
+use welcome::Welcome;
 
 const PANEL: Color32 = Color32::from_rgb(20, 20, 22);
 const BAR: Color32 = Color32::from_rgb(14, 14, 16);
@@ -198,6 +202,78 @@ fn header_button(ui: &mut Ui, label: &str, icon: char, active: bool, enabled: bo
         .clicked()
 }
 
+/// A header toggle with an icon and its name. `named` is false only when the window is too narrow.
+fn named_button(
+    ui: &mut Ui,
+    label: &str,
+    icon: char,
+    active: bool,
+    named: bool,
+    tip: &str,
+) -> bool {
+    if !named {
+        return header_button(ui, label, icon, active, true);
+    }
+    let id = Id::new(label);
+    let mut button = Button::new((Atom::custom(id, Vec2::splat(20.)), label));
+    if active {
+        button = button.fill(ACTIVE).stroke(Stroke::new(1_f32, MUTED));
+    }
+    let button = button.atom_ui(ui);
+    if let Some(rect) = button.rect(id) {
+        lucide(ui.painter(), rect.center(), icon, 18., WHITE);
+    }
+    let response = button.response;
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, label));
+    response.on_hover_text(tip).clicked()
+}
+
+/// Paints the Play or Stop button's glyph and label as one centered group.
+fn play_button(ui: &mut Ui, rect: Rect, playing: bool) -> Response {
+    let fill = if playing {
+        Color32::from_rgb(255, 154, 141)
+    } else {
+        WHITE
+    };
+    let response = ui.put(rect, Button::new("").fill(fill).corner_radius(14));
+    let label = if playing { "Stop" } else { "Play" };
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
+    let p = ui.painter();
+    let galley = p.layout_no_wrap(
+        label.into(),
+        FontId::proportional(TextStyle::Button.resolve(ui.style()).size + 1.),
+        FIELD,
+    );
+    // Size the glyph to the capital letters so the two read as one label.
+    let glyph = (galley.size().y * 0.62).round();
+    let gap = 7.;
+    let left = (rect.center().x - (glyph + gap + galley.size().x) * 0.5).round();
+    let middle = rect.center().y;
+    let shape = Rect::from_min_size(pos2(left, middle - glyph * 0.5), Vec2::splat(glyph));
+    if playing {
+        p.rect_filled(shape.shrink(0.5), 2, FIELD);
+    } else {
+        // Nudge the triangle right so it looks centered by eye.
+        let tip = shape.right() + 1.;
+        let points = vec![
+            pos2(shape.left() + 1., shape.top()),
+            pos2(tip, middle),
+            pos2(shape.left() + 1., shape.bottom()),
+        ];
+        p.add(Shape::convex_polygon(
+            points,
+            FIELD,
+            Stroke::new(1.5_f32, FIELD),
+        ));
+    }
+    p.galley(
+        pos2(left + glyph + gap, middle - galley.size().y * 0.5),
+        galley,
+        FIELD,
+    );
+    response
+}
+
 fn icon_button(ui: &mut Ui, label: &str, icon: char) -> Response {
     let id = Id::new(label);
     let button = Button::new((Atom::custom(id, Vec2::splat(20.)), label)).atom_ui(ui);
@@ -220,8 +296,11 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                 let playing = ed.play.is_some();
                 if !playing {
                     ui.menu_button("File", |ui| {
+                        if ui.button("New level…     Ctrl+N").clicked() {
+                            settings.start_screen = true;
+                            ui.close();
+                        }
                         for (label, action) in [
-                            ("New level       Ctrl+N", Action::New),
                             ("Open…           Ctrl+O", Action::Open(None)),
                             ("Save                Ctrl+S", Action::Save(false)),
                             ("Save as…", Action::Save(true)),
@@ -274,26 +353,45 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                 let center = ui.max_rect().center();
                 let r = Rect::from_center_size(center, vec2(98., 32.));
                 tour.play = r;
-                if ui
-                    .put(
-                        r,
-                        Button::new(
-                            RichText::new(if playing { "■   Stop" } else { "▶   Play" })
-                                .color(FIELD)
-                                .strong(),
-                        )
-                        .fill(if playing {
-                            Color32::from_rgb(255, 154, 141)
-                        } else {
-                            WHITE
-                        })
-                        .corner_radius(14),
-                    )
-                    .on_hover_text("Toggle play   F5")
+                if play_button(ui, r, playing)
+                    .on_hover_text(if playing {
+                        "Back to editing   F5"
+                    } else {
+                        "Try your level   F5"
+                    })
                     .clicked()
                 {
                     ed.toggle_play();
                 }
+                // Name every button when there's room, dropping the tour's name first.
+                let room = ui.max_rect().right() - r.right() - 12.;
+                let named = |labels: &[&str]| {
+                    let text = labels
+                        .iter()
+                        .map(|l| {
+                            ui.fonts_mut(|f| {
+                                f.layout_no_wrap(
+                                    (*l).into(),
+                                    TextStyle::Button.resolve(ui.style()),
+                                    WHITE,
+                                )
+                                .size()
+                                .x
+                            })
+                        })
+                        .sum::<f32>();
+                    let spacing = ui.spacing();
+                    text + labels.len() as f32
+                        * (20.
+                            + 2. * spacing.button_padding.x
+                            + spacing.icon_spacing
+                            + spacing.item_spacing.x)
+                };
+                let tools = ["Script", "Sound", "Level UI"];
+                let save_width = 86.;
+                let tour_named =
+                    named(&[&tools[..], &["Quick tour"]].concat()) + save_width <= room;
+                let tools_named = tour_named || named(&tools) + 44. + save_width <= room;
                 right(ui, |ui| {
                     if playing {
                         if tab(ui, "Debug", ed.debug) {
@@ -302,37 +400,73 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                                 ed.paused = false;
                             }
                         }
-                        if let Some(play) = &ed.play {
+                        if let Some(play) = ed.play.as_ref().filter(|p| p.total > 0) {
                             ui.colored_label(
                                 WHITE,
                                 format!("{} / {}  sparks", play.score, play.total),
                             );
                         }
                     } else {
+                        let saved = ed
+                            .saved_at
+                            .map(|at| ed.elapsed - at)
+                            .filter(|age| (0.0..1.6).contains(age) && !ed.dirty());
                         let save = ui
-                            .add_sized([78., 32.], Button::new("Save").corner_radius(11))
+                            .add_sized(
+                                [save_width, 32.],
+                                Button::new(if saved.is_some() { "Saved" } else { "Save" })
+                                    .corner_radius(11),
+                            )
                             .on_hover_text("Save level   Ctrl+S");
                         tour.save = save.rect;
+                        if let Some(age) = saved {
+                            cute::sparkle(ui.ctx(), save.rect, age);
+                        }
                         if save.clicked() {
                             ed.action(Action::Save(false));
                         }
-                        if icon_button(ui, "Quick tour", COMPASS)
-                            .on_hover_text("Learn the basics step by step")
-                            .clicked()
-                        {
+                        let tour_button = if tour_named {
+                            icon_button(ui, "Quick tour", COMPASS)
+                                .on_hover_text("Learn the basics with the Traveler")
+                                .clicked()
+                        } else {
+                            header_button(ui, "Quick tour", COMPASS, false, true)
+                        };
+                        if tour_button {
                             tour.start(ed);
                         }
-                        if header_button(ui, "Script", CODE, ed.scripting, true) {
+                        if named_button(
+                            ui,
+                            "Script",
+                            CODE,
+                            ed.scripting,
+                            tools_named,
+                            "Add behavior with Lua scripts",
+                        ) {
                             ed.scripting = !ed.scripting || ed.object_script;
                             ed.object_script = false;
                         }
-                        if header_button(ui, "Sound", SPEAKER, ed.audio_open, true) {
+                        if named_button(
+                            ui,
+                            "Sound",
+                            SPEAKER,
+                            ed.audio_open,
+                            tools_named,
+                            "Choose music and sound for your level",
+                        ) {
                             ed.audio_open = !ed.audio_open;
                             if !ed.audio_open {
                                 ed.preview.push(crate::sound::Request::Reset);
                             }
                         }
-                        if header_button(ui, "Level UI", LEVEL_UI, ed.designer.open, true) {
+                        if named_button(
+                            ui,
+                            "Level UI",
+                            LEVEL_UI,
+                            ed.designer.open,
+                            tools_named,
+                            "Design the start, play and end screens",
+                        ) {
                             ed.designer.open = !ed.designer.open;
                             if ed.designer.open {
                                 ed.scripting = false;
@@ -344,7 +478,8 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
         });
 }
 
-fn status(ctx: &Context, ed: &Editor) {
+/// The status bar. `details` adds the frame rate and the scene's size in pixels.
+fn status(ctx: &Context, ed: &Editor, details: bool) {
     TopBottomPanel::bottom("status")
         .exact_height(29.)
         .frame(bar(BAR, 14, 0))
@@ -394,20 +529,22 @@ fn status(ctx: &Context, ed: &Editor) {
                 );
                 resp.on_hover_text(text);
                 right(ui, |ui| {
-                    ui.label(
-                        RichText::new(format!("{:.0} FPS", ed.fps))
-                            .monospace()
-                            .size(size)
-                            .color(WHITE),
-                    );
-                    ui.add_space(4.);
-                    let res = ed.resolution();
-                    ui.label(
-                        RichText::new(format!("{} × {} px", res.x, res.y))
-                            .color(MUTED)
-                            .size(size),
-                    );
-                    ui.add_space(4.);
+                    if details {
+                        ui.label(
+                            RichText::new(format!("{:.0} FPS", ed.fps))
+                                .monospace()
+                                .size(size)
+                                .color(WHITE),
+                        );
+                        ui.add_space(4.);
+                        let res = ed.resolution();
+                        ui.label(
+                            RichText::new(format!("{} × {} px", res.x, res.y))
+                                .color(MUTED)
+                                .size(size),
+                        );
+                        ui.add_space(4.);
+                    }
                     if ed.play.is_some() || ed.designer.open || ui.available_width() < 215. {
                         return;
                     }
@@ -422,12 +559,15 @@ fn status(ctx: &Context, ed: &Editor) {
         });
 }
 
+/// Height of a tile on the Add objects shelf.
+const TILE: f32 = 128.;
+
 fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
     if !panels.library {
         return;
     }
     TopBottomPanel::bottom("assets")
-        .exact_height(150.)
+        .exact_height(TILE + 63.)
         .frame(bar(PANEL, 16, 9))
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -456,7 +596,7 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                     });
                 }
             });
-            let width = ((ui.available_width() - 10. * 8.) / 11.).clamp(98., 142.);
+            let width = ((ui.available_width() - 10. * 8.) / 11.).clamp(cute::ART_SIZE.x, 150.);
             ScrollArea::horizontal()
                 .id_salt(("shelf", ed.shelf))
                 .show(ui, |ui| {
@@ -478,6 +618,8 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                             0
                         })
                             .map(Kind::Imported);
+                        let label =
+                            FontId::proportional(TextStyle::Body.resolve(ui.style()).size - 1.);
                         for kind in builtins.chain(imports) {
                             let name = if let Kind::Imported(i) = kind {
                                 &ed.level.assets[i].name
@@ -485,16 +627,30 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                                 kind.label()
                             };
                             let (r, response) =
-                                ui.allocate_exact_size(vec2(width, 87.), Sense::click());
+                                ui.allocate_exact_size(vec2(width, TILE), Sense::click());
                             let hover = response.hovered();
+                            let lift = cute::bounce(ui.ctx(), response.id, hover);
                             let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
                             p.rect_filled(r, 14, if hover { HOVER } else { BAR });
-                            icon(&p, r.center_top() + vec2(0., 31.), kind, 3.);
+                            // A soft spot of ground for the object to stand on.
+                            let floor = r.center_top() + vec2(0., 8. + cute::ART_SIZE.y * 0.86);
+                            p.add(Shape::ellipse_filled(
+                                floor,
+                                vec2(width * 0.3 - lift * 3., 5.),
+                                if hover { CONTROL } else { PANEL },
+                            ));
+                            cute::object_art(
+                                &p,
+                                r.center_top()
+                                    + vec2(0., 8. + cute::ART_SIZE.y * 0.5 - (lift * 6.).round()),
+                                kind,
+                                3.,
+                            );
                             p.text(
-                                r.center_bottom() - vec2(0., 17.),
+                                r.center_bottom() - vec2(0., 15.),
                                 Align2::CENTER_CENTER,
                                 name.chars().take((width / 8.) as usize).collect::<String>(),
-                                FontId::proportional(TextStyle::Body.resolve(ui.style()).size - 1.),
+                                label.clone(),
                                 WHITE,
                             );
                             if response
@@ -508,25 +664,33 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                         if shelf != Shelf::BuiltIn && shelf != Shelf::Imported {
                             return;
                         }
-                        let (r, resp) = ui.allocate_exact_size(vec2(width, 87.), Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(vec2(width, TILE), Sense::click());
+                        let lift = (cute::bounce(ui.ctx(), resp.id, resp.hovered()) * 6.).round();
                         let p = ui.painter();
                         p.rect_filled(r, 14, if resp.hovered() { HOVER } else { CONTROL });
+                        lucide(p, r.center() - vec2(0., 14. + lift), PLUS, 30., WHITE);
                         p.text(
-                            r.center() - vec2(0., 13.),
-                            Align2::CENTER_CENTER,
-                            "+",
-                            FontId::proportional(30.),
-                            WHITE,
-                        );
-                        p.text(
-                            r.center() + vec2(0., 18.),
+                            r.center_bottom() - vec2(0., 15.),
                             Align2::CENTER_CENTER,
                             "Import",
-                            FontId::proportional(TextStyle::Body.resolve(ui.style()).size - 1.),
+                            label,
                             WHITE,
                         );
-                        if resp.clicked() {
+                        if resp.on_hover_text("Add your own OBJ, GLB or PNG").clicked() {
                             ed.action(Action::Import(None));
+                        }
+                        if shelf == Shelf::Imported && ed.level.assets.is_empty() {
+                            ui.add_space(10.);
+                            ui.vertical(|ui| {
+                                ui.set_width(330.);
+                                ui.add_space(14.);
+                                cute::mascot_says(
+                                    ui,
+                                    "Nothing imported yet.",
+                                    "Drop an OBJ, GLB or PNG file on the window, or click Import.",
+                                    false,
+                                );
+                            });
                         }
                     });
                 });
@@ -564,7 +728,13 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
             let search = ed.search.to_lowercase();
             ui.add_space(2.);
             if ed.level.objects.is_empty() {
-                ui.label(RichText::new("Add objects from the library below.").color(MUTED));
+                ui.add_space(6.);
+                cute::mascot_says(
+                    ui,
+                    "Nothing here yet. Plant something!",
+                    "Pick anything from Add objects below.",
+                    true,
+                );
             }
             ui.spacing_mut().item_spacing.y = 2.;
             let filtered = (!search.is_empty()).then(|| {
@@ -577,7 +747,8 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
             });
             let count = filtered.as_ref().map_or(ed.level.objects.len(), Vec::len);
             if count == 0 && !ed.level.objects.is_empty() {
-                ui.colored_label(MUTED, "No matching objects");
+                ui.add_space(6.);
+                cute::mascot_says(ui, "No matching objects", "Try another name.", true);
             }
             ScrollArea::vertical()
                 .id_salt("outliner")
@@ -1221,28 +1392,7 @@ fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
                     ui.add_space(4.);
                     ui.add_space(3.);
                     title(ui, "Environment");
-                    ui.horizontal(|ui| {
-                        ui.colored_label(MUTED, "Terrain");
-                        right(ui, |ui| {
-                            ComboBox::from_id_salt("terrain")
-                                .width(120.)
-                                .selected_text(format!("{:?}", ed.level.terrain))
-                                .show_ui(ui, |ui| {
-                                    for t in [
-                                        Terrain::Flat,
-                                        Terrain::Creek,
-                                        Terrain::Meadow,
-                                        Terrain::Studio,
-                                    ] {
-                                        ui.selectable_value(
-                                            &mut ed.level.terrain,
-                                            t,
-                                            format!("{t:?}"),
-                                        );
-                                    }
-                                });
-                        });
-                    });
+                    terrain_choice(ui, &mut ed.level.terrain);
                     if ed.brush.is_none() { terrain_size(ui, ed); }
                     ui.horizontal(|ui| {
                         for t in [Light::Day, Light::Sunset, Light::Night] {
@@ -1385,7 +1535,7 @@ fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
                 ed.action(Action::Open(None));
             }
             if i.key_pressed(Key::N) {
-                ed.action(Action::New);
+                settings.start_screen = true;
             }
             if i.key_pressed(Key::I) {
                 ed.action(Action::Import(None));
@@ -1569,11 +1719,14 @@ fn scene_panels(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     mut contexts: EguiContexts,
     mut tour: bevy::prelude::Local<Tour>,
     mut settings: bevy::prelude::Local<Settings>,
+    mut welcome: bevy::prelude::Local<Welcome>,
     canvas: Res<Canvas>,
+    mut thumbnails: ResMut<crate::render::Thumbnails>,
     mut editor: ResMut<Editor>,
     mut recovery: ResMut<crate::recovery::Recovery>,
     mut exit: bevy::prelude::MessageWriter<bevy::prelude::AppExit>,
@@ -1581,6 +1734,7 @@ pub fn draw(
     let Some(texture) = contexts.image_id(&canvas.output) else {
         return Ok(());
     };
+    let art = contexts.image_id(&thumbnails.output);
     let ctx = contexts.ctx_mut()?;
     let ed = &mut *editor;
     if !settings.initialized {
@@ -1626,42 +1780,70 @@ pub fn draw(
         debug::show(ctx, ed);
         return Ok(());
     }
-    let ask = tour.normal_launch && !tour.active() && settings.needs_consent() && ed.play.is_none();
+    // Motion and sound preferences reach the scene, the shelf pictures and the mixer from here.
+    let prefs = settings.current;
+    if cute::calm(ctx) != prefs.reduce_motion {
+        prefs.apply(ctx);
+    }
+    ed.calm = prefs.reduce_motion;
+    ed.sound_effects = prefs.sound_effects;
+    thumbnails.still = prefs.reduce_motion;
+    cute::set_art(ctx, art);
+    if std::mem::take(&mut settings.start_screen) && ed.play.is_none() {
+        welcome.reopen();
+    }
+    welcome.watch(ed);
+    let welcoming = welcome.open && ed.play.is_none();
+    // The shelf, the Traveler guide and the problem cards all use these pictures.
+    thumbnails.wanted = ed.play.is_none();
+    let ask = tour.normal_launch
+        && !tour.active()
+        && settings.needs_consent()
+        && ed.play.is_none()
+        && !welcoming;
     let before = tour.watch(ed);
     settings.pinned = tour.active();
     settings.support.tick(ed.elapsed, ctx.input(|i| i.focused));
-    if !recovery.prompting && !settings.open && !ask && !settings.support.open {
-        shortcuts(ctx, ed, &mut settings);
-    }
-    header(ctx, ed, &mut tour, &mut settings);
-    if settings.current.status_bar {
-        status(ctx, ed);
-    }
-    let designing = ed.play.is_none() && ed.designer.open;
-    if designing {
-        studio::panels(ctx, ed);
-    } else if ed.play.is_none() {
-        scene_panels(ctx, ed, &mut tour, &mut settings);
-    }
-    settings.keep_layout();
-    CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
-        viewport::draw(ui, ed, texture);
-        if designing {
-            studio::overlay(ui, ed);
-        } else if ed.play.is_some() {
-            game_ui(ui, ed);
+    if welcoming {
+        welcome.show(ctx, ed);
+    } else {
+        if !recovery.prompting && !settings.open && !ask && !settings.support.open {
+            shortcuts(ctx, ed, &mut settings);
         }
-    });
-    if ed.play.is_none() && ed.audio_open {
-        studio::sound(ctx, ed);
+        header(ctx, ed, &mut tour, &mut settings);
+        if settings.current.status_bar {
+            status(ctx, ed, settings.current.details);
+        }
+        let designing = ed.play.is_none() && ed.designer.open;
+        if designing {
+            studio::panels(ctx, ed);
+        } else if ed.play.is_none() {
+            scene_panels(ctx, ed, &mut tour, &mut settings);
+        }
+        settings.keep_layout();
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            viewport::draw(ui, ed, texture);
+            if designing {
+                studio::overlay(ui, ed);
+            } else if ed.play.is_some() {
+                game_ui(ui, ed);
+            }
+        });
+        if ed.play.is_none() && ed.audio_open {
+            studio::sound(ctx, ed);
+        }
+        if ed.play.is_none() && ed.scripting {
+            script_window(ctx, ed, settings.current.script_size as f32);
+        }
     }
     debug::show(ctx, ed);
-    if ed.play.is_none() && ed.scripting {
-        script_window(ctx, ed, settings.current.script_size as f32);
-    }
     if !ed.busy && ed.confirm.is_none() && ed.problem.is_none() {
         if recovery.prompting && ed.play.is_none() {
             draft_prompt(ctx, ed, &mut recovery);
+            if matches!(ed.request, Some(Action::Recover(_))) {
+                welcome.open = false;
+            }
+        } else if welcoming {
         } else if settings.open && ed.play.is_none() {
             settings.show(ctx);
         } else if tour.active() {
@@ -1745,6 +1927,85 @@ pub(crate) fn draft_prompt(
     if response.should_close() {
         recovery.prompting = false;
     }
+}
+
+/// Plain words and a picture for each terrain.
+fn terrain_info(terrain: Terrain) -> (&'static str, &'static [u8]) {
+    match terrain {
+        Terrain::Flat => (
+            "Open, even grass. Paint and sculpt it any way you like.",
+            include_bytes!("../assets/pictures/flat.png"),
+        ),
+        Terrain::Creek => (
+            "A stream with sandy paths. Add a bridge to cross it.",
+            include_bytes!("../assets/pictures/creek.png"),
+        ),
+        Terrain::Meadow => (
+            "Wildflowers and tall grass, with woods all around.",
+            include_bytes!("../assets/pictures/meadow.png"),
+        ),
+        Terrain::Studio => (
+            "A plain grid floor, handy for building and testing.",
+            include_bytes!("../assets/pictures/studio.png"),
+        ),
+    }
+}
+
+/// Terrain as four picture tiles instead of a list of names.
+fn terrain_choice(ui: &mut Ui, terrain: &mut Terrain) {
+    ui.colored_label(MUTED, "Terrain");
+    let gap = 6.;
+    let width = ((ui.available_width() - gap) * 0.5).floor();
+    let height = 54.;
+    let label = FontId::proportional(TextStyle::Body.resolve(ui.style()).size - 1.);
+    for row in [
+        [Terrain::Flat, Terrain::Creek],
+        [Terrain::Meadow, Terrain::Studio],
+    ] {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for choice in row {
+                let name = format!("{choice:?}");
+                let (r, response) =
+                    ui.allocate_exact_size(vec2(width, height + 24.), Sense::click());
+                let on = *terrain == choice;
+                let lift = (cute::bounce(ui.ctx(), response.id, response.hovered()) * 3.).round();
+                let picture = Rect::from_min_size(r.min - vec2(0., lift), vec2(width, height));
+                let (info, bytes) = terrain_info(choice);
+                let texture = cute::picture(ui.ctx(), &name, bytes);
+                // Show the middle of the picture at its own size, so every pixel stays square.
+                let size = texture.size_vec2();
+                let crop = vec2((width / size.x).min(1.), (height / size.y).min(1.));
+                let uv = Rect::from_center_size(pos2(0.5, 0.5), crop);
+                let p = ui.painter();
+                p.add(
+                    epaint::RectShape::filled(picture, 9, Color32::WHITE)
+                        .with_texture(texture.id(), uv),
+                );
+                let ring = if on {
+                    Stroke::new(2_f32, WHITE)
+                } else if response.hovered() {
+                    Stroke::new(1_f32, MUTED)
+                } else {
+                    Stroke::new(1_f32, CONTROL)
+                };
+                p.rect_stroke(picture, 9, ring, StrokeKind::Inside);
+                p.text(
+                    pos2(r.left() + 2., r.bottom() - 10.),
+                    Align2::LEFT_CENTER,
+                    &name,
+                    label.clone(),
+                    if on { WHITE } else { MUTED },
+                );
+                response
+                    .widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, &name));
+                if response.on_hover_text(info).clicked() {
+                    *terrain = choice;
+                }
+            }
+        });
+    }
+    ui.add(Label::new(RichText::new(terrain_info(*terrain).0).color(MUTED)).wrap());
 }
 
 fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
@@ -2082,22 +2343,27 @@ fn header_icons_control_history_and_panels() {
     frame(&mut ed, vec![]);
     let output = frame(&mut ed, vec![]);
     let mut icons = Vec::new();
+    let mut names = Vec::new();
+    let play = Rect::from_center_size(pos2(500., 28.), vec2(98., 32.));
     for shape in output.shapes {
-        match shape.shape {
-            Shape::Text(t)
-                if [UNDO, REDO, LEVEL_UI, SPEAKER, CODE]
-                    .iter()
-                    .any(|icon| t.galley.text() == icon.to_string()) =>
+        if let Shape::Text(t) = shape.shape {
+            let rect = Rect::from_min_size(t.pos, t.galley.size());
+            if [UNDO, REDO, LEVEL_UI, SPEAKER, CODE]
+                .iter()
+                .any(|icon| t.galley.text() == icon.to_string())
             {
-                icons.push(t.pos + t.galley.size() / 2.);
+                icons.push(rect.center());
+            } else {
+                // Undo and Redo stay icons. The tools are named even at the smallest window.
+                assert!(!matches!(t.galley.text(), "Undo" | "Redo"));
+                if matches!(t.galley.text(), "Level UI" | "Sound" | "Script") {
+                    assert!(rect.left() > play.right() && rect.right() < 1000.);
+                    names.push(t.galley.text().to_owned());
+                }
             }
-            Shape::Text(t) => assert!(!matches!(
-                t.galley.text(),
-                "Undo" | "Redo" | "Level UI" | "Sound" | "Script"
-            )),
-            _ => {}
         }
     }
+    assert_eq!(names.len(), 3, "{names:?}");
     icons.sort_by(|a, b| a.x.total_cmp(&b.x));
     let [undo, redo, designer, sound, script] = <[Pos2; 5]>::try_from(icons).unwrap();
     let mut click = |ed: &mut Editor, pos| {

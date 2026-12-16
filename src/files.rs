@@ -15,10 +15,42 @@ use std::{
     thread,
 };
 
+/// The starting places offered on the start screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Starter {
+    /// A quiet meadow with only the Traveler.
+    Meadow,
+    /// Cedar Camp, with a cabin, a tent and a campfire.
+    Camp,
+    /// Willow Creek, with four sparks to collect.
+    Sparks,
+}
+
+impl Starter {
+    pub fn level(self) -> Level {
+        match self {
+            Self::Meadow => {
+                let mut level = Level {
+                    name: "My meadow".into(),
+                    terrain: Terrain::Meadow,
+                    ..Level::empty()
+                };
+                level
+                    .objects
+                    .push(Object::new(Kind::Traveler, vec2(0., 1.)));
+                level
+            }
+            Self::Camp => serde_json::from_slice(include_bytes!("../levels/cedar-camp.mini.json"))
+                .expect("Cedar Camp is a valid level"),
+            Self::Sparks => Level::demo(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum Action {
-    New,
     Demo,
+    Starter(Starter),
     Open(Option<PathBuf>),
     Save(bool),
     FindDraft,
@@ -33,8 +65,8 @@ impl Action {
     pub fn replaces_level(&self) -> bool {
         matches!(
             self,
-            Self::New
-                | Self::Demo
+            Self::Demo
+                | Self::Starter(_)
                 | Self::Open(_)
                 | Self::PasteCode
                 | Self::Recover(_)
@@ -346,6 +378,7 @@ pub fn files(
                     recovery.clear();
                 }
                 ed.status = "Level saved".into();
+                ed.saved_at = Some(ed.elapsed);
             }
             Ok(Response::Code(code)) => {
                 clipboard.set_text(&code);
@@ -384,12 +417,11 @@ pub fn files(
             recovery.clear();
             exit.write(AppExit::Success);
         }
-        Action::New | Action::Demo => {
+        Action::Demo | Action::Starter(_) => {
             recovery.clear();
-            *ed = if matches!(action, Action::Demo) {
-                Editor::default()
-            } else {
-                Editor::new(Level::empty(), None)
+            *ed = match action {
+                Action::Starter(starter) => Editor::new(starter.level(), None),
+                _ => Editor::default(),
             };
         }
         Action::FindDraft => {
@@ -429,6 +461,18 @@ pub fn files(
             });
         }
     }
+}
+
+#[test]
+fn starters_are_valid_and_playable() {
+    for starter in [Starter::Meadow, Starter::Camp, Starter::Sparks] {
+        let level = starter.level();
+        level.validate().unwrap();
+        assert!(level.player().is_some(), "{starter:?}");
+        assert!(Play::start(&level).is_some(), "{starter:?}");
+    }
+    assert_eq!(Starter::Camp.level().name, "Cedar Camp");
+    assert_eq!(Starter::Meadow.level().terrain, Terrain::Meadow);
 }
 
 #[test]

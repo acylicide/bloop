@@ -16,17 +16,17 @@ cargo run --release --locked -- --open levels/lantern-grove.mini.json
 cargo run --release --locked -- --open levels/cedar-camp.mini.json
 ```
 
-The editor opens on Willow Creek. In **Firefly Crossing**, collect two sparks on the west bank to summon the bridge. Open **Script** to see how the level handles the crossing, a timer and faster movement on sand.
+The editor opens on a start screen with three starting places: **Empty meadow** has only the Traveler, **Cozy camp** is Cedar Camp, ready to decorate, and **Collect the sparks** is Willow Creek. **File → New level…** (**Ctrl+N**) brings the start screen back, and **Back to my level** or **Esc** closes it. In **Firefly Crossing**, collect two sparks on the west bank to summon the bridge. Open **Script** to see how the level handles the crossing, a timer and faster movement on sand.
 
-On first launch, follow the highlighted controls to add an object, edit its transform, paint terrain, playtest and save. The guide advances as you work. Use **Back** and **Next** to browse the steps or **Skip onboarding** to dismiss it. Reopen **Quick tour** from the top bar.
+On first launch, the Traveler hosts a quick tour. Follow the highlighted controls to add an object, edit its transform, paint terrain, playtest and save. The guide advances as you work. Use **Back** and **Next** to browse the steps or **Skip onboarding** to dismiss it. Reopen **Quick tour** from the top bar.
 
 ## Editor settings
 
-Open **File > Settings** or press **Ctrl+,** while editing. Preview the editor and Lua font sizes, adjust spacing, or hide the status bar. **Apply** saves these preferences locally for all levels. **Reset defaults** restores the original values in the panel. **Cancel** or **Esc** discards pending changes.
+Open **File > Settings** or press **Ctrl+,** while editing. Preview the editor and Lua font sizes, adjust spacing, or hide the status bar. **Show frame rate and pixel size** adds FPS and the scene's size in pixels to the status bar. Under **Motion and sound**, turn off **Sound effects** to silence the bloop when you add an object, or turn on **Reduce motion** to stop pops, bounces, sparkles and swaying pictures. **Apply** saves these preferences locally for all levels. **Reset defaults** restores the original values in the panel. **Cancel** or **Esc** discards pending changes.
 
 ## Hide panels
 
-Open **View** in the top bar to show or hide **Objects**, **Add objects**, **Properties**, the toolbar and the status bar. You can also click the **×** on a panel. **Hide all panels** (**Ctrl+H**) leaves only the scene and the top bar, and pressing it again restores your layout. bloop remembers the layout for all levels. Clicking **Terrain** shows **Properties** because the brushes live there. The quick tour temporarily shows every panel.
+Open **View** in the top bar to show or hide **Objects**, **Add objects**, **Properties**, the toolbar and the status bar. The same menu has quick switches for **Sound effects**, **Reduce motion** and the frame rate. You can also click the **×** on a panel. **Hide all panels** (**Ctrl+H**) leaves only the scene and the top bar, and pressing it again restores your layout. bloop remembers the layout for all levels. Clicking **Terrain** shows **Properties** because the brushes live there. The quick tour temporarily shows every panel.
 
 After you finish or skip the quick tour, bloop asks whether to share usage data. **No thanks** or **Esc** keeps telemetry off. To change your choice later, toggle **Telemetry** under **Privacy** and click **Apply**. Resetting appearance defaults preserves your privacy choice.
 
@@ -50,7 +50,7 @@ Copy the received code and choose **File → Paste level code**. The design open
 
 ## Edit terrain
 
-1. Open a level or start with Willow Creek. For a blank, flat map, choose **File → New level**.
+1. Open a level or pick a starting place. For an open map, choose **File → New level…**, pick **Empty meadow** and choose the **Flat** picture under **Environment**.
 2. Select **Terrain** above the scene. Drag **Raise** or **Lower** to shape hills and valleys. Adjust **Brush radius** and **Height per stroke**. Repeated strokes build up to three units above or below the starting height. **Flatten** returns the brush area to zero.
 3. Paint **Grass**, **Dirt**, **Sand**, **Snow**, **Ice** or **Water**. **Ground** removes a surface. Water levels its banks at zero and blocks movement. To cross, place a bridge or paint a strip of **Ice** from bank to bank. **Undo** reverts a whole stroke.
 4. Choose **Select** to work with objects. Their Y values are offsets from the ground. Add **Particles** from the library, then choose **Fireflies**, **Petals** or **Rain** under **Effect**. Move and scale the emitter like any other object.
@@ -110,7 +110,7 @@ At default size, walk up a **High path** from either end along X, or walk under 
 1. Click a library tile to place it at the center of the view. Start with a Traveler, or give any visible object the **Player** role. Assigning a new player turns the previous one into scenery.
 2. Select one object in the scene or the **Objects** list. Drag the object to move it. Drag the gold ring around its base to rotate it. The white pointer shows which way it faces. Drag either the red or blue cube outward or inward to resize uniformly. Drag the green cube up or down to change height only. **Snap** moves in half-unit steps and rotates in 15° steps. For exact values, type in **Position**, **Rotation** or **Scale** under **Properties**. Right-click an object in the scene or the list to rename, duplicate, center, hide, script or delete it. **Select all like this** picks every object of the same kind.
 3. Assign **Pickup** to collectibles. Set **Hit radius** on scenery to make a circular obstacle in the XZ plane. A radius of zero allows passage. Water crossings follow the position, rotation, and scale of each visible scenery bridge.
-4. Click **Play** to try the level. Click **Stop** to return to the editor with the original placements and pickups intact. Movement and standalone controls are listed under [Shortcuts](#shortcuts).
+4. Click **Play** to try the level. If there's no visible player, the Traveler offers **Add Traveler**, which places one on open ground nearby and starts playing. A hidden player gets a **Show** button instead. Click **Stop** to return to the editor with the original placements and pickups intact. Movement and standalone controls are listed under [Shortcuts](#shortcuts).
 5. Choose **Save** to keep a portable level. To play without the editor, pass the starting level after `--play`. Give the player the compiled executable and all linked level files.
 
 ![Amber Pines in standalone play, with a striped OBJ tent embedded in the level](play.png)
@@ -286,7 +286,7 @@ The script environment includes `print`, `math`, `pairs`, `ipairs`, `type`, `tos
 | Rename the selected object | F2 |
 | Open the object menu | Right-click in the scene or hierarchy |
 | Undo or redo | Ctrl+Z or Ctrl+Y |
-| New or open | Ctrl+N or Ctrl+O |
+| Start screen or open | Ctrl+N or Ctrl+O |
 | Save as | Ctrl+Shift+S |
 | Import | Ctrl+I or drop a file on the editor |
 

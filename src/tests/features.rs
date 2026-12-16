@@ -220,3 +220,58 @@ fn embedded_wav_and_layout_roundtrip() {
     level.screens.0[2].layers[0].font = f32::NAN;
     assert!(level.validate().is_err());
 }
+
+#[test]
+fn play_without_a_character_offers_a_fix() {
+    // Willow Creek's creek runs near the middle, so the Traveler must land on dry ground.
+    let mut level = Level::demo();
+    level.objects.retain(|o| o.kind != Kind::Traveler);
+    let mut ed = Editor::new(level, None);
+    ed.focus = vec2(6.2, 0.);
+    ed.toggle_play();
+    assert!(ed.play.is_none());
+    assert_eq!(ed.fix, Some(editor::Fix::AddTraveler));
+    assert!(
+        ed.problem
+            .as_deref()
+            .unwrap()
+            .starts_with("Who’s exploring?")
+    );
+    ed.apply_fix();
+    assert!(ed.problem.is_none() && ed.fix.is_none() && ed.play.is_some());
+    let i = ed.level.player().unwrap();
+    let traveler = &ed.level.objects[i];
+    assert_eq!(traveler.kind, Kind::Traveler);
+    assert_ne!(ed.level.surface(traveler.pos()), terrain::Surface::Water);
+    ed.toggle_play();
+    assert!(ed.can_undo());
+
+    // A hidden player is shown instead of adding a second one.
+    let mut level = scene();
+    level.objects[0].visible = false;
+    let mut ed = Editor::new(level, None);
+    ed.toggle_play();
+    assert_eq!(ed.fix, Some(editor::Fix::Show(0)));
+    ed.apply_fix();
+    assert!(ed.level.objects[0].visible && ed.play.is_some());
+    assert_eq!(ed.level.objects.len(), 2);
+}
+
+#[test]
+fn added_objects_pop_in_with_a_bloop_unless_motion_is_reduced() {
+    let mut ed = Editor::new(scene(), None);
+    ed.elapsed = 10.;
+    ed.add(Kind::Mushroom);
+    let i = ed.level.objects.len() - 1;
+    assert_eq!(ed.sounds, [crate::sound::Cue::Bloop]);
+    assert_eq!(ed.arrival(i), 0.);
+    assert_eq!(ed.arrival(0), 1.);
+    ed.elapsed = 10.19;
+    assert!((0.4..0.6).contains(&ed.arrival(i)));
+    ed.calm = true;
+    assert_eq!(ed.arrival(i), 1.);
+    ed.calm = false;
+    ed.duplicate();
+    assert_eq!(ed.arrival(i + 1), 0.);
+    assert_eq!(ed.sounds.len(), 2);
+}

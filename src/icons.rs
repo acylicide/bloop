@@ -457,6 +457,8 @@ pub const SIMILAR: char = '\u{e2d0}'; // boxes
 pub const SELECT_ALL: char = '\u{e50d}'; // square-dashed-mouse-pointer
 pub const RESET: char = '\u{e148}'; // rotate-ccw
 pub const TRASH: char = '\u{e18e}'; // trash-2
+pub const PLUS: char = '\u{e13d}';
+pub const FOLDER_OPEN: char = '\u{e247}';
 
 pub fn lucide(p: &Painter, center: Pos2, icon: char, size: f32, color: Color32) {
     let font = FontId::new(size, FontFamily::Name(LUCIDE.into()));

@@ -53,6 +53,12 @@ pub(super) struct Preferences {
     pub status_bar: bool,
     pub panels: Panels,
     telemetry: Option<bool>,
+    /// The bloop when adding objects.
+    pub sound_effects: bool,
+    /// Turns off pops, bounces, sparkles and swaying thumbnails.
+    pub reduce_motion: bool,
+    /// Frame rate and the scene's size in pixels, in the status bar.
+    pub details: bool,
 }
 
 impl Default for Preferences {
@@ -64,6 +70,9 @@ impl Default for Preferences {
             status_bar: true,
             panels: Panels::default(),
             telemetry: None,
+            sound_effects: true,
+            reduce_motion: false,
+            details: false,
         }
     }
 }
@@ -103,7 +112,9 @@ impl Preferences {
                 vec2(10., 6.)
             };
             s.spacing.interact_size.y = if self.compact { 22. } else { 26. };
+            s.animation_time = if self.reduce_motion { 0. } else { 1. / 12. };
         });
+        ctx.data_mut(|d| d.insert_temp(Id::new(CALM), self.reduce_motion));
     }
 }
 
@@ -117,6 +128,8 @@ pub struct Settings {
     pub(super) pinned: bool,
     /// The layout to bring back after hiding every panel.
     pub(super) hidden: Option<Panels>,
+    /// Asks for the start screen, from File or Ctrl+N.
+    pub(super) start_screen: bool,
     pub(super) current: Preferences,
     draft: Preferences,
     error: Option<String>,
@@ -238,6 +251,15 @@ impl Settings {
                 });
                 ui.checkbox(&mut self.draft.compact, "Compact spacing");
                 ui.checkbox(&mut self.draft.status_bar, "Show status bar");
+                ui.checkbox(&mut self.draft.details, "Show frame rate and pixel size")
+                    .on_hover_text("Adds FPS and the scene's size in pixels to the status bar");
+                ui.add_space(4.);
+                ui.separator();
+                ui.strong("Motion and sound");
+                ui.checkbox(&mut self.draft.sound_effects, "Sound effects")
+                    .on_hover_text("A soft bloop when you add an object");
+                ui.checkbox(&mut self.draft.reduce_motion, "Reduce motion")
+                    .on_hover_text("Turns off pops, bounces, sparkles and swaying pictures");
                 ui.add_space(4.);
                 ui.separator();
                 ui.strong("Privacy");
@@ -381,6 +403,9 @@ mod tests {
                 ..Default::default()
             },
             telemetry: Some(true),
+            sound_effects: false,
+            reduce_motion: true,
+            details: true,
         };
         prefs.save(dir.path()).unwrap();
         assert_eq!(Preferences::read(&path), prefs);
@@ -459,6 +484,9 @@ mod tests {
         }
         for label in [
             "Appearance",
+            "Motion and sound",
+            "Sound effects",
+            "Reduce motion",
             "Privacy",
             "Telemetry",
             "Off",
