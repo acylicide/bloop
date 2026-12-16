@@ -66,10 +66,13 @@ fn drag_preview_and_click_game_buttons() {
 
 const GOLD: Color32 = Color32::from_rgb(255, 217, 145);
 
+/// Width of the Level UI screens and layers panel, room for Start, HUD and End with their icons.
+pub(super) const SCREENS_WIDTH: f32 = 248.;
+
 pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
     let d = &mut ed.designer;
     SidePanel::left("screen_layers")
-        .exact_width(212.)
+        .exact_width(roomy(ctx, SCREENS_WIDTH))
         .resizable(false)
         .frame(bar(PANEL, 14, 16))
         .show(ctx, |ui| {

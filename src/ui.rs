@@ -772,6 +772,16 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
 
 /// Height of a row in the Objects list.
 const ROW: f32 = 36.;
+/// Narrowest the Objects list can be dragged, so names stay readable beside ⋯ and the eye.
+const OBJECTS_MIN: f32 = 224.;
+/// Narrowest Properties can be dragged, so every choice keeps its icon and name.
+const PROPERTIES_MIN: f32 = 280.;
+
+/// Grows a panel width designed for 14 pt text to fit a larger editor font.
+fn roomy(ctx: &Context, width: f32) -> f32 {
+    let body = ctx.style().text_styles[&TextStyle::Body].size;
+    (width * body / 14.).max(width).round()
+}
 
 fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
     if !panels.objects {
@@ -779,8 +789,8 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
     }
     SidePanel::left("scene")
         .resizable(true)
-        .default_width(223.)
-        .width_range(186.0..=340.)
+        .default_width(roomy(ctx, OBJECTS_MIN))
+        .width_range(roomy(ctx, OBJECTS_MIN)..=380.)
         .frame(bar(PANEL, 12, 12))
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -1364,8 +1374,8 @@ fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
     }
     SidePanel::right("details")
         .resizable(true)
-        .default_width(280.)
-        .width_range(246.0..=355.)
+        .default_width(roomy(ctx, PROPERTIES_MIN + 10.))
+        .width_range(roomy(ctx, PROPERTIES_MIN)..=420.)
         .frame(bar(PANEL, 15, 12))
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 5.;
@@ -2893,6 +2903,70 @@ fn toolbar_keeps_options_independent_of_sections() {
         assert!(ed.brush.is_none() && ed.grid && ed.snap);
         click(&mut ed, "+");
         assert!(ed.zoom > 1.);
+    }
+}
+
+#[test]
+fn choices_keep_their_names_at_the_narrowest_panels() {
+    let groups = [
+        [("Day", SUN), ("Sunset", SUNSET), ("Night", MOON)],
+        [("Raise", RAISE), ("Lower", LOWER), ("Flatten", FLATTEN)],
+        [
+            ("Start", SCREEN_START),
+            ("HUD", SCREEN_HUD),
+            ("End", SCREEN_END),
+        ],
+    ];
+    // Every editor font size the settings allow.
+    for font in [12., 14., 16.] {
+        let ctx = Context::default();
+        style(&ctx);
+        ctx.style_mut(|s| {
+            for (text, id) in &mut s.text_styles {
+                if matches!(text, TextStyle::Body | TextStyle::Button) {
+                    id.size = font;
+                }
+            }
+        });
+        for (i, choices) in groups.iter().enumerate() {
+            // Content width is the panel width less its side margins.
+            let width = if i < 2 {
+                roomy(&ctx, PROPERTIES_MIN) - 30.
+            } else {
+                roomy(&ctx, studio::SCREENS_WIDTH) - 28.
+            };
+            let mut output = None;
+            for _ in 0..2 {
+                output = Some(ctx.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 200.))),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                            segments(ui, "test", choices, Some(0));
+                        });
+                    },
+                ));
+            }
+            let output = output.unwrap();
+            let segment = (width - 6. - 6.) / 3.;
+            for (label, _) in choices {
+                let text = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        Shape::Text(t) if t.galley.text() == *label => Some(t.galley.size().x),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{label} lost its name at {font} pt"));
+                // Icon, gap and name, with room to spare on both sides.
+                assert!(
+                    15. + 5. + text + 12. <= segment,
+                    "{label} is tight at {font} pt"
+                );
+            }
+        }
     }
 }
 
