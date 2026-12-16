@@ -226,6 +226,21 @@ mod tests {
     }
 
     #[test]
+    fn dots_open_the_list_menu() {
+        let mut h = Harness::new();
+        let row = h.row(2);
+        let right = panel::PanelState::load(&h.ctx, Id::new("scene"))
+            .unwrap()
+            .rect
+            .right();
+        // The dots sit just left of the eye, at the row's right end.
+        h.click(pos2(right - 53., row.y), PointerButton::Primary);
+        assert_eq!(h.ed.selected.only(), Some(2));
+        h.choose("Hide");
+        assert!(!h.ed.level.objects[2].visible && h.ed.level.objects[1].visible);
+    }
+
+    #[test]
     fn rename_reveals_properties_and_replaces_the_name() {
         let mut h = Harness::new();
         h.settings.current.panels.properties = false;

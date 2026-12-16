@@ -315,6 +315,20 @@ fn no_player_hint(ui: &Ui) {
     );
 }
 
+/// Width of the File and View menus.
+const MENU_WIDTH: f32 = 230.;
+
+/// A menu entry with its shortcut lined up on the right. Closes the menu when clicked.
+fn menu_item(ui: &mut Ui, label: &str, shortcut: &str) -> bool {
+    let clicked = ui
+        .add(Button::new(label).shortcut_text(RichText::new(shortcut).color(MUTED)))
+        .clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
 fn icon_button(ui: &mut Ui, label: &str, icon: char) -> Response {
     let id = Id::new(label);
     let button = Button::new((Atom::custom(id, Vec2::splat(20.)), label)).atom_ui(ui);
@@ -337,33 +351,30 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                 let playing = ed.play.is_some();
                 if !playing {
                     ui.menu_button("File", |ui| {
-                        if ui.button("New level…     Ctrl+N").clicked() {
+                        ui.set_width(MENU_WIDTH);
+                        if menu_item(ui, "New level…", "Ctrl+N") {
                             settings.start_screen = true;
-                            ui.close();
                         }
-                        for (label, action) in [
-                            ("Open…           Ctrl+O", Action::Open(None)),
-                            ("Save                Ctrl+S", Action::Save(false)),
-                            ("Save as…", Action::Save(true)),
-                            ("Recover draft…", Action::FindDraft),
-                            ("Copy level code", Action::CopyCode),
-                            ("Paste level code", Action::PasteCode),
-                            ("Import asset…", Action::Import(None)),
-                            ("Load demo", Action::Demo),
+                        for (label, shortcut, action) in [
+                            ("Open…", "Ctrl+O", Action::Open(None)),
+                            ("Save", "Ctrl+S", Action::Save(false)),
+                            ("Save as…", "", Action::Save(true)),
+                            ("Recover draft…", "", Action::FindDraft),
+                            ("Copy level code", "", Action::CopyCode),
+                            ("Paste level code", "", Action::PasteCode),
+                            ("Import asset…", "", Action::Import(None)),
+                            ("Load demo", "", Action::Demo),
                         ] {
-                            if ui.button(label).clicked() {
+                            if menu_item(ui, label, shortcut) {
                                 ed.action(action);
-                                ui.close();
                             }
                         }
                         ui.separator();
-                        if ui.button("Settings     Ctrl+,").clicked() {
+                        if menu_item(ui, "Settings", "Ctrl+,") {
                             settings.open = true;
-                            ui.close();
                         }
-                        if ui.button("Exit").clicked() {
+                        if menu_item(ui, "Exit", "") {
                             ed.action(Action::Exit);
-                            ui.close();
                         }
                     });
                     let enabled = !settings.pinned && !ed.designer.open;
@@ -805,8 +816,9 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                             r.right_center() - vec2(14., 0.),
                             Vec2::splat(25.),
                         );
+                        let dots = eye.translate(vec2(-27., 0.));
                         let hit = ui.interact(
-                            Rect::from_min_max(r.min, pos2(eye.left(), r.bottom())),
+                            Rect::from_min_max(r.min, pos2(dots.left(), r.bottom())),
                             ui.id().with(("select", i)),
                             Sense::click(),
                         );
@@ -819,7 +831,22 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                         let toggle = ui
                             .interact(eye, ui.id().with(("eye", i)), Sense::click())
                             .on_hover_text("Toggle visibility");
-                        if hit.secondary_clicked() || toggle.secondary_clicked() {
+                        let more = ui
+                            .interact(dots, ui.id().with(("more", i)), Sense::click())
+                            .on_hover_text("More options");
+                        let name = &ed.level.objects[i].name;
+                        more.widget_info(|| {
+                            WidgetInfo::labeled(
+                                WidgetType::Button,
+                                true,
+                                format!("More options for {name}"),
+                            )
+                        });
+                        if hit.secondary_clicked()
+                            || toggle.secondary_clicked()
+                            || more.secondary_clicked()
+                            || more.clicked()
+                        {
                             context::target(ed, Some(i));
                         }
                         let obj = &mut ed.level.objects[i];
@@ -843,7 +870,7 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                         } else {
                             WHITE
                         };
-                        let clip = Rect::from_min_max(r.min, pos2(eye.left(), r.bottom()))
+                        let clip = Rect::from_min_max(r.min, pos2(dots.left(), r.bottom()))
                             .intersect(ui.clip_rect());
                         p.with_clip_rect(clip).text(
                             r.left_center() + vec2(44., 0.),
@@ -866,11 +893,35 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                                 Stroke::new(1.4, detail),
                             );
                         }
-                        rows.push(hit.union(toggle));
+                        // Three dots say the row has a menu, the same one as right-click.
+                        let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&more));
+                        if more.hovered() || open {
+                            p.rect_filled(
+                                dots.shrink(1.),
+                                7,
+                                if selected {
+                                    Color32::from_gray(222)
+                                } else {
+                                    ACTIVE
+                                },
+                            );
+                        }
+                        let ink = if more.hovered() || open {
+                            if selected { FIELD } else { WHITE }
+                        } else {
+                            detail
+                        };
+                        for x in [-4.5, 0., 4.5] {
+                            p.circle_filled(dots.center() + vec2(x, 0.), 1.6, ink);
+                        }
+                        rows.push((hit.union(toggle).union(more.clone()), more));
                     }
                     // The menu can remove objects, so wait until every row is drawn.
-                    for row in rows {
+                    for (row, more) in rows {
                         row.context_menu(|ui| context::menu(ui, ed));
+                        Popup::menu(&more)
+                            .align(RectAlign::BOTTOM_END)
+                            .show(|ui| context::menu(ui, ed));
                     }
                 });
         });
@@ -2217,18 +2268,62 @@ fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
             ui.label(format!("{} × {}", current[0], current[1]));
         });
     });
+    ui.add_space(2.);
     ui.horizontal(|ui| {
-        let w = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
+        let gap = 10.;
+        ui.spacing_mut().item_spacing.x = gap;
+        let w = ((ui.available_width() - gap) * 0.5).floor();
         for (i, label) in ["Width", "Depth"].into_iter().enumerate() {
-            value_box(
-                ui,
-                vec2(w, BOX),
-                DragValue::new(&mut ed.terrain_size[i])
-                    .range(MIN_SIZE[i]..=MAX_SIZE[i])
-                    .speed(0.25)
-                    .prefix(format!("{label}  ")),
-            )
-            .on_hover_text(format!("{} to {} world units", MIN_SIZE[i], MAX_SIZE[i]));
+            ui.allocate_ui_with_layout(vec2(w, BOX + 24.), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(w);
+                ui.spacing_mut().item_spacing = vec2(4., 4.);
+                ui.colored_label(MUTED, label);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.;
+                    let value = &mut ed.terrain_size[i];
+                    let (min, max) = (MIN_SIZE[i], MAX_SIZE[i]);
+                    if step_button(
+                        ui,
+                        &format!("Smaller {}", label.to_lowercase()),
+                        false,
+                        *value > min,
+                    ) {
+                        *value -= 1;
+                    }
+                    // Styled like a text box, so it reads as something to type into.
+                    ui.scope(|ui| {
+                        let widgets = &mut ui.visuals_mut().widgets;
+                        for (state, edge) in [
+                            (&mut widgets.inactive, CONTROL),
+                            (&mut widgets.hovered, MUTED),
+                            (&mut widgets.active, WHITE),
+                        ] {
+                            state.weak_bg_fill = FIELD;
+                            state.bg_fill = FIELD;
+                            state.bg_stroke = Stroke::new(1_f32, edge);
+                            state.expansion = 0.;
+                        }
+                        value_box(
+                            ui,
+                            vec2((w - 2. * (STEP + 4.)).max(30.), BOX),
+                            DragValue::new(value).range(min..=max).speed(0.25),
+                        )
+                    })
+                    .inner
+                    .on_hover_text(format!(
+                        "Click to type a {} from {min} to {max}, or drag sideways",
+                        label.to_lowercase()
+                    ));
+                    if step_button(
+                        ui,
+                        &format!("Larger {}", label.to_lowercase()),
+                        true,
+                        *value < max,
+                    ) {
+                        *value += 1;
+                    }
+                });
+            });
         }
     });
     if current != ed.terrain_size {
@@ -2239,14 +2334,43 @@ fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
             );
         }
         ui.horizontal(|ui| {
-            if ui.button("Resize terrain").clicked() {
+            if ui
+                .add(Button::new(RichText::new("Resize terrain").color(FIELD).strong()).fill(WHITE))
+                .clicked()
+            {
                 ed.resize_terrain();
             }
             if ui.button("Cancel").clicked() {
                 ed.terrain_size = current;
             }
         });
+    } else {
+        ui.colored_label(MUTED, "Click a number to type a new size, or use − and +.");
     }
+}
+
+/// Width of the − and + buttons beside a number.
+const STEP: f32 = 30.;
+
+/// A − or + button drawn with lines, so it looks the same in every font.
+fn step_button(ui: &mut Ui, label: &str, plus: bool, enabled: bool) -> bool {
+    let (r, response) = ui.allocate_exact_size(vec2(STEP, BOX), Sense::click());
+    let response = if enabled {
+        response
+    } else {
+        ui.interact(r, response.id.with("off"), Sense::hover())
+    };
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
+    let hot = enabled && response.hovered();
+    let p = ui.painter();
+    p.rect_filled(r, 9, if hot { HOVER } else { CONTROL });
+    let ink = Stroke::new(1.8_f32, if enabled { WHITE } else { GRAY });
+    let c = r.center();
+    p.line_segment([c - vec2(5., 0.), c + vec2(5., 0.)], ink);
+    if plus {
+        p.line_segment([c - vec2(0., 5.), c + vec2(0., 5.)], ink);
+    }
+    enabled && response.on_hover_text(label).clicked()
 }
 
 fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
@@ -2744,6 +2868,39 @@ fn terrain_and_scenery_controls_work_in_the_inspector() {
     click(&mut ed, "Land");
     click(&mut ed, "Resize terrain");
     assert_eq!(ed.level.field.size(), MAX_SIZE);
+    // The − and + buttons beside Width step the size by one.
+    let width = {
+        frame(&mut ed, vec![]);
+        let output = frame(&mut ed, vec![]);
+        output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == "Width" => {
+                    Some(Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let step = |ed: &mut Editor, pos: Pos2| {
+        frame(ed, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(
+                ed,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+    };
+    let minus = pos2(width.left() + STEP / 2., width.bottom() + 4. + BOX / 2.);
+    step(&mut ed, minus);
+    assert_eq!(ed.terrain_size, [MAX_SIZE[0] - 1, MAX_SIZE[1]]);
+    ed.terrain_size = MAX_SIZE;
     assert_eq!(ed.brush, Some(Brush::Raise));
     assert_eq!(ed.level.terrain, Terrain::Meadow);
     click(&mut ed, "Creek");
