@@ -105,6 +105,10 @@ pub(super) fn icon_tab(ui: &mut Ui, text: &str, glyph: char, on: bool) -> bool {
     response.clicked()
 }
 
+/// A name on the left and a 110 px number box on the right, with two decimals. The returned
+/// response covers the whole row and reports a change of the number. A value loaded from outside
+/// the range is kept until the person edits it. For a help icon or a unit, use [`field_row`]
+/// with a [`value_box`].
 pub(super) fn number(
     ui: &mut Ui,
     label: &str,
@@ -112,7 +116,9 @@ pub(super) fn number(
     range: std::ops::RangeInclusive<f32>,
     speed: f32,
 ) -> Response {
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
+        // As tall as the box from the start, so the name sits level with the number.
+        ui.set_min_height(BOX);
         ui.colored_label(MUTED, label);
         right(ui, |ui| {
             value_box(
@@ -121,11 +127,12 @@ pub(super) fn number(
                 DragValue::new(value)
                     .speed(speed)
                     .range(range)
+                    .clamp_existing_to_range(false)
                     .fixed_decimals(2),
-            );
-        });
-    })
-    .response
+            )
+        })
+    });
+    row.response.union(row.inner)
 }
 
 /// A row of equal choices filling the width, each with an icon before its name.
@@ -151,12 +158,15 @@ pub(super) fn segments(
         );
         let response = ui.interact(r, ui.id().with((id, i)), Sense::click());
         let on = chosen == Some(i);
-        let hot = response.hovered();
+        let hot = response.hovered() || response.has_focus();
         let p = ui.painter();
         if on {
             p.rect_filled(r, 9, WHITE);
         } else if hot {
             p.rect_filled(r, 9, CONTROL);
+        }
+        if response.has_focus() {
+            focus_ring(p, r, 9.);
         }
         let ink = if on {
             FIELD
@@ -168,7 +178,8 @@ pub(super) fn segments(
         let galley = p.layout_no_wrap(label.into(), font.clone(), ink);
         let (glyph_size, space) = (15., 5.);
         let total = glyph_size + space + galley.size().x;
-        if total + 4. <= width {
+        let named = total + 4. <= width;
+        if named {
             let left = r.center().x - total / 2.;
             lucide(
                 p,
@@ -189,8 +200,14 @@ pub(super) fn segments(
             // Too narrow for both, so keep the icon and name it in the tooltip.
             lucide(p, r.center(), glyph, glyph_size, ink);
         }
-        response.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, label));
-        if response.on_hover_text(label).clicked() {
+        let enabled = ui.is_enabled();
+        response.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, enabled, on, label));
+        let response = if named {
+            response
+        } else {
+            response.on_hover_text(label)
+        };
+        if response.clicked() {
             picked = Some(i);
         }
     }
@@ -343,7 +360,9 @@ pub(super) fn dropdown<R>(
 }
 
 /// A thick, friendly slider with an editable value box beside it. Drag or click the track,
-/// use the arrow keys, or type in the box. Works with integers and floats.
+/// use the left and right arrow keys (Home and End jump to the ends), or type in the box.
+/// Works with integers and floats. It fills the width it is given, so in a row of your own,
+/// give it a sized `Ui` (for example with `ui.allocate_ui`) or put it last.
 ///
 /// `ui.add(SliderField::new(&mut level.fog, 0.0..=2.).decimals(1).label("Fog"))`
 ///
@@ -457,10 +476,11 @@ impl Widget for SliderField<'_> {
                     ui.fonts_mut(|f| f.layout_no_wrap(text, font.clone(), WHITE).size().x)
                 })
                 .fold(0., f32::max);
-            // Whole steps of 8 px, so boxes in neighbouring rows line up.
-            ((widest + 26.).max(64.) / 8.).ceil() * 8.
+            // Whole steps of 8 px, so boxes in neighbouring rows line up. Small, so the track
+            // keeps most of the row.
+            ((widest + 22.).max(56.) / 8.).ceil() * 8.
         });
-        let gap = 10.;
+        let gap = 8.;
         let width = ui.available_width().max(box_width + gap + 64.);
         let (rect, whole) = ui.allocate_exact_size(vec2(width, BOX), Sense::hover());
         let track_rect = Rect::from_min_max(
@@ -498,14 +518,24 @@ impl Widget for SliderField<'_> {
                     },
                 )
             });
-            let presses = ui.input(|i| {
-                (i.num_presses(Key::ArrowRight) + i.num_presses(Key::ArrowUp)) as f64
-                    - (i.num_presses(Key::ArrowLeft) + i.num_presses(Key::ArrowDown)) as f64
+            // Only the sideways arrows: up and down still move to the next control, as in
+            // every other egui slider.
+            let (presses, home, end) = ui.input(|i| {
+                (
+                    i.num_presses(Key::ArrowRight) as f64 - i.num_presses(Key::ArrowLeft) as f64,
+                    i.key_pressed(Key::Home),
+                    i.key_pressed(Key::End),
+                )
             });
             if presses != 0. {
                 let unit = 10_f64.powi(-(decimals as i32));
                 let nudge = step.unwrap_or_else(|| tidy(span / 100.).max(unit));
                 value = tidy(value.clamp(low, high) + presses * nudge).clamp(low, high);
+            }
+            if home {
+                value = low;
+            } else if end {
+                value = high;
             }
         }
         if value != before {
@@ -589,7 +619,7 @@ pub(super) fn step_button(ui: &mut Ui, label: &str, plus: bool, enabled: bool) -
         ui.interact(r, response.id.with("off"), Sense::hover())
     };
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
-    let hot = enabled && response.hovered();
+    let hot = enabled && (response.hovered() || response.has_focus());
     let p = ui.painter();
     p.rect_filled(r, 9, if hot { HOVER } else { CONTROL });
     let ink = Stroke::new(1.8_f32, if enabled { WHITE } else { GRAY });
@@ -702,21 +732,33 @@ impl<'a> Section<'a> {
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 8.;
+                // 8 px between rows, or 5 with the compact spacing setting.
+                let compact = ui.spacing().item_spacing.y < 6.;
+                ui.spacing_mut().item_spacing.y = if compact { 5. } else { 8. };
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.;
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(28.), Sense::hover());
                     ui.painter().rect_filled(r, 9, CONTROL);
                     lucide(ui.painter(), r.center(), icon, 16., WHITE);
-                    ui.add(
-                        Label::new(
-                            RichText::new(title)
-                                .color(WHITE)
-                                .size(TextStyle::Body.resolve(ui.style()).size + 1.)
-                                .strong(),
-                        )
-                        .selectable(false),
-                    );
+                    // Leave room for the help icon, the actions and the switch, so a long title
+                    // is shortened with … instead of pushing them out of the card.
+                    let tools = actions.len() as f32 * 30.
+                        + if switch.is_some() { 44. } else { 0. }
+                        + if help.is_empty() { 0. } else { 26. };
+                    let room = (ui.available_width() - tools).max(40.);
+                    ui.scope(|ui| {
+                        ui.set_max_width(room);
+                        ui.add(
+                            Label::new(
+                                RichText::new(title)
+                                    .color(WHITE)
+                                    .size(TextStyle::Body.resolve(ui.style()).size + 1.)
+                                    .strong(),
+                            )
+                            .truncate()
+                            .selectable(false),
+                        );
+                    });
                     if !help.is_empty() {
                         help_icon(ui, help);
                     }
@@ -754,11 +796,16 @@ fn label_width(ui: &Ui) -> f32 {
 
 fn field_name(ui: &mut Ui, label: &str, help: &str) {
     ui.spacing_mut().item_spacing.x = 5.;
-    ui.add(
-        Label::new(RichText::new(label).color(MUTED))
-            .wrap()
-            .selectable(false),
-    );
+    // A long name wraps early enough to keep its help icon inside the name column.
+    let room = ui.available_width() - if help.is_empty() { 0. } else { 23. };
+    ui.scope(|ui| {
+        ui.set_max_width(room.max(20.));
+        ui.add(
+            Label::new(RichText::new(label).color(MUTED))
+                .wrap()
+                .selectable(false),
+        );
+    });
     if !help.is_empty() {
         help_icon(ui, help);
     }
@@ -821,9 +868,11 @@ pub(super) fn caption(ui: &mut Ui, text: &str) -> Response {
     }
 }
 
-/// A small question mark that explains a field in a tooltip.
+/// A small question mark that explains a field in a tooltip. It takes clicks, so clicking it
+/// inside a row that flips a switch only shows the explanation.
 pub(super) fn help_icon(ui: &mut Ui, text: &str) -> Response {
-    let (r, response) = ui.allocate_exact_size(Vec2::splat(18.), Sense::hover());
+    // Not focusable: Tab moves between controls, not explanations.
+    let (r, response) = ui.allocate_exact_size(Vec2::splat(18.), Sense::CLICK);
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
     let lit = response.hovered();
     lucide(
@@ -911,9 +960,23 @@ pub(super) fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
         response.mark_changed();
     }
     paint_switch(ui, rect, *on, response.id, response.hovered());
+    if response.has_focus() {
+        focus_ring(ui.painter(), rect, rect.height() * 0.5);
+    }
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, *on, label));
     response
+}
+
+/// The accent ring around a control of your own while it has the keyboard, drawn just outside
+/// `rect` with corners that follow its `radius`.
+pub(super) fn focus_ring(p: &Painter, rect: Rect, radius: f32) {
+    p.rect_stroke(
+        rect.expand(2.),
+        radius + 2.,
+        Stroke::new(2_f32, ACCENT),
+        StrokeKind::Outside,
+    );
 }
 
 /// Paints a switch into `rect`: the accent color with the knob on the right when on.
@@ -982,6 +1045,9 @@ pub(super) fn switch(ui: &mut Ui, on: &mut bool, label: &str, help: &str) -> Res
         help_icon(&mut text, help);
     }
     paint_switch(ui, pill, *on, response.id, hot);
+    if response.has_focus() {
+        focus_ring(ui.painter(), pill, pill.height() * 0.5);
+    }
     response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, *on, label));
     response
 }
@@ -1167,8 +1233,22 @@ mod tests {
         let focused = focused.expect("the track takes keyboard focus");
         assert_eq!(focused.typ, WidgetType::Slider);
         assert_eq!(focused.label.as_deref(), Some("Fog"));
+        // A frame later the track holds on to the sideways arrows.
+        frame(&ctx, &mut size, 12..=16, true, vec![]);
         frame(&ctx, &mut size, 12..=16, true, vec![press(Key::ArrowRight)]);
         assert_eq!(size, 15);
+        // Home and End jump to the ends of the range.
+        frame(&ctx, &mut size, 12..=16, true, vec![press(Key::End)]);
+        assert_eq!(size, 16);
+        frame(&ctx, &mut size, 12..=16, true, vec![press(Key::Home)]);
+        assert_eq!(size, 12);
+        frame(&ctx, &mut size, 12..=16, true, vec![press(Key::ArrowRight)]);
+        assert_eq!(size, 13);
+        // Up and down move between controls, so they leave the value alone.
+        for key in [Key::ArrowUp, Key::ArrowDown] {
+            frame(&ctx, &mut size, 12..=16, true, vec![press(key)]);
+            assert_eq!(size, 13, "{key:?}");
+        }
         frame(&ctx, &mut size, 12..=16, true, click(end));
         assert_eq!(size, 12);
     }
@@ -1322,5 +1402,102 @@ mod tests {
                 assert!(rect.height() >= BOX - 0.5, "{rect:?} is too small");
             }
         }
+    }
+
+    /// Where the text was drawn.
+    fn text_rect(output: &FullOutput, text: &str) -> Rect {
+        output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == text => {
+                    Some(Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {text:?}"))
+    }
+
+    #[test]
+    fn number_rows_keep_loaded_values_and_line_up_their_name() {
+        let ctx = context();
+        let mut yaw = 400_f32;
+        let mut changed = false;
+        let mut output = None;
+        for _ in 0..2 {
+            output = Some(show(&ctx, vec![], |ui| {
+                changed |= number(ui, "Rotation °", &mut yaw, -360.0..=360., 1.).changed();
+            }));
+        }
+        let output = output.unwrap();
+        assert_eq!(yaw, 400., "a loaded value waits for an edit");
+        assert!(!changed);
+        let name = text_rect(&output, "Rotation °");
+        let shown = text_rect(&output, "400.00");
+        assert!(
+            (name.center().y - shown.center().y).abs() < 2.,
+            "{name:?} {shown:?}"
+        );
+        // Typing a number reports the change and keeps it in range.
+        show(&ctx, click(shown.center()), |ui| {
+            number(ui, "Rotation °", &mut yaw, -360.0..=360., 1.);
+        });
+        show(&ctx, vec![], |ui| {
+            number(ui, "Rotation °", &mut yaw, -360.0..=360., 1.);
+        });
+        show(
+            &ctx,
+            vec![Event::Text("500".into()), press(Key::Enter)],
+            |ui| {
+                changed |= number(ui, "Rotation °", &mut yaw, -360.0..=360., 1.).changed();
+            },
+        );
+        assert!(changed);
+        assert_eq!(yaw, 360.);
+    }
+
+    #[test]
+    fn help_icons_explain_without_flipping_the_switch_and_stay_by_their_name() {
+        let ctx = context();
+        let mut on = false;
+        let help = "Turns off pops, bounces, sparkles and swaying pictures";
+        let mut output = None;
+        for events in [vec![], vec![]] {
+            output = Some(show(&ctx, events, |ui| {
+                switch(ui, &mut on, "Reduce motion", help);
+            }));
+        }
+        let icon = text_rect(&output.unwrap(), &HELP.to_string());
+        show(&ctx, click(icon.center()), |ui| {
+            switch(ui, &mut on, "Reduce motion", help);
+        });
+        assert!(!on, "the help icon only explains");
+
+        // In a narrow row, a long name wraps and its help icon stays in the name column, so the
+        // control lines up with the rows above and below.
+        let mut amount = 1_f32;
+        let (mut long, mut short) = (Rect::NOTHING, Rect::NOTHING);
+        let mut output = None;
+        for _ in 0..2 {
+            output = Some(show(&ctx, vec![], |ui| {
+                // As wide as a section in the Properties panel.
+                ui.allocate_ui(vec2(236., 200.), |ui| {
+                    long = field_row(ui, "Frame rate and pixel size", help, |ui| {
+                        ui.add(SliderField::new(&mut amount, 0.0..=2.))
+                    })
+                    .inner
+                    .rect;
+                    short = field_row(ui, "Fog", "", |ui| {
+                        ui.add(SliderField::new(&mut amount, 0.0..=2.))
+                    })
+                    .inner
+                    .rect;
+                });
+            }));
+        }
+        let icon = text_rect(&output.unwrap(), &HELP.to_string());
+        assert!(icon.right() < long.left(), "{icon:?} {long:?}");
+        assert_eq!(long.x_range(), short.x_range());
+        assert!(long.right() <= 8. + 236., "{long:?}");
     }
 }

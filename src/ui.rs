@@ -131,8 +131,10 @@ fn bar(color: Color32, x: i8, y: i8) -> Frame {
         .fill(color)
         .inner_margin(Margin::symmetric(x, y))
 }
-fn right(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
-    ui.with_layout(Layout::right_to_left(Align::Center), draw);
+/// Lays out `draw` from the right edge leftwards, centered vertically, and returns its value.
+fn right<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.with_layout(Layout::right_to_left(Align::Center), draw)
+        .inner
 }
 /// A low-key action that still reads as clickable, with an underline and a hand cursor.
 fn link(ui: &mut Ui, text: &str) -> Response {
