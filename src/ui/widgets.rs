@@ -676,7 +676,11 @@ impl Widget for SliderField<'_> {
             let widest = [low, high]
                 .iter()
                 .map(|v| {
-                    let text = format!("{v:.decimals$}{}", self.suffix);
+                    // Every digit measured as a 0, so "16 pt" and "24 pt" get the same box.
+                    let text = format!("{v:.decimals$}{}", self.suffix)
+                        .chars()
+                        .map(|c| if c.is_ascii_digit() { '0' } else { c })
+                        .collect::<String>();
                     ui.fonts_mut(|f| f.layout_no_wrap(text, font.clone(), WHITE).size().x)
                 })
                 .fold(0., f32::max);
@@ -2245,6 +2249,34 @@ mod tests {
         fills(vec![Event::PointerMoved(rect.center())]);
         let (_, hot) = fills(vec![]);
         assert_ne!(hot, WHITE);
+    }
+
+    #[test]
+    fn sliders_with_numbers_of_the_same_length_line_up() {
+        let ctx = context();
+        let (mut editor, mut script) = (14_u8, 15_u8);
+        let mut output = None;
+        for _ in 0..2 {
+            output = Some(show(&ctx, vec![], |ui| {
+                for (value, range) in [(&mut editor, 12..=16), (&mut script, 12..=24)] {
+                    field_row(ui, "Editor text", "", |ui| {
+                        ui.add(SliderField::new(value, range).suffix(" pt"))
+                    });
+                }
+            }));
+        }
+        // The value boxes, the only dark rects.
+        let boxes = output
+            .unwrap()
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                Shape::Rect(r) if r.fill == FIELD => Some(r.rect),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(boxes.len(), 2, "{boxes:?}");
+        assert_eq!(boxes[0].x_range(), boxes[1].x_range());
     }
 
     #[test]
