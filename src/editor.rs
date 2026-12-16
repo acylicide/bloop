@@ -56,14 +56,8 @@ pub enum Shelf {
     Imported,
 }
 
-/// A one-click repair offered with a problem.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Fix {
-    /// Add the Traveler near the middle of the view.
-    AddTraveler,
-    /// Show this hidden player.
-    Show(usize),
-}
+/// Shown beside the grayed-out Play button while the level has no visible player.
+pub const NO_PLAYER: &str = "Please assign a player before continuing";
 
 #[derive(Resource)]
 pub struct Editor {
@@ -104,8 +98,6 @@ pub struct Editor {
     /// Asks Properties to show and focus the selected object's name.
     pub rename: bool,
     pub shelf: Shelf,
-    /// The repair offered with the current problem.
-    pub fix: Option<Fix>,
     /// Editor sound effects waiting to play.
     pub sounds: Vec<crate::sound::Cue>,
     /// Objects added in the last moment, with the time they arrived, so they can pop in.
@@ -170,7 +162,6 @@ impl Editor {
             search: String::new(),
             rename: false,
             shelf: Shelf::BuiltIn,
-            fix: None,
             sounds: vec![],
             arrivals: vec![],
             saved_at: None,
@@ -461,50 +452,9 @@ impl Editor {
                 ((self.elapsed - start) / 0.38).clamp(0., 1.)
             })
     }
-    /// An open spot near the middle of the view where a character can stand.
-    pub fn free_spot(&self) -> Vec2 {
-        let limit = self.level.field.limit() - 0.6;
-        let open = |p: Vec2| {
-            self.level.surface(p) != crate::terrain::Surface::Water
-                && self.level.objects.iter().all(|o| {
-                    !o.visible || o.pos().distance(p) > o.blocking_range().max(o.radius) + 0.7
-                })
-        };
-        let center = self.focus.clamp(-limit, limit);
-        for ring in 0..24 {
-            let reach = ring as f32 * 0.5;
-            let steps = (ring * 8).max(1);
-            for step in 0..steps {
-                let angle = step as f32 / steps as f32 * std::f32::consts::TAU;
-                let p = (center + Vec2::from_angle(angle) * reach).clamp(-limit, limit);
-                if open(p) {
-                    return (p * 4.).round() / 4.;
-                }
-            }
-        }
-        center
-    }
-    /// Applies the repair offered with the current problem, then starts Play.
-    pub fn apply_fix(&mut self) {
-        let Some(fix) = self.fix.take() else {
-            return;
-        };
-        self.problem = None;
-        match fix {
-            Fix::AddTraveler => {
-                let at = self.free_spot();
-                self.insert(Object::new(Kind::Traveler, at));
-            }
-            Fix::Show(i) => {
-                let Some(obj) = self.level.objects.get_mut(i) else {
-                    return;
-                };
-                obj.visible = true;
-                self.selected.set(Some(i));
-                self.record();
-            }
-        }
-        self.toggle_play();
+    /// Play needs a visible object whose game role is Player.
+    pub fn can_play(&self) -> bool {
+        self.level.player().is_some()
     }
     pub fn delete(&mut self) {
         if !self.selected.ids.is_empty() {
@@ -558,21 +508,8 @@ impl Editor {
             self.diagnostic = None;
             self.play = Play::start(&self.level);
             if self.play.is_none() {
-                // Play needs a visible player. A hidden one is the likeliest slip, so offer to show it.
-                let hidden = self
-                    .level
-                    .objects
-                    .iter()
-                    .position(|o| o.role == Role::Player);
-                self.fix = Some(hidden.map_or(Fix::AddTraveler, Fix::Show));
-                self.problem = Some(match hidden {
-                    Some(i) => {
-                        let name = &self.level.objects[i].name;
-                        format!("{name} is hidden\nPlay follows your character, and {name} is hidden. Show it to start exploring.")
-                    }
-                    None => "Who’s exploring?\nPlay needs a character to walk around as. Add the Traveler and you’re ready to go.".into(),
-                });
-                self.status = "Add a character to play".into();
+                // The Play button is grayed out and says why, so a stray F5 only updates the status bar.
+                self.status = NO_PLAYER.into();
             }
         }
     }

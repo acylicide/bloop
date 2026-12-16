@@ -222,39 +222,26 @@ fn embedded_wav_and_layout_roundtrip() {
 }
 
 #[test]
-fn play_without_a_character_offers_a_fix() {
-    // Willow Creek's creek runs near the middle, so the Traveler must land on dry ground.
+fn play_waits_for_a_visible_player_without_a_popup() {
     let mut level = Level::demo();
     level.objects.retain(|o| o.kind != Kind::Traveler);
     let mut ed = Editor::new(level, None);
-    ed.focus = vec2(6.2, 0.);
+    assert!(!ed.can_play());
     ed.toggle_play();
-    assert!(ed.play.is_none());
-    assert_eq!(ed.fix, Some(editor::Fix::AddTraveler));
-    assert!(
-        ed.problem
-            .as_deref()
-            .unwrap()
-            .starts_with("Who’s exploring?")
-    );
-    ed.apply_fix();
-    assert!(ed.problem.is_none() && ed.fix.is_none() && ed.play.is_some());
-    let i = ed.level.player().unwrap();
-    let traveler = &ed.level.objects[i];
-    assert_eq!(traveler.kind, Kind::Traveler);
-    assert_ne!(ed.level.surface(traveler.pos()), terrain::Surface::Water);
-    ed.toggle_play();
-    assert!(ed.can_undo());
+    assert!(ed.play.is_none() && ed.problem.is_none());
+    assert_eq!(ed.status, editor::NO_PLAYER);
 
-    // A hidden player is shown instead of adding a second one.
+    // A hidden player doesn't count until it's shown again.
     let mut level = scene();
     level.objects[0].visible = false;
     let mut ed = Editor::new(level, None);
+    assert!(!ed.can_play());
     ed.toggle_play();
-    assert_eq!(ed.fix, Some(editor::Fix::Show(0)));
-    ed.apply_fix();
-    assert!(ed.level.objects[0].visible && ed.play.is_some());
-    assert_eq!(ed.level.objects.len(), 2);
+    assert!(ed.play.is_none() && ed.problem.is_none());
+    ed.level.objects[0].visible = true;
+    assert!(ed.can_play());
+    ed.toggle_play();
+    assert!(ed.play.is_some());
 }
 
 #[test]

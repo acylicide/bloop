@@ -176,59 +176,22 @@ pub(super) fn show(ctx: &Context, ed: &mut Editor) {
         let (heading, info) = problem
             .split_once('\n')
             .unwrap_or(("Something went wrong", problem));
-        let (mut close, mut fix) = (false, false);
-        let repair = ed.fix.map(|fix| match fix {
-            crate::editor::Fix::AddTraveler => "Add Traveler".to_owned(),
-            crate::editor::Fix::Show(i) => format!(
-                "Show {}",
-                ed.level
-                    .objects
-                    .get(i)
-                    .map_or("player", |o| o.name.as_str())
-            ),
-        });
-        let response = Modal::new(Id::new("operation_error"))
-            .frame(bar(PANEL, 22, 18).corner_radius(18))
-            .show(ctx, |ui| {
-                ui.set_width(390.);
-                if repair.is_some() {
-                    // Problems with a fix come from the Traveler, in plain words.
-                    ui.horizontal(|ui| {
-                        cute::mascot(ui);
-                        ui.add_space(6.);
-                        ui.vertical(|ui| {
-                            ui.add_space(10.);
-                            ui.heading(heading);
-                            ui.add(Label::new(info).wrap());
-                        });
-                    });
-                } else {
-                    ui.heading(heading);
-                    ScrollArea::vertical().max_height(160.).show(ui, |ui| {
-                        ui.label(info);
-                    });
-                }
-                ui.horizontal(|ui| {
-                    if let Some(label) = &repair {
-                        fix = ui
-                            .add(
-                                Button::new(RichText::new(label).color(FIELD).strong()).fill(WHITE),
-                            )
-                            .clicked();
-                        close = ui.button("Not now").clicked();
-                    } else {
-                        close = ui.button("Dismiss").clicked();
-                        if ui.button("Copy details").clicked() {
-                            ctx.copy_text(problem.clone());
-                        }
-                    }
-                });
+        let mut close = false;
+        let response = Modal::new(Id::new("operation_error")).show(ctx, |ui| {
+            ui.set_width(390.);
+            ui.heading(heading);
+            ScrollArea::vertical().max_height(160.).show(ui, |ui| {
+                ui.label(info);
             });
-        if fix {
-            ed.apply_fix();
-        } else if close || response.should_close() {
+            ui.horizontal(|ui| {
+                close = ui.button("Dismiss").clicked();
+                if ui.button("Copy details").clicked() {
+                    ctx.copy_text(problem.clone());
+                }
+            });
+        });
+        if close || response.should_close() {
             ed.problem = None;
-            ed.fix = None;
         }
         return;
     }

@@ -229,20 +229,30 @@ fn named_button(
 }
 
 /// Paints the Play or Stop button's glyph and label as one centered group.
-fn play_button(ui: &mut Ui, rect: Rect, playing: bool) -> Response {
-    let fill = if playing {
-        Color32::from_rgb(255, 154, 141)
+/// Without a player the button is gray and can't be clicked.
+fn play_button(ui: &mut Ui, rect: Rect, playing: bool, enabled: bool) -> Response {
+    let (fill, ink) = if playing {
+        (Color32::from_rgb(255, 154, 141), FIELD)
+    } else if enabled {
+        (WHITE, FIELD)
     } else {
-        WHITE
+        (Color32::from_gray(74), Color32::from_gray(150))
     };
-    let response = ui.put(rect, Button::new("").fill(fill).corner_radius(14));
+    let response = ui
+        .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+            if !enabled {
+                ui.disable();
+            }
+            ui.put(rect, Button::new("").fill(fill).corner_radius(14))
+        })
+        .inner;
     let label = if playing { "Stop" } else { "Play" };
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
     let p = ui.painter();
     let galley = p.layout_no_wrap(
         label.into(),
         FontId::proportional(TextStyle::Button.resolve(ui.style()).size + 1.),
-        FIELD,
+        ink,
     );
     // Size the glyph to the capital letters so the two read as one label.
     let glyph = (galley.size().y * 0.62).round();
@@ -251,7 +261,7 @@ fn play_button(ui: &mut Ui, rect: Rect, playing: bool) -> Response {
     let middle = rect.center().y;
     let shape = Rect::from_min_size(pos2(left, middle - glyph * 0.5), Vec2::splat(glyph));
     if playing {
-        p.rect_filled(shape.shrink(0.5), 2, FIELD);
+        p.rect_filled(shape.shrink(0.5), 2, ink);
     } else {
         // Nudge the triangle right so it looks centered by eye.
         let tip = shape.right() + 1.;
@@ -262,16 +272,47 @@ fn play_button(ui: &mut Ui, rect: Rect, playing: bool) -> Response {
         ];
         p.add(Shape::convex_polygon(
             points,
-            FIELD,
-            Stroke::new(1.5_f32, FIELD),
+            ink,
+            Stroke::new(1.5_f32, ink),
         ));
     }
     p.galley(
         pos2(left + glyph + gap, middle - galley.size().y * 0.5),
         galley,
-        FIELD,
+        ink,
     );
     response
+}
+
+/// Says why Play is grayed out, in a pill at the top of the view.
+fn no_player_hint(ui: &Ui) {
+    let p = ui.painter();
+    let galley = p.layout_no_wrap(
+        crate::editor::NO_PLAYER.into(),
+        FontId::proportional(14.),
+        WHITE,
+    );
+    let size = galley.size() + vec2(56., 18.);
+    let top = ui.max_rect().center_top() + vec2(0., 14.);
+    let pill = Rect::from_center_size(top + vec2(0., size.y * 0.5), size);
+    p.rect(
+        pill,
+        size.y * 0.5,
+        Color32::from_black_alpha(190),
+        Stroke::new(1_f32, Color32::from_white_alpha(28)),
+        StrokeKind::Inside,
+    );
+    icon(
+        p,
+        pos2(pill.left() + 22., pill.center().y),
+        Kind::Traveler,
+        2.,
+    );
+    p.galley(
+        pos2(pill.left() + 40., pill.center().y - galley.size().y * 0.5),
+        galley,
+        WHITE,
+    );
 }
 
 fn icon_button(ui: &mut Ui, label: &str, icon: char) -> Response {
@@ -353,12 +394,13 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                 let center = ui.max_rect().center();
                 let r = Rect::from_center_size(center, vec2(98., 32.));
                 tour.play = r;
-                if play_button(ui, r, playing)
+                if play_button(ui, r, playing, playing || ed.can_play())
                     .on_hover_text(if playing {
                         "Back to editing   F5"
                     } else {
                         "Try your level   F5"
                     })
+                    .on_disabled_hover_text(crate::editor::NO_PLAYER)
                     .clicked()
                 {
                     ed.toggle_play();
@@ -1827,6 +1869,8 @@ pub fn draw(
                 studio::overlay(ui, ed);
             } else if ed.play.is_some() {
                 game_ui(ui, ed);
+            } else if !ed.can_play() {
+                no_player_hint(ui);
             }
         });
         if ed.play.is_none() && ed.audio_open {
@@ -2398,6 +2442,17 @@ fn header_icons_control_history_and_panels() {
     assert!(!ed.audio_open);
     click(&mut ed, designer);
     assert!(ed.designer.open && !ed.scripting);
+
+    // Without a visible player, Play is grayed out and clicks do nothing.
+    ed.designer.open = false;
+    let level = ed.level.clone();
+    ed.level.objects.retain(|o| o.role != Role::Player);
+    click(&mut ed, play.center());
+    assert!(ed.play.is_none() && ed.problem.is_none());
+    assert_ne!(ed.status, crate::editor::NO_PLAYER);
+    ed.level = level;
+    click(&mut ed, play.center());
+    assert!(ed.play.is_some());
 }
 
 #[test]
