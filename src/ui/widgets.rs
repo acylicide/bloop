@@ -21,7 +21,10 @@
 //! # Sizes and spacing
 //!
 //! - Inputs are [`BOX`] (32 px) tall, with text 1 pt larger than body text ([`input_font`]).
-//! - Inside a section, rows are 8 px apart. Leave 8 px between sections.
+//!   Sizes of text follow the editor font setting (12 to 16 pt): resolve them from
+//!   `TextStyle::Body` rather than writing a number of points.
+//! - Inside a [`Section`], rows are 8 px apart (5 with compact spacing). Put `ui.add_space(8.)`
+//!   between two sections.
 //! - Icons: 15 to 16 px in rows and section headers, 18 px in the top bar.
 //! - Write labels in sentence case and plain words. Add units where they help (°, ×, %, s, pt).
 //!
@@ -29,27 +32,48 @@
 //!
 //! - [`Section`] groups related controls in a card with an icon, a title, an optional help icon
 //!   and small icon actions such as `RESET` on the right, or an on/off switch.
-//! - [`field_row`] puts a name (and a help icon) beside its control. [`field_stack`] puts the
-//!   name above a wide control, such as a message box. [`caption`] adds a muted line of
-//!   explanation under a field. [`help_icon`] is a small ? with a tooltip.
-//! - [`SliderField`] (or [`slider_row`], which names it) for amounts with a natural range.
-//! - [`number`] or [`value_box`] for exact numbers, [`step_button`] beside a number that changes
-//!   in whole steps.
-//! - [`text_box`] for typing, [`search_box`] for filtering a list.
-//! - [`segments`] for 2 to 4 choices, with an icon and a name each. [`dropdown`] for longer lists.
+//! - [`field_row`] puts a name (and a help icon) beside its control, which fills the rest of the
+//!   row, so the controls of a panel line up. [`field_stack`] puts the name above a wide
+//!   control, such as a message box. [`caption`] adds a muted line of explanation under a field.
+//!   [`help_icon`] is a small ? with a tooltip.
+//! - [`SliderField`] for amounts with a natural range, in a [`field_row`] or [`field_stack`]
+//!   ([`slider_row`] is a [`field_row`] with a slider and no help). In a narrow place such as a
+//!   section of the Properties panel, [`field_stack`] gives the track the whole width.
+//! - For exact numbers, [`value_box`] with a `DragValue` (often in a [`field_row`]), or
+//!   [`number`] for the plain name-and-box row. [`step_button`] goes beside a number that
+//!   changes in whole steps.
+//! - [`text_box`] for a line of text, [`text_area`] for a few lines, [`search_box`] for
+//!   filtering a list.
+//! - [`segments`] for 2 to 4 choices, with an icon and a name each. [`dropdown`] for longer
+//!   lists, or [`icon_dropdown`] with a [`choice`] per entry for lists that have icons.
+//! - [`color_field`] for a color: a swatch, its hex code and a friendly picker.
 //! - [`switch`] for an on/off setting with its name, [`toggle`] for the bare switch.
 //! - [`icon_action`] and [`reset_button`] for small secondary actions: an icon with a tooltip and
 //!   no background until hovered. [`quiet_button`] is the same with a short name beside the icon.
 //! - [`primary_button`] for the one main action of a dialog or a section.
 //! - [`title`], [`tab`] and [`icon_tab`] for panel titles and tabs.
-//! - For a control of your own, [`input_style`] gives it the look of a box to type into and
-//!   [`paint_switch`] draws a switch. Respect reduced motion (`cute::calm`) in any animation.
+//! - For a control of your own, [`input_style`] gives it the look of a box to type into,
+//!   [`paint_switch`] draws a switch and [`focus_ring`] shows that it has the keyboard. Respect
+//!   reduced motion (`cute::calm`) in any animation.
 //! - Icons are the constants in `src/icons.rs`, drawn with `lucide(painter, center, icon, size,
 //!   color)`.
 //!
 //! Every field whose meaning isn't obvious to a beginner gets a help icon or a caption in plain
 //! words, such as "How close the player can walk before bumping into it".
+//!
+//! # Pitfalls
+//!
+//! - In a `ui.horizontal` row of your own beside a 32 px control, call `ui.set_min_height(BOX)`
+//!   first, or the names sit higher than the boxes. [`field_row`] does this for you.
+//! - Labels are selectable by default and then swallow clicks. Inside anything clickable, use
+//!   `Label::new(…).selectable(false)`.
+//! - `DragValue::range` clamps the value as soon as it is shown. For values loaded from a level,
+//!   add `.clamp_existing_to_range(false)`, so they are only clamped when edited.
+//!   [`SliderField`] and [`number`] already do.
+//! - [`SliderField`] and [`color_field`] fill the width they are given. In a row of your own,
+//!   give them a sized `Ui` (for example with `ui.allocate_ui`) or add them last.
 use super::*;
+use ecolor::HsvaGamma;
 use std::ops::RangeInclusive;
 
 pub(super) fn title(ui: &mut Ui, label: &str) {
@@ -280,23 +304,35 @@ pub(super) fn value_box(ui: &mut Ui, size: Vec2, widget: impl Widget) -> Respons
     .inner
 }
 
-fn roomy_edit<'t>(ui: &mut Ui, edit: TextEdit<'t>, margin: Margin) -> text_edit::TextEditOutput {
+fn roomy_edit<'t>(
+    ui: &mut Ui,
+    edit: TextEdit<'t>,
+    margin: Margin,
+    align: Align,
+) -> text_edit::TextEditOutput {
     ui.scope(|ui| {
         input_style(ui);
         ui.style_mut().override_font_id = Some(input_font(ui));
         edit.margin(margin)
             .min_size(vec2(0., BOX))
-            .vertical_align(Align::Center)
+            .vertical_align(align)
             .show(ui)
     })
     .inner
 }
 
-/// Adds a roomy text box: 32 px tall, with slightly larger text and an edge that lights up
-/// while typing. Build the `TextEdit` as usual, for example
+/// Adds a roomy one-line text box: 32 px tall, with slightly larger text and an edge that lights
+/// up while typing. Build the `TextEdit` as usual, for example
 /// `text_box(ui, TextEdit::singleline(&mut name).hint_text("…").desired_width(f32::INFINITY))`.
+/// For several lines, use [`text_area`].
 pub(super) fn text_box(ui: &mut Ui, edit: TextEdit<'_>) -> text_edit::TextEditOutput {
-    roomy_edit(ui, edit, Margin::symmetric(10, 6))
+    roomy_edit(ui, edit, Margin::symmetric(10, 6), Align::Center)
+}
+
+/// Like [`text_box`] for a few lines of text, with the text starting at the top left, as in
+/// `text_area(ui, TextEdit::multiline(&mut text).desired_rows(3).desired_width(f32::INFINITY))`.
+pub(super) fn text_area(ui: &mut Ui, edit: TextEdit<'_>) -> text_edit::TextEditOutput {
+    roomy_edit(ui, edit, Margin::symmetric(10, 8), Align::Min)
 }
 
 /// A full-width search box with a magnifier inside, and an × to clear it once there is text.
@@ -312,6 +348,7 @@ pub(super) fn search_box(ui: &mut Ui, text: &mut String, hint: &str) -> Response
             top: 6,
             bottom: 6,
         },
+        Align::Center,
     )
     .response;
     let r = response.rect;
@@ -334,12 +371,63 @@ pub(super) fn search_box(ui: &mut Ui, text: &mut String, hint: &str) -> Response
     response
 }
 
-/// A roomy dropdown for choosing from a longer list. `width` is the closed box's width.
+/// A roomy dropdown for choosing from a longer list. `width` is the closed box's width at
+/// least. Fill the list with `ui.selectable_value(…)` or [`choice`].
 /// For 2 to 4 options, use [`segments`] instead.
 pub(super) fn dropdown<R>(
     ui: &mut Ui,
     id: impl std::hash::Hash,
     selected: impl Into<WidgetText>,
+    width: f32,
+    menu: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<Option<R>> {
+    let selected = selected.into();
+    combo(ui, id, |_| selected, width, menu)
+}
+
+/// A [`dropdown`] that shows an icon before the chosen name, for lists whose entries are
+/// [`choice`]s with icons.
+// Kept for the panels, which add these as they move to sections.
+#[allow(dead_code)]
+pub(super) fn icon_dropdown<R>(
+    ui: &mut Ui,
+    id: impl std::hash::Hash,
+    icon: char,
+    selected: &str,
+    width: f32,
+    menu: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<Option<R>> {
+    combo(
+        ui,
+        id,
+        |ui| {
+            // The box's own font, set by `combo`, so the name matches a plain dropdown.
+            let font = FontSelection::Default.resolve(ui.style());
+            let format = |font_id| TextFormat {
+                font_id,
+                // Painted in the box's text color.
+                color: Color32::PLACEHOLDER,
+                valign: Align::Center,
+                ..Default::default()
+            };
+            let mut job = text::LayoutJob::default();
+            job.append(
+                &icon.to_string(),
+                0.,
+                format(FontId::new(font.size, FontFamily::Name(LUCIDE.into()))),
+            );
+            job.append(selected, 8., format(font));
+            job.into()
+        },
+        width,
+        menu,
+    )
+}
+
+fn combo<R>(
+    ui: &mut Ui,
+    id: impl std::hash::Hash,
+    selected: impl FnOnce(&Ui) -> WidgetText,
     width: f32,
     menu: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<Option<R>> {
@@ -349,7 +437,19 @@ pub(super) fn dropdown<R>(
         ui.style_mut().override_font_id = Some(input_font(ui));
         ComboBox::from_id_salt(id)
             .width(width)
-            .selected_text(selected)
+            .selected_text(selected(ui))
+            .icon(|ui, rect, visuals, open| {
+                // Lit while hovered or open, like the box's edge.
+                let lit = open || visuals.bg_stroke.color != CONTROL;
+                let icon = if open { CHEVRON_UP } else { CHEVRON_DOWN };
+                lucide(
+                    ui.painter(),
+                    rect.center(),
+                    icon,
+                    16.,
+                    if lit { WHITE } else { GRAY },
+                );
+            })
             .show_ui(ui, |ui| {
                 // The list itself keeps the usual menu look.
                 ui.set_style(ui.ctx().style());
@@ -357,6 +457,47 @@ pub(super) fn dropdown<R>(
             })
     })
     .inner
+}
+
+/// One entry of a dropdown list or menu: an icon and a name, highlighted while chosen.
+/// Clicking it sets `value` to `option`. Add `.on_hover_text(…)` to explain what it does.
+// Kept for the panels, which add these as they move to sections.
+#[allow(dead_code)]
+pub(super) fn choice<T: PartialEq>(
+    ui: &mut Ui,
+    value: &mut T,
+    option: T,
+    icon: char,
+    label: &str,
+) -> Response {
+    let on = *value == option;
+    let glyph = ui.id().with(("choice", label));
+    let button = Button::selectable(
+        on,
+        (
+            Atom::custom(glyph, Vec2::splat(16.)),
+            RichText::new(label).color(if on { WHITE } else { MUTED }),
+        ),
+    )
+    .min_size(vec2(ui.available_width(), 30.))
+    .atom_ui(ui);
+    let glyph = button.rect(glyph);
+    let mut response = button.response;
+    if let Some(rect) = glyph {
+        let lit = on || response.hovered() || response.has_focus();
+        lucide(
+            ui.painter(),
+            rect.center(),
+            icon,
+            15.,
+            if lit { WHITE } else { MUTED },
+        );
+    }
+    if response.clicked() && !on {
+        *value = option;
+        response.mark_changed();
+    }
+    response
 }
 
 /// A thick, friendly slider with an editable value box beside it. Drag or click the track,
@@ -605,6 +746,222 @@ impl Widget for SliderField<'_> {
         track.widget_info(|| WidgetInfo::slider(enabled, value, &label));
         track.union(field)
     }
+}
+
+/// Ready-made colors at the top of the picker in [`color_field`], each named in its tooltip.
+const PRESETS: [(&str, Color32); 8] = [
+    ("White", Color32::from_rgb(255, 255, 255)),
+    ("Cream", Color32::from_rgb(255, 236, 190)),
+    ("Peach", Color32::from_rgb(255, 186, 146)),
+    ("Rose", Color32::from_rgb(240, 138, 160)),
+    ("Lavender", Color32::from_rgb(186, 160, 238)),
+    ("Sky", Color32::from_rgb(138, 194, 246)),
+    ("Mint", Color32::from_rgb(146, 222, 176)),
+    ("Ink", Color32::from_rgb(34, 34, 40)),
+];
+
+/// A color to pick, shown as a roomy box with a swatch and its hex code. Clicking it opens a
+/// friendly picker: ready-made colors, a square for lightness and strength, and a rainbow for
+/// the hue. `tip` says what the color does, for example "Tints the original colors. White keeps
+/// them unchanged.". The response reports a change of the color.
+pub(super) fn color_field(ui: &mut Ui, color: &mut [u8; 3], tip: &str) -> Response {
+    let (rect, mut response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), BOX), Sense::click());
+    let popup = response.id.with("picker");
+    let open = Popup::is_id_open(ui.ctx(), popup);
+    let enabled = ui.is_enabled();
+    let hot = enabled && (response.hovered() || response.has_focus());
+    let current = Color32::from_rgb(color[0], color[1], color[2]);
+    let hex = format!("#{:02X}{:02X}{:02X}", color[0], color[1], color[2]);
+    let p = ui.painter();
+    let edge = if open || response.has_focus() {
+        ACCENT
+    } else if hot {
+        GRAY
+    } else {
+        CONTROL
+    };
+    p.rect(rect, 9, FIELD, Stroke::new(1_f32, edge), StrokeKind::Inside);
+    let swatch = Rect::from_min_size(rect.min + vec2(6., 6.), Vec2::splat(BOX - 12.));
+    p.rect(
+        swatch,
+        6,
+        current,
+        Stroke::new(1_f32, Color32::from_white_alpha(48)),
+        StrokeKind::Inside,
+    );
+    let ink = if hot || open { WHITE } else { MUTED };
+    p.text(
+        pos2(swatch.right() + 9., rect.center().y),
+        Align2::LEFT_CENTER,
+        &hex,
+        input_font(ui),
+        ink,
+    );
+    lucide(
+        p,
+        rect.right_center() - vec2(16., 0.),
+        if open { CHEVRON_UP } else { CHEVRON_DOWN },
+        16.,
+        if hot || open { WHITE } else { GRAY },
+    );
+    if enabled && response.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::ColorButton, enabled, &hex));
+    let response_for_popup = response.clone();
+    let picked = Popup::menu(&response_for_popup)
+        .id(popup)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| color_picker(ui, popup, current))
+        .and_then(|r| r.inner);
+    if let Some(picked) = picked
+        && picked != current
+    {
+        *color = [picked.r(), picked.g(), picked.b()];
+        response.mark_changed();
+    }
+    if tip.is_empty() {
+        response
+    } else {
+        response.on_hover_text(tip)
+    }
+}
+
+/// The inside of [`color_field`]'s popup. Returns the color picked this frame.
+fn color_picker(ui: &mut Ui, id: Id, current: Color32) -> Option<Color32> {
+    const WIDTH: f32 = 224.;
+    ui.set_width(WIDTH);
+    ui.spacing_mut().item_spacing = vec2(6., 10.);
+    // Kept while the popup is open, so the hue survives grays, black and white.
+    let mut hsv = ui
+        .data(|d| d.get_temp::<(Color32, HsvaGamma)>(id))
+        .filter(|(seen, _)| *seen == current)
+        .map_or_else(|| HsvaGamma::from(current), |(_, hsv)| hsv);
+    let mut picked = None;
+
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.;
+        for (name, preset) in PRESETS {
+            let (r, response) = ui.allocate_exact_size(Vec2::splat(24.), Sense::click());
+            let p = ui.painter();
+            p.circle(
+                r.center(),
+                11.,
+                preset,
+                Stroke::new(1_f32, Color32::from_white_alpha(48)),
+            );
+            if preset == current {
+                p.circle_stroke(r.center(), 13., Stroke::new(2_f32, WHITE));
+            } else if response.hovered() || response.has_focus() {
+                p.circle_stroke(r.center(), 13., Stroke::new(2_f32, GRAY));
+            }
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+            if response.on_hover_text(name).clicked() {
+                hsv = HsvaGamma::from(preset);
+                picked = Some(preset);
+            }
+        }
+    });
+
+    // Strength from left to right, lightness from bottom to top.
+    let (square, response) = ui.allocate_exact_size(vec2(WIDTH, 136.), Sense::click_and_drag());
+    if let Some(pointer) = response.interact_pointer_pos() {
+        hsv.s = emath::remap_clamp(pointer.x, square.x_range(), 0.0..=1.);
+        hsv.v = emath::remap_clamp(pointer.y, square.y_range(), 1.0..=0.);
+        picked = Some(hsv.into());
+    }
+    const N: u32 = 12;
+    let mut mesh = Mesh::default();
+    for row in 0..=N {
+        for column in 0..=N {
+            let (x, y) = (column as f32 / N as f32, row as f32 / N as f32);
+            let color = HsvaGamma {
+                s: x,
+                v: 1. - y,
+                a: 1.,
+                ..hsv
+            };
+            mesh.colored_vertex(square.lerp_inside(vec2(x, y)), color.into());
+            if row < N && column < N {
+                let i = row * (N + 1) + column;
+                mesh.add_triangle(i, i + 1, i + N + 1);
+                mesh.add_triangle(i + 1, i + N + 2, i + N + 1);
+            }
+        }
+    }
+    let p = ui.painter();
+    p.add(mesh);
+    let at = square.lerp_inside(vec2(hsv.s, 1. - hsv.v));
+    p.circle_stroke(at, 7., Stroke::new(3_f32, Color32::from_black_alpha(90)));
+    p.circle_stroke(at, 7., Stroke::new(2_f32, WHITE));
+    if response.hovered() || response.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, "Lightness"));
+
+    // The hue, as a rainbow rail with a knob like the slider's.
+    let (rail, response) = ui.allocate_exact_size(vec2(WIDTH, 22.), Sense::click_and_drag());
+    let travel = rail.x_range().shrink(9.);
+    if let Some(pointer) = response.interact_pointer_pos() {
+        hsv.h = emath::remap_clamp(pointer.x, travel, 0.0..=1.);
+        picked = Some(hsv.into());
+    }
+    let band = Rect::from_x_y_ranges(travel, rail.center().y - 5.0..=rail.center().y + 5.);
+    let mut mesh = Mesh::default();
+    for i in 0..=N * 2 {
+        let t = i as f32 / (N * 2) as f32;
+        let color = HsvaGamma {
+            h: t,
+            s: 1.,
+            v: 1.,
+            a: 1.,
+        };
+        let x = emath::lerp(band.x_range(), t);
+        mesh.colored_vertex(pos2(x, band.top()), color.into());
+        mesh.colored_vertex(pos2(x, band.bottom()), color.into());
+        if i > 0 {
+            let j = i * 2;
+            mesh.add_triangle(j - 2, j - 1, j);
+            mesh.add_triangle(j - 1, j + 1, j);
+        }
+    }
+    let p = ui.painter();
+    // Round ends in the colors at either end of the rainbow, which are both red.
+    let red = Color32::from(HsvaGamma {
+        h: 0.,
+        s: 1.,
+        v: 1.,
+        a: 1.,
+    });
+    p.circle_filled(band.left_center(), 5., red);
+    p.circle_filled(band.right_center(), 5., red);
+    p.add(mesh);
+    let knob = pos2(emath::lerp(travel, hsv.h), rail.center().y);
+    p.circle_filled(knob + vec2(0., 1.), 10., Color32::from_black_alpha(90));
+    p.circle_filled(knob, 9., WHITE);
+    p.circle_filled(
+        knob,
+        6.,
+        Color32::from(HsvaGamma {
+            s: 1.,
+            v: 1.,
+            a: 1.,
+            ..hsv
+        }),
+    );
+    if response.hovered() || response.dragged() {
+        ui.ctx().set_cursor_icon(if response.dragged() {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::PointingHand
+        });
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Slider, true, "Hue"));
+
+    let shown = picked.unwrap_or(current);
+    ui.data_mut(|d| d.insert_temp(id, (shown, hsv)));
+    picked
 }
 
 /// Width of the − and + buttons beside a number.
@@ -1499,5 +1856,99 @@ mod tests {
         assert!(icon.right() < long.left(), "{icon:?} {long:?}");
         assert_eq!(long.x_range(), short.x_range());
         assert!(long.right() <= 8. + 236., "{long:?}");
+    }
+
+    #[test]
+    fn colors_are_picked_from_ready_made_swatches_or_the_square() {
+        let ctx = context();
+        // No fade-in, so the swatches show their own colors.
+        ctx.style_mut(|s| s.animation_time = 0.);
+        let mut tint = [255_u8, 255, 255];
+        let frame = |tint: &mut [u8; 3], events| {
+            let mut response = None;
+            let output = show(&ctx, events, |ui| {
+                response = Some(color_field(ui, tint, "Tints the original colors"));
+            });
+            (output, response.unwrap())
+        };
+        frame(&mut tint, vec![]);
+        let (output, field) = frame(&mut tint, vec![]);
+        assert_eq!(field.rect.height(), BOX);
+        assert!(!field.changed());
+        // The box names the color by its hex code.
+        text_rect(&output, "#FFFFFF");
+        frame(&mut tint, click(field.rect.center()));
+        let (output, _) = frame(&mut tint, vec![]);
+        let peach = PRESETS[2].1;
+        let swatch = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Circle(c) if c.fill == peach => Some(c.center),
+                _ => None,
+            })
+            .expect("the picker shows the ready-made colors");
+        let (_, field) = frame(&mut tint, click(swatch));
+        assert_eq!(tint, [peach.r(), peach.g(), peach.b()]);
+        assert!(field.changed());
+        // The picker stays open, and the bottom of the square is black.
+        let (output, _) = frame(&mut tint, vec![]);
+        let square = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Mesh(m) if m.vertices.len() > 100 => Some(m.calc_bounds()),
+                _ => None,
+            })
+            .expect("the picker stays open after a pick");
+        frame(&mut tint, click(square.center_bottom() - vec2(0., 1.)));
+        assert!(tint.iter().all(|&c| c < 8), "{tint:?}");
+        let (output, _) = frame(&mut tint, vec![]);
+        let hex = format!("#{:02X}{:02X}{:02X}", tint[0], tint[1], tint[2]);
+        text_rect(&output, &hex);
+    }
+
+    #[test]
+    fn choices_pick_their_option_and_text_areas_start_at_the_top() {
+        let ctx = context();
+        let mut role = 0_u8;
+        let mut changed = false;
+        let mut frame = |events| {
+            show(&ctx, events, |ui| {
+                for (i, (icon, name)) in [(BAN, "Nothing"), (FLAG, "Checkpoint")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    changed |= choice(ui, &mut role, i as u8, icon, name).changed();
+                }
+            })
+        };
+        frame(vec![]);
+        let output = frame(vec![]);
+        frame(click(text_rect(&output, "Checkpoint").center()));
+        assert_eq!(role, 1);
+        assert!(changed);
+
+        let mut text = String::from("Welcome to the camp");
+        let mut area = None;
+        let mut output = None;
+        for _ in 0..2 {
+            output = Some(show(&ctx, vec![], |ui| {
+                area = Some(
+                    text_area(
+                        ui,
+                        TextEdit::multiline(&mut text)
+                            .desired_rows(3)
+                            .desired_width(f32::INFINITY),
+                    )
+                    .response
+                    .rect,
+                );
+            }));
+        }
+        let area = area.unwrap();
+        let words = text_rect(&output.unwrap(), "Welcome to the camp");
+        assert!(area.height() > 2. * BOX, "{area:?}");
+        assert!(words.top() - area.top() < 12., "{words:?} in {area:?}");
     }
 }

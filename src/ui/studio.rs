@@ -192,7 +192,7 @@ pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
                 };
                 ui.strong(format!("{:?}", l.kind));
                 if l.kind != Element::Panel {
-                    text_box(
+                    text_area(
                         ui,
                         TextEdit::multiline(&mut l.text)
                             .desired_rows(2)
@@ -200,19 +200,13 @@ pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
                             .char_limit(256),
                     );
                     ui.colored_label(MUTED, "{level}    {score}    {total}    {message}");
-                    ui.horizontal(|ui| {
-                        ui.color_edit_button_srgb(&mut l.ink);
-                        ui.label("Text color");
-                    });
+                    field_row(ui, "Text color", "", |ui| color_field(ui, &mut l.ink, ""));
                     field_stack(ui, "Font", "", |ui| {
                         ui.add(SliderField::new(&mut l.font, 10. ..=120.).label("Font"))
                     });
                 }
                 if l.kind != Element::Text {
-                    ui.horizontal(|ui| {
-                        ui.color_edit_button_srgb(&mut l.fill);
-                        ui.label("Fill color");
-                    });
+                    field_row(ui, "Fill color", "", |ui| color_field(ui, &mut l.fill, ""));
                     field_stack(ui, "Opacity", "", |ui| {
                         ui.add(SliderField::new(&mut l.opacity, 0..=255).label("Opacity"))
                     });

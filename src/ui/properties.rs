@@ -174,14 +174,12 @@ fn appearance(ui: &mut Ui, obj: &mut Object) {
             }
         });
     });
-    ui.horizontal(|ui| {
-        ui.colored_label(MUTED, "Tint");
-        right(ui, |ui| {
-            ui.spacing_mut().interact_size.x = 98.;
-            ui.color_edit_button_srgb(&mut settings.tint)
-                .on_hover_text("Click to tint the original colors. White keeps them unchanged.");
-        });
-    });
+    field_row(
+        ui,
+        "Tint",
+        "Tints the original colors. White keeps them unchanged.",
+        |ui| color_field(ui, &mut settings.tint, ""),
+    );
     if let Kind::Tree(species) | Kind::DeadTree(species) = obj.kind {
         let mut dead = matches!(obj.kind, Kind::DeadTree(_));
         if ui
