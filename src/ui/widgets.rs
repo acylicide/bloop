@@ -29,13 +29,14 @@
 //!
 //! - [`Section`] groups related controls in a card with an icon, a title, an optional help icon
 //!   and small icon actions such as `RESET` on the right, or an on/off switch.
-//! - [`field_row`] puts a name (and a help icon) beside its control. [`caption`] adds a muted
-//!   line of explanation under a field. [`help_icon`] is a small ? with a tooltip.
+//! - [`field_row`] puts a name (and a help icon) beside its control. [`field_stack`] puts the
+//!   name above a wide control, such as a message box. [`caption`] adds a muted line of
+//!   explanation under a field. [`help_icon`] is a small ? with a tooltip.
 //! - [`SliderField`] (or [`slider_row`], which names it) for amounts with a natural range.
 //! - [`number`] or [`value_box`] for exact numbers, [`step_button`] beside a number that changes
 //!   in whole steps.
-//! - [`search_box`] for filtering a list.
-//! - [`segments`] for 2 to 4 choices, with an icon and a name each.
+//! - [`text_box`] for typing, [`search_box`] for filtering a list.
+//! - [`segments`] for 2 to 4 choices, with an icon and a name each. [`dropdown`] for longer lists.
 //! - [`switch`] for an on/off setting with its name, [`toggle`] for the bare switch.
 //! - [`icon_action`] and [`reset_button`] for small secondary actions: an icon with a tooltip and
 //!   no background until hovered. [`quiet_button`] is the same with a short name beside the icon.
@@ -274,6 +275,13 @@ fn roomy_edit<'t>(ui: &mut Ui, edit: TextEdit<'t>, margin: Margin) -> text_edit:
     .inner
 }
 
+/// Adds a roomy text box: 32 px tall, with slightly larger text and an edge that lights up
+/// while typing. Build the `TextEdit` as usual, for example
+/// `text_box(ui, TextEdit::singleline(&mut name).hint_text("…").desired_width(f32::INFINITY))`.
+pub(super) fn text_box(ui: &mut Ui, edit: TextEdit<'_>) -> text_edit::TextEditOutput {
+    roomy_edit(ui, edit, Margin::symmetric(10, 6))
+}
+
 /// A full-width search box with a magnifier inside, and an × to clear it once there is text.
 pub(super) fn search_box(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
     let mut response = roomy_edit(
@@ -307,6 +315,31 @@ pub(super) fn search_box(ui: &mut Ui, text: &mut String, hint: &str) -> Response
         }
     }
     response
+}
+
+/// A roomy dropdown for choosing from a longer list. `width` is the closed box's width.
+/// For 2 to 4 options, use [`segments`] instead.
+pub(super) fn dropdown<R>(
+    ui: &mut Ui,
+    id: impl std::hash::Hash,
+    selected: impl Into<WidgetText>,
+    width: f32,
+    menu: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<Option<R>> {
+    ui.scope(|ui| {
+        input_style(ui);
+        ui.spacing_mut().interact_size.y = BOX;
+        ui.style_mut().override_font_id = Some(input_font(ui));
+        ComboBox::from_id_salt(id)
+            .width(width)
+            .selected_text(selected)
+            .show_ui(ui, |ui| {
+                // The list itself keeps the usual menu look.
+                ui.set_style(ui.ctx().style());
+                menu(ui)
+            })
+    })
+    .inner
 }
 
 /// A thick, friendly slider with an editable value box beside it. Drag or click the track,
@@ -756,6 +789,21 @@ pub(super) fn field_row<R>(
             add(ui)
         })
         .inner
+    })
+}
+
+/// A field with its name (and an optional help icon) above a full-width control, for wide
+/// controls such as a message box or a row of choices.
+pub(super) fn field_stack<R>(
+    ui: &mut Ui,
+    label: &str,
+    help: &str,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 5.;
+        ui.horizontal(|ui| field_name(ui, label, help));
+        add(ui)
     })
 }
 
@@ -1233,5 +1281,46 @@ mod tests {
             search_box(ui, &mut text, "Search objects…");
         });
         assert!(text.is_empty());
+    }
+
+    #[test]
+    fn every_box_to_type_into_in_properties_is_roomy() {
+        let ctx = context();
+        let mut ed = Editor::new(Level::empty(), None);
+        ed.add(Kind::Sign);
+        let sign = ed.level.objects.last_mut().unwrap();
+        sign.settings.interaction = Interaction::Exit;
+        sign.settings.message = "Follow the river".into();
+        for selected in [true, false] {
+            if !selected {
+                ed.selected.set(None);
+            }
+            let mut output = None;
+            for _ in 0..2 {
+                output = Some(ctx.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000., 1400.))),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        properties::inspector(ctx, &mut ed, &mut panels::Panels::default());
+                    },
+                ));
+            }
+            // Text boxes, number boxes and dropdowns all have the dark inside.
+            let boxes = output
+                .unwrap()
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    Shape::Rect(r) if r.fill == FIELD => Some(r.rect),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert!(boxes.len() >= if selected { 10 } else { 2 }, "{boxes:?}");
+            for rect in boxes {
+                assert!(rect.height() >= BOX - 0.5, "{rect:?} is too small");
+            }
+        }
     }
 }

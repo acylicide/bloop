@@ -13,14 +13,11 @@ fn object_choice<T: Copy + PartialEq + std::fmt::Debug>(
     ui.horizontal(|ui| {
         ui.colored_label(MUTED, label);
         right(ui, |ui| {
-            ComboBox::from_id_salt(label)
-                .width(98.)
-                .selected_text(format!("{value:?}"))
-                .show_ui(ui, |ui| {
-                    for &choice in choices {
-                        ui.selectable_value(value, choice, format!("{choice:?}"));
-                    }
-                });
+            dropdown(ui, label, format!("{value:?}"), 110., |ui| {
+                for &choice in choices {
+                    ui.selectable_value(value, choice, format!("{choice:?}"));
+                }
+            });
         });
     });
 }
@@ -213,8 +210,9 @@ fn appearance(ui: &mut Ui, obj: &mut Object) {
         ui.horizontal(|ui| {
             ui.colored_label(MUTED, "Effect speed");
             right(ui, |ui| {
-                ui.add_sized(
-                    [98., 26.],
+                value_box(
+                    ui,
+                    vec2(110., BOX),
                     DragValue::new(&mut settings.particle_speed)
                         .range(0..=200)
                         .suffix("%"),
@@ -315,7 +313,8 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
             );
             if settings.interaction == Interaction::Exit {
                 ui.colored_label(MUTED, "Destination in this folder");
-                ui.add(
+                text_box(
+                    ui,
                     TextEdit::singleline(&mut settings.destination)
                         .char_limit(255)
                         .desired_width(f32::INFINITY)
@@ -347,7 +346,8 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
             ui.colored_label(MUTED, "Message on pickup");
         }
     }
-    ui.add(
+    text_box(
+        ui,
         TextEdit::singleline(&mut settings.message)
             .desired_width(f32::INFINITY)
             .char_limit(160)
@@ -357,6 +357,7 @@ fn gameplay(ui: &mut Ui, obj: &mut Object) {
                 "Try “Follow the river”"
             }),
     )
+    .response
     .on_hover_text("Optional. Leave blank for the default prompt on checkpoints and exits. Script messages take priority.");
     if obj.role == Role::Scenery
         && (!settings.message.trim().is_empty() || settings.interaction != Interaction::None)
@@ -470,14 +471,12 @@ pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> 
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(35.), Sense::hover());
                             ui.painter().rect_filled(r, 10, BAR);
                             icon(ui.painter(), r.center(), obj.kind, 2.);
-                            let mut name = TextEdit::singleline(&mut obj.name)
-                                .char_limit(110)
-                                .font(FontId::proportional(
-                                    TextStyle::Body.resolve(ui.style()).size + 1.,
-                                ))
-                                .margin(Margin::symmetric(10, 8))
-                                .desired_width(f32::INFINITY)
-                                .show(ui);
+                            let mut name = text_box(
+                                ui,
+                                TextEdit::singleline(&mut obj.name)
+                                    .char_limit(110)
+                                    .desired_width(f32::INFINITY),
+                            );
                             if std::mem::take(&mut ed.rename) {
                                 name.response.request_focus();
                                 name.response.scroll_to_me(None);
@@ -528,7 +527,11 @@ pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> 
                         if obj.kind.modular() || obj.kind.is_rock() || matches!(obj.kind, Kind::Bridge | Kind::Cube) {
                             ui.horizontal(|ui| {
                                 ui.label("Extra sections");
-                                ui.add(DragValue::new(&mut obj.extensions).range(0..=12));
+                                value_box(
+                                    ui,
+                                    vec2(80., BOX),
+                                    DragValue::new(&mut obj.extensions).range(0..=12),
+                                );
                             });
                         }
                         let split = obj.role == Role::Scenery && obj.kind.modular() && obj.extensions>0
@@ -556,31 +559,25 @@ pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> 
                         object_actions(ui, ed);
                     } else {
                         ui.colored_label(MUTED, "Level name");
-                        ui.add(
+                        text_box(
+                            ui,
                             TextEdit::singleline(&mut ed.level.name)
                                 .char_limit(110)
-                                .font(FontId::proportional(
-                                    TextStyle::Body.resolve(ui.style()).size + 1.,
-                                ))
-                                .margin(Margin::symmetric(10, 8))
                                 .desired_width(f32::INFINITY),
                         );
                         ui.add_space(8.);
                         ui.horizontal(|ui| {
                             ui.colored_label(MUTED, "Pixel size");
                             right(ui, |ui| {
-                                ComboBox::from_id_salt("pixel")
-                                    .width(110.)
-                                    .selected_text(format!("{}×", ed.pixel_size))
-                                    .show_ui(ui, |ui| {
-                                        for size in 1..=5 {
-                                            ui.selectable_value(
-                                                &mut ed.pixel_size,
-                                                size,
-                                                format!("{size}×"),
-                                            );
-                                        }
-                                    });
+                                dropdown(ui, "pixel", format!("{}×", ed.pixel_size), 110., |ui| {
+                                    for size in 1..=5 {
+                                        ui.selectable_value(
+                                            &mut ed.pixel_size,
+                                            size,
+                                            format!("{size}×"),
+                                        );
+                                    }
+                                });
                             });
                         });
                         ui.add_space(8.);
@@ -828,26 +825,11 @@ pub(super) fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
                     ) {
                         *value -= 1;
                     }
-                    // Styled like a text box, so it reads as something to type into.
-                    ui.scope(|ui| {
-                        let widgets = &mut ui.visuals_mut().widgets;
-                        for (state, edge) in [
-                            (&mut widgets.inactive, CONTROL),
-                            (&mut widgets.hovered, MUTED),
-                            (&mut widgets.active, WHITE),
-                        ] {
-                            state.weak_bg_fill = FIELD;
-                            state.bg_fill = FIELD;
-                            state.bg_stroke = Stroke::new(1_f32, edge);
-                            state.expansion = 0.;
-                        }
-                        value_box(
-                            ui,
-                            vec2((w - 2. * (STEP + 4.)).max(30.), BOX),
-                            DragValue::new(value).range(min..=max).speed(0.25),
-                        )
-                    })
-                    .inner
+                    value_box(
+                        ui,
+                        vec2((w - 2. * (STEP + 4.)).max(30.), BOX),
+                        DragValue::new(value).range(min..=max).speed(0.25),
+                    )
                     .on_hover_text(format!(
                         "Click to type a {} from {min} to {max}, or drag sideways",
                         label.to_lowercase()

@@ -12,11 +12,16 @@ pub(super) fn sound(ctx: &Context, ed: &mut Editor) {
             let bank = &mut ed.level.sound;
             let names = bank.names().map(str::to_owned).collect::<Vec<_>>();
             ui.horizontal(|ui| {
-                ui.add(
-                    Slider::new(&mut bank.volume, 0..=100)
-                        .suffix("%")
-                        .text("Volume"),
-                );
+                ui.colored_label(MUTED, "Volume");
+                // Leave room for Stop all on the right.
+                let room = ui.available_width() - 90.;
+                ui.allocate_ui(vec2(room, BOX), |ui| {
+                    ui.add(
+                        SliderField::new(&mut bank.volume, 0..=100)
+                            .suffix("%")
+                            .label("Volume"),
+                    );
+                });
                 right(ui, |ui| {
                     if ui.button("Stop all").clicked() {
                         ed.preview.push(Request::Reset)
@@ -30,19 +35,17 @@ pub(super) fn sound(ctx: &Context, ed: &mut Editor) {
                     for (i, label) in EVENTS.into_iter().enumerate() {
                         ui.label(label);
                         let name = &mut bank.events[i];
-                        ComboBox::from_id_salt(label)
-                            .width(160.)
-                            .selected_text(if name.is_empty() {
-                                "Off"
-                            } else {
-                                name.as_str()
-                            })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(name, String::new(), "Off");
-                                for n in &names {
-                                    ui.selectable_value(name, n.clone(), n);
-                                }
-                            });
+                        let chosen = if name.is_empty() {
+                            "Off"
+                        } else {
+                            name.as_str()
+                        };
+                        dropdown(ui, label, chosen.to_owned(), 160., |ui| {
+                            ui.selectable_value(name, String::new(), "Off");
+                            for n in &names {
+                                ui.selectable_value(name, n.clone(), n);
+                            }
+                        });
                         if ui
                             .add_enabled(!name.is_empty(), Button::new("Preview"))
                             .clicked()

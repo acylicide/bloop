@@ -182,7 +182,9 @@ pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
             ScrollArea::vertical().show(ui, |ui| {
                 ui.heading("Appearance");
                 ui.add_space(6.);
-                ui.add(Slider::new(&mut screen.dim, 0..=255).text("Dim scene"));
+                field_stack(ui, "Dim scene", "", |ui| {
+                    ui.add(SliderField::new(&mut screen.dim, 0..=255).label("Dim scene"))
+                });
                 ui.separator();
                 let Some(l) = screen.layers.get_mut(d.selected) else {
                     ui.label("Add a layer to start designing.");
@@ -190,9 +192,11 @@ pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
                 };
                 ui.strong(format!("{:?}", l.kind));
                 if l.kind != Element::Panel {
-                    ui.add(
+                    text_box(
+                        ui,
                         TextEdit::multiline(&mut l.text)
                             .desired_rows(2)
+                            .desired_width(f32::INFINITY)
                             .char_limit(256),
                     );
                     ui.colored_label(MUTED, "{level}    {score}    {total}    {message}");
@@ -200,19 +204,23 @@ pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
                         ui.color_edit_button_srgb(&mut l.ink);
                         ui.label("Text color");
                     });
-                    ui.add(Slider::new(&mut l.font, 10. ..=120.).text("Font"));
+                    field_stack(ui, "Font", "", |ui| {
+                        ui.add(SliderField::new(&mut l.font, 10. ..=120.).label("Font"))
+                    });
                 }
                 if l.kind != Element::Text {
                     ui.horizontal(|ui| {
                         ui.color_edit_button_srgb(&mut l.fill);
                         ui.label("Fill color");
                     });
-                    ui.add(Slider::new(&mut l.opacity, 0..=255).text("Opacity"));
+                    field_stack(ui, "Opacity", "", |ui| {
+                        ui.add(SliderField::new(&mut l.opacity, 0..=255).label("Opacity"))
+                    });
                 }
                 if l.kind == Element::Button {
-                    ComboBox::from_label("On click")
-                        .selected_text(l.click.label(d.phase))
-                        .show_ui(ui, |ui| {
+                    field_row(ui, "On click", "", |ui| {
+                        let width = ui.available_width();
+                        dropdown(ui, "On click", l.click.label(d.phase), width, |ui| {
                             for action in
                                 [Click::Default, Click::Restart, Click::Title, Click::Script]
                             {
@@ -225,6 +233,7 @@ pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
                                 ui.selectable_value(&mut l.click, action, action.label(d.phase));
                             }
                         });
+                    });
                     if l.click == Click::Script {
                         ui.colored_label(GOLD, "game.button receives this label for one frame.");
                     }
@@ -234,10 +243,15 @@ pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
                 for (label, values, min) in
                     [("Center", &mut l.center, 0.), ("Size", &mut l.size, 3.)]
                 {
-                    ui.horizontal(|ui| {
-                        ui.label(label);
+                    field_row(ui, label, "", |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.;
+                        let width = (ui.available_width() - 6.) / 2.;
                         for v in values {
-                            ui.add(DragValue::new(v).speed(0.25).range(min..=100.).suffix("%"));
+                            value_box(
+                                ui,
+                                vec2(width, BOX),
+                                DragValue::new(v).speed(0.25).range(min..=100.).suffix("%"),
+                            );
                         }
                     });
                 }
