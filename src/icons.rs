@@ -494,6 +494,7 @@ mod extra {
     pub const CHEVRON_DOWN: char = '\u{e06d}'; // chevron-down
     pub const CHEVRON_UP: char = '\u{e070}'; // chevron-up
     pub const CHEVRON_RIGHT: char = '\u{e06f}'; // chevron-right
+    pub const CHEVRON_LEFT: char = '\u{e06e}'; // chevron-left
     pub const ARROW_UP: char = '\u{e04a}'; // arrow-up
     pub const ARROW_DOWN: char = '\u{e042}'; // arrow-down
     pub const ARROW_LEFT: char = '\u{e048}'; // arrow-left
@@ -503,6 +504,18 @@ mod extra {
     pub const HOME: char = '\u{e0f5}'; // house
     pub const LOCK: char = '\u{e10b}'; // lock
     pub const UNLOCK: char = '\u{e10c}'; // lock-open
+    pub const BAN: char = '\u{e051}'; // ban, for a "Nothing" or "Off" choice
+    pub const GRIP: char = '\u{e0eb}'; // grip-vertical, a handle to drag a row by
+    pub const ARROW_DOWN_UP: char = '\u{e046}'; // arrow-down-up
+    pub const PENCIL_LINE: char = '\u{e4f4}'; // pencil-line
+    pub const COPY_PLUS: char = '\u{e401}'; // copy-plus
+    pub const ERASER: char = '\u{e28f}'; // eraser
+    pub const SCISSORS: char = '\u{e14e}'; // scissors
+    pub const SPLIT: char = '\u{e444}'; // split
+    pub const LIST: char = '\u{e106}'; // list
+    pub const LIST_PLUS: char = '\u{e23f}'; // list-plus
+    pub const FILE_PLUS: char = '\u{e0ca}'; // file-plus-2
+    pub const DICES: char = '\u{e2c5}'; // dices
 
     // Transform and size.
     pub const MOVE: char = '\u{e121}'; // move
@@ -514,6 +527,9 @@ mod extra {
     pub const HEIGHT: char = '\u{e1c7}'; // move-vertical
     pub const ARROW_UP_DOWN: char = '\u{e381}'; // arrow-up-down
     pub const ARROW_LEFT_RIGHT: char = '\u{e24a}'; // arrow-left-right
+    pub const MOVE_HORIZONTAL: char = '\u{e1c6}'; // move-horizontal
+    pub const ARROW_UP_FROM_LINE: char = '\u{e45e}'; // arrow-up-from-line
+    pub const CIRCLE_DOT: char = '\u{e349}'; // circle-dot
 
     // Gameplay.
     pub const FOOTPRINTS: char = '\u{e3bd}'; // footprints
@@ -536,6 +552,15 @@ mod extra {
     pub const TIMER: char = '\u{e1e0}'; // timer
     pub const CLOCK: char = '\u{e087}'; // clock
     pub const HOURGLASS: char = '\u{e296}'; // hourglass
+    pub const FLAG: char = '\u{e0d1}'; // flag, the same as SCREEN_END
+    pub const LOG_OUT: char = '\u{e10e}'; // log-out
+    pub const RABBIT: char = '\u{e4fa}'; // rabbit
+    pub const TURTLE: char = '\u{e4fd}'; // turtle
+    pub const NAVIGATION: char = '\u{e123}'; // navigation
+    pub const TROPHY: char = '\u{e377}'; // trophy
+    pub const STAR: char = '\u{e176}'; // star
+    pub const HASH: char = '\u{e0ef}'; // hash
+    pub const CHAT: char = '\u{e116}'; // message-circle
 
     // Color and appearance.
     pub const DROPLET: char = '\u{e0b4}'; // droplet
@@ -560,6 +585,11 @@ mod extra {
     pub const TREES: char = '\u{e2f5}'; // trees
     pub const WAVES: char = '\u{e283}'; // waves
     pub const FLOWER: char = '\u{e2d3}'; // flower
+    pub const SPROUT: char = '\u{e1eb}'; // sprout
+    pub const LEAF: char = '\u{e2de}'; // leaf
+    pub const TREE: char = '\u{e2f3}'; // tree-deciduous
+    pub const PINE: char = '\u{e2f4}'; // tree-pine
+    pub const SUN_MOON: char = '\u{e2b2}'; // sun-moon
 
     // Screens and text.
     pub const TEXT: char = '\u{e198}'; // type
@@ -571,6 +601,10 @@ mod extra {
     pub const BRING_FRONT: char = '\u{e4f3}'; // bring-to-front
     pub const SEND_BACK: char = '\u{e4f7}'; // send-to-back
     pub const MONITOR: char = '\u{e11d}'; // monitor
+    pub const RECTANGLE: char = '\u{e37a}'; // rectangle-horizontal
+    pub const BUTTON: char = '\u{e202}'; // square-mouse-pointer
+    pub const TEMPLATE: char = '\u{e207}'; // layout-template
+    pub const IMAGE_PLUS: char = '\u{e1f7}'; // image-plus
 
     // Sound.
     pub const MUSIC: char = '\u{e122}'; // music
@@ -586,6 +620,9 @@ mod extra {
     pub const AUDIO_LINES: char = '\u{e55e}'; // audio-lines
     pub const WAVEFORM: char = '\u{e55f}'; // audio-waveform
     pub const HEADPHONES: char = '\u{e0f1}'; // headphones
+    pub const CIRCLE_PLAY: char = '\u{e080}'; // circle-play
+    pub const CIRCLE_STOP: char = '\u{e083}'; // circle-stop
+    pub const VOLUME_LOW: char = '\u{e1aa}'; // volume-1
 
     // Scripts.
     pub const BOOK: char = '\u{e05f}'; // book-open
