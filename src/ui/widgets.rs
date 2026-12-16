@@ -72,8 +72,13 @@
 //! - `DragValue::range` clamps the value as soon as it is shown. For values loaded from a level,
 //!   add `.clamp_existing_to_range(false)`, so they are only clamped when edited.
 //!   [`SliderField`] and [`number`] already do.
-//! - [`SliderField`] and [`color_field`] fill the width they are given. In a row of your own,
-//!   give them a sized `Ui` (for example with `ui.allocate_ui`) or add them last.
+//! - [`SliderField`], [`color_field`] and [`list_row`] fill the width they are given. In a row of
+//!   your own, give them a sized `Ui` (for example with `ui.allocate_ui`) or add them last.
+//! - [`Section::switch`] borrows its flag until the section is shown, so the body can't also
+//!   borrow the whole struct that holds it. Borrow the fields the body needs, or copy the flag
+//!   into a local and write it back after `show`.
+//! - A header action's click arrives after the body is drawn: check
+//!   [`SectionOutput::clicked`] once `show` returns, and change the values then.
 use super::*;
 use ecolor::HsvaGamma;
 use std::ops::RangeInclusive;
@@ -184,9 +189,10 @@ pub(super) fn segments(
             .collect::<Vec<_>>()
     };
     let mut names = layout(&font);
+    // With at least 6 px to spare on both sides, so a chosen name doesn't touch its edges.
     let beside = names
         .iter()
-        .all(|g| glyph_size + space + g.size().x + 4. <= width);
+        .all(|g| glyph_size + space + g.size().x + 12. <= width);
     let mut above = false;
     if !beside {
         // Under its icon, a name is 1 pt smaller, like a caption.
@@ -279,7 +285,8 @@ pub(super) fn segments(
     picked
 }
 
-/// A named slider row: the label on the left, then a [`SliderField`].
+/// A named slider row: the label on the left, then a [`SliderField`]. For a help icon or a
+/// stacked layout, use [`field_row`] or [`field_stack`] with a [`SliderField`] instead.
 /// Values loaded outside the range are kept until the person changes them.
 pub(super) fn slider_row<N: emath::Numeric>(
     ui: &mut Ui,
