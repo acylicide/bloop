@@ -35,7 +35,10 @@ pub use tour::Tour;
 use welcome::Welcome;
 use widgets::*;
 
+// How to use each color is described at the top of `ui/widgets.rs`.
 const PANEL: Color32 = Color32::from_rgb(20, 20, 22);
+/// The soft cards that group a section's controls, one step lighter than `PANEL`.
+const SURFACE: Color32 = Color32::from_rgb(28, 28, 32);
 const BAR: Color32 = Color32::from_rgb(14, 14, 16);
 const FIELD: Color32 = Color32::from_rgb(9, 9, 11);
 const CONTROL: Color32 = Color32::from_rgb(47, 47, 51);
@@ -44,6 +47,9 @@ const ACTIVE: Color32 = Color32::from_rgb(76, 76, 82);
 pub const WHITE: Color32 = Color32::from_rgb(249, 249, 250);
 const MUTED: Color32 = Color32::from_rgb(193, 193, 199);
 const GRAY: Color32 = Color32::from_rgb(150, 150, 157);
+/// The one friendly color, a fresh leaf green, kept for live values: the filled part of a
+/// slider, a switch that is on and the edge of the box being typed in.
+const ACCENT: Color32 = Color32::from_rgb(134, 214, 118);
 
 fn style(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
@@ -114,6 +120,10 @@ fn style(ctx: &Context) {
         v.selection.bg_fill = ACTIVE;
         v.selection.stroke = Stroke::new(1., WHITE);
         v.slider_trailing_fill = true;
+        // Every box to type into is dark, with a thick accent caret that is easy to find.
+        // Their size and edges come from `text_box`, `value_box` and the other input helpers.
+        v.text_edit_bg_color = Some(FIELD);
+        v.text_cursor.stroke = Stroke::new(2_f32, ACCENT);
     });
 }
 fn bar(color: Color32, x: i8, y: i8) -> Frame {
@@ -754,12 +764,7 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                     ui.colored_label(MUTED, ed.level.objects.len().to_string());
                 });
             });
-            ui.add(
-                TextEdit::singleline(&mut ed.search)
-                    .hint_text("Search objects…")
-                    .margin(Margin::symmetric(10, 7))
-                    .desired_width(f32::INFINITY),
-            );
+            search_box(ui, &mut ed.search, "Search objects…");
             let search = ed.search.to_lowercase();
             ui.add_space(2.);
             if ed.level.objects.is_empty() {
@@ -1059,10 +1064,8 @@ fn tool_option(ui: &mut Ui, label: &str, icon: char, enabled: &mut bool) -> Resp
         lucide(ui.painter(), rect.center(), icon, 16., color);
     }
     if let Some(rect) = button.rect(switch) {
-        let p = ui.painter();
-        p.rect_filled(rect, 7., if *enabled { WHITE } else { ACTIVE });
-        let knob = rect.center() + vec2(if *enabled { 5. } else { -5. }, 0.);
-        p.circle_filled(knob, 5., if *enabled { FIELD } else { MUTED });
+        // The button lights up under the pointer, so the switch keeps its own colors.
+        paint_switch(ui, rect, *enabled, button.response.id, false);
     }
     button.response
 }
@@ -1128,22 +1131,24 @@ fn toolbar(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
 
 fn camera_controls(ui: &mut Ui, ed: &mut Editor) {
     right(ui, |ui| {
-        if ui
-            .button(if ui.available_width() < 220. {
-                "Home"
-            } else {
-                "Reset view"
-            })
+        ui.spacing_mut().item_spacing.x = 2.;
+        let label = if ui.available_width() < 240. {
+            "Home"
+        } else {
+            "Reset view"
+        };
+        if quiet_button(ui, LOCATE, label)
             .on_hover_text("Reset camera position and zoom")
             .clicked()
         {
             ed.reset_view();
         }
-        if ui.button("+").clicked() {
+        ui.add_space(4.);
+        if icon_action(ui, ZOOM_IN, "Zoom in").clicked() {
             ed.zoom = (ed.zoom * 1.1).min(4.);
         }
         ui.label(RichText::new(format!("{:.0}%", ed.zoom * 100.)).color(MUTED));
-        if ui.button("−").clicked() {
+        if icon_action(ui, ZOOM_OUT, "Zoom out").clicked() {
             ed.zoom = (ed.zoom / 1.1).max(ed.fit_zoom().min(0.55));
         }
     });
@@ -1360,7 +1365,7 @@ pub(crate) fn draft_prompt(
                 else { format!("Saved {minutes} min ago") });
         }
         ui.horizontal(|ui| {
-            if ui.button("Recover draft").clicked() {
+            if primary_button(ui, "Recover draft").clicked() {
                 recovery.prompting = false;
                 ed.action(Action::Recover(path));
             }
@@ -1568,7 +1573,7 @@ fn toolbar_keeps_options_independent_of_sections() {
         assert_eq!(ed.brush, Some(Brush::Raise));
         click(&mut ed, "Select");
         assert!(ed.brush.is_none() && ed.grid && ed.snap);
-        click(&mut ed, "+");
+        click(&mut ed, &ZOOM_IN.to_string());
         assert!(ed.zoom > 1.);
     }
 }

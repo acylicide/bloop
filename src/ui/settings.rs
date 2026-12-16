@@ -224,74 +224,100 @@ impl Settings {
         let response = Modal::new(Id::new("editor-settings"))
             .frame(bar(PANEL, 24, 22).corner_radius(18))
             .show(ctx, |ui| {
-                ui.set_width(400.);
-                ui.heading("Settings");
-                ui.add_space(6.);
-                ui.strong("Appearance");
-                Grid::new("editor-fonts")
-                    .num_columns(2)
-                    .spacing([20., 8.])
-                    .show(ui, |ui| {
-                        ui.label("Editor font size");
-                        ui.add(Slider::new(&mut self.draft.font_size, 12..=16).suffix(" pt"));
-                        ui.end_row();
-                        ui.label("Script font size");
-                        ui.add(Slider::new(&mut self.draft.script_size, 12..=24).suffix(" pt"));
-                        ui.end_row();
-                    });
-                bar(FIELD, 12, 8).corner_radius(9).show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.label(RichText::new("Level script").size(self.draft.font_size as f32));
-                    ui.label(
-                        RichText::new("function update(dt, game)")
-                            .monospace()
-                            .size(self.draft.script_size as f32)
-                            .color(MUTED),
-                    );
-                });
-                ui.checkbox(&mut self.draft.compact, "Compact spacing");
-                ui.checkbox(&mut self.draft.status_bar, "Show status bar");
-                ui.checkbox(&mut self.draft.details, "Show frame rate and pixel size")
-                    .on_hover_text("Adds FPS and the scene's size in pixels to the status bar");
-                ui.add_space(4.);
-                ui.separator();
-                ui.strong("Motion and sound");
-                ui.checkbox(&mut self.draft.sound_effects, "Sound effects")
-                    .on_hover_text("A soft bloop when you add an object");
-                ui.checkbox(&mut self.draft.reduce_motion, "Reduce motion")
-                    .on_hover_text("Turns off pops, bounces, sparkles and swaying pictures");
-                ui.add_space(4.);
-                ui.separator();
-                ui.strong("Privacy");
+                ui.set_width(680.);
                 ui.horizontal(|ui| {
-                    ui.label("Telemetry");
-                    right(ui, |ui| {
-                        let mut enabled = self.draft.telemetry == Some(true);
-                        let label = if enabled { "On" } else { "Off" };
-                        // Keep the frame while off so it still looks like a switch.
-                        if ui.add(Button::new(label).selected(enabled)).clicked() {
-                            enabled = !enabled;
-                            self.draft.telemetry = Some(enabled);
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(28.), Sense::hover());
+                    lucide(ui.painter(), r.center(), SETTINGS, 20., WHITE);
+                    ui.heading("Settings");
+                });
+                ui.add_space(6.);
+                let draft = &mut self.draft;
+                ui.columns(2, |columns| {
+                    let ui = &mut columns[0];
+                    Section::new(SWATCHES, "Appearance").show(ui, |ui| {
+                        for (label, value, range) in [
+                            ("Editor text", &mut draft.font_size, 12..=16),
+                            ("Script text", &mut draft.script_size, 12..=24),
+                        ] {
+                            field_row(ui, label, "", |ui| {
+                                ui.add(SliderField::new(value, range).suffix(" pt").label(label))
+                            });
                         }
+                        bar(FIELD, 12, 8).corner_radius(10).show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.label(RichText::new("Level script").size(draft.font_size as f32));
+                            ui.label(
+                                RichText::new("function update(dt, game)")
+                                    .monospace()
+                                    .size(draft.script_size as f32)
+                                    .color(MUTED),
+                            );
+                        });
+                        switch(
+                            ui,
+                            &mut draft.compact,
+                            "Compact spacing",
+                            "Smaller gaps between rows and buttons, to fit more on a small screen",
+                        );
+                        switch(
+                            ui,
+                            &mut draft.status_bar,
+                            "Status bar",
+                            "The strip along the bottom with tips and messages",
+                        );
+                        ui.add_enabled_ui(draft.status_bar, |ui| {
+                            switch(
+                                ui,
+                                &mut draft.details,
+                                "Frame rate and pixel size",
+                                "Adds FPS and the scene's size in pixels to the status bar",
+                            );
+                        });
+                    });
+                    let ui = &mut columns[1];
+                    Section::new(SPARKLES, "Motion and sound").show(ui, |ui| {
+                        switch(
+                            ui,
+                            &mut draft.sound_effects,
+                            "Sound effects",
+                            "A soft bloop when you add an object",
+                        );
+                        switch(
+                            ui,
+                            &mut draft.reduce_motion,
+                            "Reduce motion",
+                            "Turns off pops, bounces, sparkles and swaying pictures",
+                        );
+                    });
+                    ui.add_space(8.);
+                    Section::new(LOCK, "Privacy").show(ui, |ui| {
+                        let mut enabled = draft.telemetry == Some(true);
+                        if switch(ui, &mut enabled, "Share usage data", "").changed() {
+                            draft.telemetry = Some(enabled);
+                        }
+                        caption(ui, DISCLOSURE);
                     });
                 });
-                ui.colored_label(MUTED, DISCLOSURE);
-                ui.add_space(8.);
+                ui.add_space(10.);
                 if let Some(error) = &self.error {
                     ui.colored_label(Color32::LIGHT_RED, error);
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Reset defaults").clicked() {
+                    if quiet_button(ui, RESET, "Reset defaults")
+                        .on_hover_text("Go back to the original settings. Privacy stays as it is.")
+                        .clicked()
+                    {
                         self.draft = Preferences {
                             telemetry: self.current.telemetry,
                             ..Default::default()
                         };
                     }
                     right(ui, |ui| {
-                        save = ui
-                            .add(Button::new(RichText::new("Apply").color(FIELD)).fill(WHITE))
-                            .clicked();
-                        if ui.button("Cancel").clicked() {
+                        save = primary_button(ui, "Apply").clicked();
+                        if ui
+                            .add(Button::new("Cancel").min_size(vec2(0., BOX)))
+                            .clicked()
+                        {
                             self.open = false;
                         }
                     });
@@ -381,7 +407,7 @@ mod tests {
             assert_eq!(Preferences::read(&path).telemetry, Some(allow));
             assert_eq!(Preferences::read(&path).font_size, 16);
             settings.open = true;
-            click(&mut settings, if allow { "On" } else { "Off" });
+            click(&mut settings, "Share usage data");
             assert_eq!(settings.draft.telemetry, Some(!allow));
             assert_eq!(settings.current.telemetry, Some(allow));
             click(&mut settings, "Apply");
@@ -487,9 +513,12 @@ mod tests {
             "Motion and sound",
             "Sound effects",
             "Reduce motion",
+            "Editor text",
+            "16 pt",
+            "24 pt",
             "Privacy",
-            "Telemetry",
-            "Off",
+            "Share usage data",
+            "Reset defaults",
             "Apply",
             "Cancel",
         ] {

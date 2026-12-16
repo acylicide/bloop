@@ -1,5 +1,55 @@
-//! Controls shared by the editor panels: titles, tabs, choices, numbers and sliders.
+//! Controls shared by every editor panel, and a short style guide for using them.
+//!
+//! # Palette
+//!
+//! The colors live at the top of `src/ui.rs`. Keep to them, so every panel feels like one app.
+//!
+//! - `PANEL` is the panel and window background, `BAR` the top and status bars.
+//! - `SURFACE` fills the soft cards that [`Section`] draws, one step lighter than the panel.
+//! - `FIELD` is the inside of anything you type into or pick from: text, number and value
+//!   boxes, dropdowns and the track behind [`segments`].
+//! - `CONTROL`, `HOVER` and `ACTIVE` are buttons at rest, under the pointer and pressed.
+//! - `WHITE` is main text, the chosen option of a choice (a white fill with `FIELD` ink) and the
+//!   one primary button of a dialog.
+//! - `MUTED` names fields and secondary text. `GRAY` is for captions, idle icons and disabled
+//!   parts.
+//! - `ACCENT`, a leaf green, is the only friendly color. Keep it for live values: the filled part
+//!   of a slider, a switch that is on and the edge of the box being typed in. Never use it for
+//!   text, large areas or decoration.
+//! - `Color32::LIGHT_YELLOW` warns, `Color32::LIGHT_RED` marks errors and actions that delete.
+//!
+//! # Sizes and spacing
+//!
+//! - Inputs are [`BOX`] (32 px) tall, with text 1 pt larger than body text ([`input_font`]).
+//! - Inside a section, rows are 8 px apart. Leave 8 px between sections.
+//! - Icons: 15 to 16 px in rows and section headers, 18 px in the top bar.
+//! - Write labels in sentence case and plain words. Add units where they help (°, ×, %, s, pt).
+//!
+//! # Which component to use
+//!
+//! - [`Section`] groups related controls in a card with an icon, a title, an optional help icon
+//!   and small icon actions such as `RESET` on the right, or an on/off switch.
+//! - [`field_row`] puts a name (and a help icon) beside its control. [`caption`] adds a muted
+//!   line of explanation under a field. [`help_icon`] is a small ? with a tooltip.
+//! - [`SliderField`] (or [`slider_row`], which names it) for amounts with a natural range.
+//! - [`number`] or [`value_box`] for exact numbers, [`step_button`] beside a number that changes
+//!   in whole steps.
+//! - [`search_box`] for filtering a list.
+//! - [`segments`] for 2 to 4 choices, with an icon and a name each.
+//! - [`switch`] for an on/off setting with its name, [`toggle`] for the bare switch.
+//! - [`icon_action`] and [`reset_button`] for small secondary actions: an icon with a tooltip and
+//!   no background until hovered. [`quiet_button`] is the same with a short name beside the icon.
+//! - [`primary_button`] for the one main action of a dialog or a section.
+//! - [`title`], [`tab`] and [`icon_tab`] for panel titles and tabs.
+//! - For a control of your own, [`input_style`] gives it the look of a box to type into and
+//!   [`paint_switch`] draws a switch. Respect reduced motion (`cute::calm`) in any animation.
+//! - Icons are the constants in `src/icons.rs`, drawn with `lucide(painter, center, icon, size,
+//!   color)`.
+//!
+//! Every field whose meaning isn't obvious to a beginner gets a help icon or a caption in plain
+//! words, such as "How close the player can walk before bumping into it".
 use super::*;
+use std::ops::RangeInclusive;
 
 pub(super) fn title(ui: &mut Ui, label: &str) {
     let icon = match label {
@@ -146,53 +196,352 @@ pub(super) fn segments(
     picked
 }
 
-/// A labelled slider with a roomy number box beside it.
+/// A named slider row: the label on the left, then a [`SliderField`].
+/// Values loaded outside the range are kept until the person changes them.
 pub(super) fn slider_row<N: emath::Numeric>(
     ui: &mut Ui,
     label: &str,
     value: &mut N,
-    range: std::ops::RangeInclusive<N>,
+    range: RangeInclusive<N>,
     speed: f64,
     decimals: usize,
     suffix: &str,
 ) -> Response {
-    ui.horizontal(|ui| {
-        let gap = ui.spacing().item_spacing.x;
-        ui.allocate_ui_with_layout(vec2(76., BOX), Layout::left_to_right(Align::Center), |ui| {
-            ui.set_min_width(76.);
-            ui.colored_label(MUTED, label);
-        });
-        ui.spacing_mut().slider_width = (ui.available_width() - 66. - gap * 2.).max(40.);
+    let row = field_row(ui, label, "", |ui| {
         ui.add(
-            Slider::new(value, range.clone())
-                .show_value(false)
-                .clamping(SliderClamping::Edits),
-        );
-        value_box(
-            ui,
-            vec2(66., BOX),
-            DragValue::new(value)
-                .range(range)
-                .clamp_existing_to_range(false)
+            SliderField::new(value, range)
                 .speed(speed)
-                .fixed_decimals(decimals)
-                .suffix(suffix),
-        );
-    })
-    .response
+                .decimals(decimals)
+                .suffix(suffix)
+                .label(label),
+        )
+    });
+    row.response.union(row.inner)
 }
 
-/// Height of the number and text boxes in Properties.
+/// Height of number, text and value boxes, dropdowns and slider rows.
 pub(super) const BOX: f32 = 32.;
 
-/// A number or text box at the given size, with slightly larger text.
+/// The font for text people type, 1 pt larger than body text.
+pub(super) fn input_font(ui: &Ui) -> FontId {
+    FontId::proportional(TextStyle::Body.resolve(ui.style()).size + 1.)
+}
+
+/// Makes the widgets added to `ui` look like boxes to type into: dark inside, a soft edge that
+/// brightens under the pointer, and an accent edge while dragging or typing.
+pub(super) fn input_style(ui: &mut Ui) {
+    let v = ui.visuals_mut();
+    for (state, edge) in [
+        (&mut v.widgets.inactive, CONTROL),
+        (&mut v.widgets.hovered, GRAY),
+        (&mut v.widgets.active, ACCENT),
+        (&mut v.widgets.open, ACCENT),
+    ] {
+        state.weak_bg_fill = FIELD;
+        state.bg_fill = FIELD;
+        state.bg_stroke = Stroke::new(1_f32, edge);
+        state.expansion = 0.;
+    }
+    // A text box draws this edge while it has the keyboard.
+    v.selection.stroke = Stroke::new(1.5_f32, ACCENT);
+}
+
+/// A number or value box at the given size, styled as a box to type into, with slightly larger
+/// text. Use it for every `DragValue`, so they all read as editable.
 pub(super) fn value_box(ui: &mut Ui, size: Vec2, widget: impl Widget) -> Response {
     ui.scope(|ui| {
-        let body = TextStyle::Body.resolve(ui.style()).size;
-        ui.style_mut().override_font_id = Some(FontId::proportional(body + 1.));
+        input_style(ui);
+        let font = input_font(ui);
+        // A `DragValue` writes its number in the button style.
+        ui.style_mut()
+            .text_styles
+            .insert(TextStyle::Button, font.clone());
+        ui.style_mut().override_font_id = Some(font);
         ui.add_sized(size, widget)
     })
     .inner
+}
+
+fn roomy_edit<'t>(ui: &mut Ui, edit: TextEdit<'t>, margin: Margin) -> text_edit::TextEditOutput {
+    ui.scope(|ui| {
+        input_style(ui);
+        ui.style_mut().override_font_id = Some(input_font(ui));
+        edit.margin(margin)
+            .min_size(vec2(0., BOX))
+            .vertical_align(Align::Center)
+            .show(ui)
+    })
+    .inner
+}
+
+/// A full-width search box with a magnifier inside, and an × to clear it once there is text.
+pub(super) fn search_box(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
+    let mut response = roomy_edit(
+        ui,
+        TextEdit::singleline(text)
+            .hint_text(hint)
+            .desired_width(f32::INFINITY),
+        Margin {
+            left: 32,
+            right: 32,
+            top: 6,
+            bottom: 6,
+        },
+    )
+    .response;
+    let r = response.rect;
+    let lit = response.hovered() || response.has_focus();
+    lucide(
+        ui.painter(),
+        r.left_center() + vec2(17., 0.),
+        SEARCH,
+        15.,
+        if lit { WHITE } else { GRAY },
+    );
+    if !text.is_empty() {
+        let clear = Rect::from_center_size(r.right_center() - vec2(17., 0.), Vec2::splat(24.));
+        let clear = ui.interact(clear, response.id.with("clear"), Sense::click());
+        if paint_icon_action(ui, clear, CLOSE, "Clear search", 14.).clicked() {
+            text.clear();
+            response.mark_changed();
+        }
+    }
+    response
+}
+
+/// A thick, friendly slider with an editable value box beside it. Drag or click the track,
+/// use the arrow keys, or type in the box. Works with integers and floats.
+///
+/// `ui.add(SliderField::new(&mut level.fog, 0.0..=2.).decimals(1).label("Fog"))`
+///
+/// The track and the box keep new values inside the range, but a value loaded from outside the
+/// range is shown as it is and kept until the person changes it.
+pub(super) struct SliderField<'a> {
+    get_set: Box<dyn 'a + FnMut(Option<f64>) -> f64>,
+    range: RangeInclusive<f64>,
+    integer: bool,
+    decimals: Option<usize>,
+    speed: Option<f64>,
+    step: Option<f64>,
+    suffix: String,
+    label: String,
+    box_width: Option<f32>,
+}
+
+impl<'a> SliderField<'a> {
+    pub(super) fn new<N: emath::Numeric>(value: &'a mut N, range: RangeInclusive<N>) -> Self {
+        Self {
+            get_set: Box::new(move |new: Option<f64>| {
+                if let Some(new) = new {
+                    *value = N::from_f64(new);
+                }
+                value.to_f64()
+            }),
+            range: range.start().to_f64()..=range.end().to_f64(),
+            integer: N::INTEGRAL,
+            decimals: None,
+            speed: None,
+            step: None,
+            suffix: String::new(),
+            label: String::new(),
+            box_width: None,
+        }
+    }
+
+    /// Digits after the point, in the box and when dragging. Integers always use none.
+    /// By default 2 for ranges under 10, 1 under 100 and none above.
+    pub(super) fn decimals(mut self, decimals: usize) -> Self {
+        self.decimals = Some(decimals);
+        self
+    }
+
+    /// How much the value changes for each point the box is dragged sideways.
+    pub(super) fn speed(mut self, speed: f64) -> Self {
+        self.speed = Some(speed);
+        self
+    }
+
+    /// Snap the track and the arrow keys to multiples of `step` from the start of the range.
+    // Kept for the panels, which add these as they move to sections.
+    #[allow(dead_code)]
+    pub(super) fn step(mut self, step: f64) -> Self {
+        self.step = Some(step);
+        self
+    }
+
+    /// A unit after the number, such as `"%"`, `"°"` or `" pt"`.
+    pub(super) fn suffix(mut self, suffix: impl ToString) -> Self {
+        self.suffix = suffix.to_string();
+        self
+    }
+
+    /// The name screen readers announce. Use the visible label beside it.
+    pub(super) fn label(mut self, label: impl ToString) -> Self {
+        self.label = label.to_string();
+        self
+    }
+
+    /// The value box's width. By default it fits the widest value in the range.
+    // Kept for the panels, which add these as they move to sections.
+    #[allow(dead_code)]
+    pub(super) fn box_width(mut self, width: f32) -> Self {
+        self.box_width = Some(width);
+        self
+    }
+}
+
+impl Widget for SliderField<'_> {
+    fn ui(mut self, ui: &mut Ui) -> Response {
+        let (low, high) = (*self.range.start(), *self.range.end());
+        let span = high - low;
+        let decimals = if self.integer {
+            0
+        } else {
+            self.decimals.unwrap_or(if span < 10. {
+                2
+            } else if span < 100. {
+                1
+            } else {
+                0
+            })
+        };
+        let integer = self.integer;
+        let step = self.step;
+        let tidy = move |value: f64| {
+            let value = match step {
+                Some(step) if step > 0. => low + ((value - low) / step).round() * step,
+                _ => value,
+            };
+            let value = emath::round_to_decimals(value, decimals);
+            if integer { value.round() } else { value }
+        };
+        let font = input_font(ui);
+        let box_width = self.box_width.unwrap_or_else(|| {
+            let widest = [low, high]
+                .iter()
+                .map(|v| {
+                    let text = format!("{v:.decimals$}{}", self.suffix);
+                    ui.fonts_mut(|f| f.layout_no_wrap(text, font.clone(), WHITE).size().x)
+                })
+                .fold(0., f32::max);
+            // Whole steps of 8 px, so boxes in neighbouring rows line up.
+            ((widest + 26.).max(64.) / 8.).ceil() * 8.
+        });
+        let gap = 10.;
+        let width = ui.available_width().max(box_width + gap + 64.);
+        let (rect, whole) = ui.allocate_exact_size(vec2(width, BOX), Sense::hover());
+        let track_rect = Rect::from_min_max(
+            rect.min,
+            pos2(rect.right() - box_width - gap, rect.bottom()),
+        );
+        let box_rect = Rect::from_min_max(pos2(rect.right() - box_width, rect.top()), rect.max);
+        let enabled = ui.is_enabled();
+        let mut track = ui.interact(track_rect, whole.id.with("track"), Sense::click_and_drag());
+        let before = (self.get_set)(None);
+
+        // Where the knob can go, kept clear of the rounded ends.
+        let knob = 9.;
+        let travel = track_rect.x_range().shrink(knob + 1.);
+        let position = |value: f64| {
+            let t = if span > 0. {
+                ((value - low) / span).clamp(0., 1.)
+            } else {
+                0.
+            };
+            emath::lerp(travel, t as f32)
+        };
+        let mut value = before;
+        if let Some(pointer) = track.interact_pointer_pos() {
+            let t = emath::remap_clamp(pointer.x, travel, 0.0..=1.) as f64;
+            value = tidy(low + t * span).clamp(low.min(high), high.max(low));
+        }
+        if track.has_focus() {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    track.id,
+                    EventFilter {
+                        horizontal_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
+            let presses = ui.input(|i| {
+                (i.num_presses(Key::ArrowRight) + i.num_presses(Key::ArrowUp)) as f64
+                    - (i.num_presses(Key::ArrowLeft) + i.num_presses(Key::ArrowDown)) as f64
+            });
+            if presses != 0. {
+                let unit = 10_f64.powi(-(decimals as i32));
+                let nudge = step.unwrap_or_else(|| tidy(span / 100.).max(unit));
+                value = tidy(value.clamp(low, high) + presses * nudge).clamp(low, high);
+            }
+        }
+        if value != before {
+            (self.get_set)(Some(value));
+            track.mark_changed();
+        }
+
+        // The box. Typing or dragging it clamps only the values the person enters.
+        let shown = (self.get_set)(None);
+        let mut boxed = shown;
+        let speed = self.speed.unwrap_or(span / 300.);
+        let mut box_ui = ui.new_child(
+            UiBuilder::new()
+                .id_salt(whole.id.with("box"))
+                .max_rect(box_rect)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        let mut field = value_box(
+            &mut box_ui,
+            box_rect.size(),
+            DragValue::new(&mut boxed)
+                .range(self.range.clone())
+                .clamp_existing_to_range(false)
+                .speed(speed)
+                .fixed_decimals(decimals)
+                .suffix(&self.suffix),
+        );
+        if field.changed() && boxed != shown {
+            (self.get_set)(Some(if integer { boxed.round() } else { boxed }));
+            field.mark_changed();
+        }
+        let value = (self.get_set)(None);
+
+        // Paint the track, its filled part and the knob.
+        let hot = enabled && (track.hovered() || track.dragged());
+        let grow = ui.ctx().animate_bool_responsive(track.id.with("grow"), hot);
+        let rail = Rect::from_center_size(track_rect.center(), vec2(track_rect.width(), 8.));
+        let x = position(value);
+        let p = ui.painter();
+        p.rect_filled(rail, 4, if enabled { CONTROL } else { BAR });
+        p.rect_filled(
+            Rect::from_min_max(rail.min, pos2(x.max(rail.left() + 8.), rail.bottom())),
+            4,
+            if enabled { ACCENT } else { ACTIVE },
+        );
+        let center = pos2(x, rail.center().y);
+        let radius = knob + 2. * grow;
+        if enabled {
+            p.circle_filled(
+                center + vec2(0., 1.),
+                radius + 1.,
+                Color32::from_black_alpha(90),
+            );
+        }
+        p.circle_filled(center, radius, if enabled { WHITE } else { GRAY });
+        if track.has_focus() {
+            p.circle_stroke(center, radius + 3., Stroke::new(2_f32, ACCENT));
+        }
+        if enabled {
+            if track.dragged() {
+                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+            } else if track.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
+        }
+        let label = self.label;
+        track.widget_info(|| WidgetInfo::slider(enabled, value, &label));
+        track.union(field)
+    }
 }
 
 /// Width of the − and + buttons beside a number.
@@ -217,4 +566,672 @@ pub(super) fn step_button(ui: &mut Ui, label: &str, plus: bool, enabled: bool) -
         p.line_segment([c - vec2(0., 5.), c + vec2(0., 5.)], ink);
     }
     enabled && response.on_hover_text(label).clicked()
+}
+
+/// A soft card that groups related controls under a header: an icon, a title, an optional help
+/// icon, and small icon actions or an on/off switch on the right.
+///
+/// ```ignore
+/// let card = Section::new(AXES, "Transform")
+///     .help("Where the object stands, which way it faces and how big it is.")
+///     .action(RESET, "Reset position, rotation and size")
+///     .show(ui, |ui| {
+///         number(ui, "Rotation °", &mut obj.yaw, -360.0..=360., 1.);
+///     });
+/// if card.clicked(RESET) {
+///     obj.yaw = 0.;
+/// }
+/// ```
+pub(super) struct Section<'a> {
+    icon: char,
+    title: &'a str,
+    help: &'a str,
+    caption: &'a str,
+    actions: Vec<(char, &'a str)>,
+    switch: Option<&'a mut bool>,
+}
+
+/// What [`Section::show`] returns: the body's value and the header action clicked, if any.
+#[allow(dead_code)]
+pub(super) struct SectionOutput<R> {
+    pub inner: R,
+    /// The icon of the header action clicked this frame.
+    pub action: Option<char>,
+    pub response: Response,
+}
+
+#[allow(dead_code)]
+impl<R> SectionOutput<R> {
+    /// Whether the header action with this icon was clicked this frame.
+    pub(super) fn clicked(&self, icon: char) -> bool {
+        self.action == Some(icon)
+    }
+}
+
+impl<'a> Section<'a> {
+    pub(super) fn new(icon: char, title: &'a str) -> Self {
+        Self {
+            icon,
+            title,
+            help: "",
+            caption: "",
+            actions: Vec::new(),
+            switch: None,
+        }
+    }
+
+    /// A help icon after the title that explains the whole section in a tooltip.
+    // Kept for the panels, which add these as they move to sections.
+    #[allow(dead_code)]
+    pub(super) fn help(mut self, text: &'a str) -> Self {
+        self.help = text;
+        self
+    }
+
+    /// A muted line under the header, for a section that needs a sentence of introduction.
+    // Kept for the panels, which add these as they move to sections.
+    #[allow(dead_code)]
+    pub(super) fn caption(mut self, text: &'a str) -> Self {
+        self.caption = text;
+        self
+    }
+
+    /// An icon-only action on the right of the header, such as `RESET`, with a tooltip that
+    /// says what it does. Actions read left to right in the order they are added.
+    // Kept for the panels, which add these as they move to sections.
+    #[allow(dead_code)]
+    pub(super) fn action(mut self, icon: char, tip: &'a str) -> Self {
+        self.actions.push((icon, tip));
+        self
+    }
+
+    /// An on/off switch on the right of the header. While it is off, the body is grayed out.
+    // Kept for the panels, which add these as they move to sections.
+    #[allow(dead_code)]
+    pub(super) fn switch(mut self, on: &'a mut bool) -> Self {
+        self.switch = Some(on);
+        self
+    }
+
+    pub(super) fn show<R>(self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> SectionOutput<R> {
+        let Self {
+            icon,
+            title,
+            help,
+            caption: note,
+            actions,
+            mut switch,
+        } = self;
+        let mut action = None;
+        let frame = Frame::new()
+            .fill(SURFACE)
+            .corner_radius(14)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 8.;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.;
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(28.), Sense::hover());
+                    ui.painter().rect_filled(r, 9, CONTROL);
+                    lucide(ui.painter(), r.center(), icon, 16., WHITE);
+                    ui.add(
+                        Label::new(
+                            RichText::new(title)
+                                .color(WHITE)
+                                .size(TextStyle::Body.resolve(ui.style()).size + 1.)
+                                .strong(),
+                        )
+                        .selectable(false),
+                    );
+                    if !help.is_empty() {
+                        help_icon(ui, help);
+                    }
+                    right(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.;
+                        if let Some(on) = switch.as_deref_mut() {
+                            toggle(ui, on, title);
+                            ui.add_space(4.);
+                        }
+                        for &(icon, tip) in actions.iter().rev() {
+                            if icon_action(ui, icon, tip).clicked() {
+                                action = Some(icon);
+                            }
+                        }
+                    });
+                });
+                if !note.is_empty() {
+                    caption(ui, note);
+                }
+                let on = switch.is_none_or(|on| *on);
+                ui.add_enabled_ui(on, body).inner
+            });
+        SectionOutput {
+            inner: frame.inner,
+            action,
+            response: frame.response,
+        }
+    }
+}
+
+/// Width of the name column in [`field_row`], the same for every row of a panel.
+fn label_width(ui: &Ui) -> f32 {
+    (ui.available_width() * 0.36).clamp(80., 150.)
+}
+
+fn field_name(ui: &mut Ui, label: &str, help: &str) {
+    ui.spacing_mut().item_spacing.x = 5.;
+    ui.add(
+        Label::new(RichText::new(label).color(MUTED))
+            .wrap()
+            .selectable(false),
+    );
+    if !help.is_empty() {
+        help_icon(ui, help);
+    }
+}
+
+/// A labelled row: the name and an optional help icon on the left, the control filling the rest
+/// of the row. Pass `""` for no help. Names line up from row to row.
+///
+/// `field_row(ui, "Hit radius", "How close the player can walk before bumping into it.", |ui| …)`
+pub(super) fn field_row<R>(
+    ui: &mut Ui,
+    label: &str,
+    help: &str,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
+    ui.horizontal(|ui| {
+        let width = label_width(ui);
+        ui.allocate_ui_with_layout(
+            vec2(width, BOX),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_width(width);
+                field_name(ui, label, help);
+            },
+        );
+        ui.scope(|ui| {
+            ui.set_min_height(BOX);
+            add(ui)
+        })
+        .inner
+    })
+}
+
+/// A muted line of explanation, smaller than body text, that wraps to the width available.
+/// Put it under the field it explains.
+pub(super) fn caption(ui: &mut Ui, text: &str) -> Response {
+    let size = TextStyle::Body.resolve(ui.style()).size - 1.;
+    let label = Label::new(RichText::new(text).color(GRAY).size(size)).wrap();
+    if ui.layout().horizontal_justify() {
+        // A justified layout would stretch the words apart.
+        ui.with_layout(Layout::top_down(Align::Min), |ui| ui.add(label))
+            .inner
+    } else {
+        ui.add(label)
+    }
+}
+
+/// A small question mark that explains a field in a tooltip.
+pub(super) fn help_icon(ui: &mut Ui, text: &str) -> Response {
+    let (r, response) = ui.allocate_exact_size(Vec2::splat(18.), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    let lit = response.hovered();
+    lucide(
+        ui.painter(),
+        r.center(),
+        HELP,
+        14.,
+        if lit { WHITE } else { GRAY },
+    );
+    response.on_hover_text(text)
+}
+
+/// Paints an icon action over its response's rect. See [`icon_action`].
+fn paint_icon_action(ui: &Ui, response: Response, icon: char, tip: &str, size: f32) -> Response {
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, tip));
+    let lit = enabled && (response.hovered() || response.has_focus());
+    let p = ui.painter();
+    if enabled && response.is_pointer_button_down_on() {
+        p.rect_filled(response.rect, 8, ACTIVE);
+    } else if lit {
+        p.rect_filled(response.rect, 8, HOVER);
+    }
+    let ink = if !enabled {
+        GRAY.gamma_multiply(0.6)
+    } else if lit {
+        WHITE
+    } else {
+        MUTED
+    };
+    lucide(p, response.rect.center(), icon, size, ink);
+    response.on_hover_text(tip).on_disabled_hover_text(tip)
+}
+
+/// A small icon-only button with no background until hovered, and a tooltip that says what it
+/// does, such as `icon_action(ui, COPY, "Duplicate")`.
+pub(super) fn icon_action(ui: &mut Ui, icon: char, tip: &str) -> Response {
+    let (_, response) = ui.allocate_exact_size(Vec2::splat(28.), Sense::click());
+    paint_icon_action(ui, response, icon, tip, 16.)
+}
+
+/// The circular-arrow Reset action for a section header. `tip` says what goes back to its
+/// default, for example "Reset position, rotation and size".
+#[allow(dead_code)]
+pub(super) fn reset_button(ui: &mut Ui, tip: &str) -> bool {
+    icon_action(ui, RESET, tip).clicked()
+}
+
+/// A secondary action: an icon and a short name, with no background until hovered.
+pub(super) fn quiet_button(ui: &mut Ui, icon: char, label: &str) -> Response {
+    let id = ui.next_auto_id();
+    let hot = ui
+        .ctx()
+        .read_response(id)
+        .is_some_and(|r| r.enabled() && (r.hovered() || r.has_focus()));
+    let ink = if hot { WHITE } else { MUTED };
+    let glyph = id.with("icon");
+    let button = Button::new((
+        Atom::custom(glyph, Vec2::splat(16.)),
+        RichText::new(label).color(ink),
+    ))
+    .frame_when_inactive(false)
+    .min_size(vec2(0., 30.))
+    .atom_ui(ui);
+    if let Some(rect) = button.rect(glyph) {
+        lucide(ui.painter(), rect.center(), icon, 15., ink);
+    }
+    button.response
+}
+
+/// The main action of a dialog or a section, white with dark text. Use one at most per place.
+pub(super) fn primary_button(ui: &mut Ui, label: &str) -> Response {
+    ui.add(
+        Button::new(RichText::new(label).color(FIELD).strong())
+            .fill(WHITE)
+            .min_size(vec2(0., BOX)),
+    )
+}
+
+/// Draws a bare on/off switch and flips `on` when clicked. `label` names it for screen readers.
+pub(super) fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let (rect, mut response) = ui.allocate_exact_size(vec2(38., 22.), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    paint_switch(ui, rect, *on, response.id, response.hovered());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, *on, label));
+    response
+}
+
+/// Paints a switch into `rect`: the accent color with the knob on the right when on.
+pub(super) fn paint_switch(ui: &Ui, rect: Rect, on: bool, id: Id, hot: bool) {
+    let enabled = ui.is_enabled();
+    let t = ui.ctx().animate_bool_responsive(id.with("switch"), on);
+    let track = if !enabled {
+        BAR
+    } else if on {
+        ACCENT
+    } else if hot {
+        HOVER
+    } else {
+        ACTIVE
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, rect.height() * 0.5, track);
+    let radius = rect.height() * 0.5 - 3.;
+    let x = emath::lerp(rect.left() + 3. + radius..=rect.right() - 3. - radius, t);
+    let knob = if !enabled {
+        GRAY
+    } else if on || hot {
+        WHITE
+    } else {
+        MUTED
+    };
+    p.circle_filled(pos2(x, rect.center().y), radius, knob);
+}
+
+/// An on/off setting: its name (and an optional help icon) on the left and a switch on the
+/// right. Clicking anywhere on the row flips it. Pass `""` for no help.
+pub(super) fn switch(ui: &mut Ui, on: &mut bool, label: &str, help: &str) -> Response {
+    let (rect, mut response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), BOX), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let enabled = ui.is_enabled();
+    let hot = enabled && response.hovered();
+    let pill = Rect::from_min_size(rect.right_center() - vec2(38., 11.), vec2(38., 22.));
+    let mut text = ui.new_child(
+        UiBuilder::new()
+            .id_salt(response.id.with("name"))
+            .max_rect(Rect::from_min_max(
+                rect.min,
+                pos2(pill.left() - 8., rect.bottom()),
+            ))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    text.spacing_mut().item_spacing.x = 5.;
+    let ink = if !enabled {
+        GRAY
+    } else if hot {
+        WHITE
+    } else {
+        MUTED
+    };
+    // Not selectable, so a click on the name reaches the row.
+    text.add(
+        Label::new(RichText::new(label).color(ink))
+            .truncate()
+            .selectable(false),
+    );
+    if !help.is_empty() {
+        help_icon(&mut text, help);
+    }
+    paint_switch(ui, pill, *on, response.id, hot);
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, *on, label));
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: Vec2 = vec2(400., 120.);
+
+    /// Draws one slider at the top left of an empty screen and returns its response.
+    fn frame<N: emath::Numeric>(
+        ctx: &Context,
+        value: &mut N,
+        range: RangeInclusive<N>,
+        enabled: bool,
+        events: Vec<Event>,
+    ) -> (Response, FullOutput) {
+        let mut response = None;
+        let output = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                    if !enabled {
+                        ui.disable();
+                    }
+                    response = Some(ui.add(SliderField::new(value, range.clone()).label("Fog")));
+                });
+            },
+        );
+        (response.unwrap(), output)
+    }
+
+    /// Moves to `pos`, presses and releases, all in one frame as at a low frame rate.
+    fn click(pos: Pos2) -> Vec<Event> {
+        let mut events = vec![Event::PointerMoved(pos)];
+        events.extend([true, false].map(|pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }));
+        events
+    }
+
+    fn press(key: Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    fn context() -> Context {
+        let ctx = Context::default();
+        style(&ctx);
+        ctx
+    }
+
+    #[test]
+    fn dragging_and_clicking_the_track_stay_in_range() {
+        let ctx = context();
+        let mut fog = 0.5_f32;
+        let (response, _) = frame(&ctx, &mut fog, 0.0..=2., true, vec![]);
+        let track = response.rect;
+        let y = track.center().y;
+        // Clicking the start of the track picks the smallest value.
+        frame(&ctx, &mut fog, 0.0..=2., true, click(pos2(5., y)));
+        assert_eq!(fog, 0.);
+        // Drag right, past the end of the track and onto the box.
+        let mut x = 5.;
+        frame(
+            &ctx,
+            &mut fog,
+            0.0..=2.,
+            true,
+            vec![Event::PointerButton {
+                pos: pos2(x, y),
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        let mut seen = Vec::new();
+        while x < track.right() {
+            x += 40.;
+            frame(
+                &ctx,
+                &mut fog,
+                0.0..=2.,
+                true,
+                vec![Event::PointerMoved(pos2(x, y))],
+            );
+            seen.push(fog);
+        }
+        frame(
+            &ctx,
+            &mut fog,
+            0.0..=2.,
+            true,
+            click(pos2(x, y))[2..].to_vec(),
+        );
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        assert!(seen.iter().any(|&v| v > 0.3 && v < 1.7), "{seen:?}");
+        assert_eq!(fog, 2.);
+    }
+
+    #[test]
+    fn the_value_box_takes_typed_numbers_within_the_range() {
+        for (typed, expected) in [("150", 150), ("900", 200)] {
+            let ctx = context();
+            let mut amount = 100_u32;
+            let (response, _) = frame(&ctx, &mut amount, 0..=200, true, vec![]);
+            let field = response.rect.right_center() - vec2(20., 0.);
+            frame(&ctx, &mut amount, 0..=200, true, click(field));
+            // Clicking turns the box into a text box with its number selected.
+            frame(&ctx, &mut amount, 0..=200, true, vec![]);
+            frame(
+                &ctx,
+                &mut amount,
+                0..=200,
+                true,
+                vec![Event::Text(typed.into()), press(Key::Enter)],
+            );
+            frame(&ctx, &mut amount, 0..=200, true, vec![]);
+            assert_eq!(amount, expected, "typed {typed}");
+        }
+    }
+
+    #[test]
+    fn loaded_values_outside_the_range_wait_for_an_edit() {
+        let ctx = context();
+        let mut storm = 3.25_f32;
+        let (response, output) = frame(&ctx, &mut storm, 0.0..=2., true, vec![]);
+        for _ in 0..3 {
+            frame(&ctx, &mut storm, 0.0..=2., true, vec![]);
+        }
+        assert_eq!(storm, 3.25);
+        // The box shows the loaded value as it is.
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == "3.25"))
+        );
+        // Keyboard steps start from the end of the range.
+        let mut events = vec![Event::PointerMoved(response.rect.left_center())];
+        events.push(press(Key::Tab));
+        frame(&ctx, &mut storm, 0.0..=2., true, events);
+        frame(
+            &ctx,
+            &mut storm,
+            0.0..=2.,
+            true,
+            vec![press(Key::ArrowLeft)],
+        );
+        assert_eq!(storm, 1.98);
+        let mut levels = 9_u8;
+        frame(&ctx, &mut levels, 12..=16, true, vec![]);
+        assert_eq!(levels, 9);
+    }
+
+    #[test]
+    fn whole_numbers_step_by_one_and_disabled_sliders_ignore_clicks() {
+        let ctx = context();
+        let mut size = 14_u8;
+        let (response, _) = frame(&ctx, &mut size, 12..=16, false, vec![]);
+        let end = pos2(response.rect.left() + 2., response.rect.center().y);
+        frame(&ctx, &mut size, 12..=16, false, click(end));
+        assert_eq!(size, 14);
+        frame(&ctx, &mut size, 12..=16, true, vec![]);
+        let (_, output) = frame(&ctx, &mut size, 12..=16, true, vec![press(Key::Tab)]);
+        let focused = output.platform_output.events.iter().find_map(|e| match e {
+            output::OutputEvent::FocusGained(info) => Some(info.clone()),
+            _ => None,
+        });
+        let focused = focused.expect("the track takes keyboard focus");
+        assert_eq!(focused.typ, WidgetType::Slider);
+        assert_eq!(focused.label.as_deref(), Some("Fog"));
+        frame(&ctx, &mut size, 12..=16, true, vec![press(Key::ArrowRight)]);
+        assert_eq!(size, 15);
+        frame(&ctx, &mut size, 12..=16, true, click(end));
+        assert_eq!(size, 12);
+    }
+
+    /// Runs one frame of `add` on an empty screen.
+    fn show(ctx: &Context, events: Vec<Event>, mut add: impl FnMut(&mut Ui)) -> FullOutput {
+        ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400., 300.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                CentralPanel::default().show(ctx, |ui| add(ui));
+            },
+        )
+    }
+
+    fn find(output: &FullOutput, text: &str) -> Pos2 {
+        output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == text => {
+                    Some(Rect::from_min_size(t.pos, t.galley.size()).center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {text:?}"))
+    }
+
+    #[test]
+    fn sections_report_header_actions_and_gray_out_while_switched_off() {
+        let ctx = context();
+        // Returns the output, the header action clicked and whether the body was enabled.
+        let frame = |on: &mut bool, events| {
+            let (mut action, mut enabled, mut amount) = (None, false, 50_u32);
+            let output = show(&ctx, events, |ui| {
+                let card = Section::new(WIND, "Wind")
+                    .help("How hard the wind blows")
+                    .action(RESET, "Reset wind")
+                    .switch(on)
+                    .show(ui, |ui| {
+                        enabled = ui.is_enabled();
+                        slider_row(ui, "Amount", &mut amount, 0..=100, 1., 0, "%");
+                    });
+                action = card.action;
+            });
+            (output, action, enabled)
+        };
+        let mut on = true;
+        frame(&mut on, vec![]);
+        let (output, _, enabled) = frame(&mut on, vec![]);
+        assert!(enabled);
+        let reset = find(&output, &RESET.to_string());
+        assert_eq!(frame(&mut on, click(reset)).1, Some(RESET));
+        assert_eq!(frame(&mut on, vec![]).1, None);
+        // The switch sits right of the actions, at the end of the header.
+        frame(&mut on, click(pos2(reset.x + 40., reset.y)));
+        assert!(!on);
+        assert!(!frame(&mut on, vec![]).2, "the body follows the switch");
+    }
+
+    #[test]
+    fn switches_flip_from_their_name_and_search_clears() {
+        let ctx = context();
+        let mut on = false;
+        show(&ctx, vec![], |ui| {
+            switch(ui, &mut on, "Reduce motion", "Fewer animations");
+        });
+        let output = show(&ctx, vec![], |ui| {
+            switch(ui, &mut on, "Reduce motion", "Fewer animations");
+        });
+        let name = find(&output, "Reduce motion");
+        show(&ctx, click(name), |ui| {
+            switch(ui, &mut on, "Reduce motion", "Fewer animations");
+        });
+        assert!(on);
+
+        let mut text = String::from("oak");
+        show(&ctx, vec![], |ui| {
+            search_box(ui, &mut text, "Search objects…");
+        });
+        let output = show(&ctx, vec![], |ui| {
+            search_box(ui, &mut text, "Search objects…");
+        });
+        // Roomy: at least 32 px tall.
+        let field = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Rect(r) if r.fill == FIELD => Some(r.rect),
+                _ => None,
+            })
+            .unwrap();
+        assert!(field.height() >= BOX, "{field:?}");
+        // Clicking it to type lights its edge in the accent color.
+        show(&ctx, click(field.left_center() + vec2(60., 0.)), |ui| {
+            search_box(ui, &mut text, "Search objects…");
+        });
+        let output = show(&ctx, vec![], |ui| {
+            search_box(ui, &mut text, "Search objects…");
+        });
+        assert!(output.shapes.iter().any(|s| matches!(
+            &s.shape,
+            Shape::Rect(r) if r.fill == FIELD && r.stroke.color == ACCENT
+        )));
+        let clear = find(&output, &CLOSE.to_string());
+        show(&ctx, click(clear), |ui| {
+            search_box(ui, &mut text, "Search objects…");
+        });
+        assert!(text.is_empty());
+    }
 }
