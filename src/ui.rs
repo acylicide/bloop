@@ -161,6 +161,26 @@ fn tab(ui: &mut Ui, text: &str, on: bool) -> bool {
     ui.add(button).clicked()
 }
 
+/// Like `tab`, with an icon before the name.
+fn icon_tab(ui: &mut Ui, text: &str, glyph: char, on: bool) -> bool {
+    let id = ui.id().with(("icon_tab", text));
+    let color = if on { FIELD } else { WHITE };
+    let mut button = Button::new((
+        Atom::custom(id, Vec2::splat(16.)),
+        RichText::new(text).color(color),
+    ));
+    if on {
+        button = button.fill(WHITE);
+    }
+    let button = button.atom_ui(ui);
+    if let Some(rect) = button.rect(id) {
+        lucide(ui.painter(), rect.center(), glyph, 15., color);
+    }
+    let response = button.response;
+    response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, text));
+    response.clicked()
+}
+
 /// Egui ignores its own `interact_cursor` setting, so give every click target a hand cursor here.
 /// Widgets that also drag, such as sliders and the scene, choose their own.
 fn pointing_cursor(ctx: &Context) {
@@ -1344,7 +1364,7 @@ fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
     }
     SidePanel::right("details")
         .resizable(true)
-        .default_width(260.)
+        .default_width(280.)
         .width_range(246.0..=355.)
         .frame(bar(PANEL, 15, 12))
         .show(ctx, |ui| {
@@ -1605,16 +1625,87 @@ fn pages(ui: &mut Ui, main: &str, context: impl std::hash::Hash) -> Page {
     page
 }
 
+/// A row of equal choices filling the width, each with an icon before its name.
+/// Returns the choice clicked this frame.
+fn segments(
+    ui: &mut Ui,
+    id: &str,
+    choices: &[(&str, char)],
+    chosen: Option<usize>,
+) -> Option<usize> {
+    let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.), Sense::hover());
+    ui.painter().rect_filled(track, 12, FIELD);
+    let inner = track.shrink(3.);
+    let gap = 3.;
+    let n = choices.len() as f32;
+    let width = (inner.width() - gap * (n - 1.)) / n;
+    let font = TextStyle::Body.resolve(ui.style());
+    let mut picked = None;
+    for (i, &(label, glyph)) in choices.iter().enumerate() {
+        let r = Rect::from_min_size(
+            inner.min + vec2(i as f32 * (width + gap), 0.),
+            vec2(width, inner.height()),
+        );
+        let response = ui.interact(r, ui.id().with((id, i)), Sense::click());
+        let on = chosen == Some(i);
+        let hot = response.hovered();
+        let p = ui.painter();
+        if on {
+            p.rect_filled(r, 9, WHITE);
+        } else if hot {
+            p.rect_filled(r, 9, CONTROL);
+        }
+        let ink = if on {
+            FIELD
+        } else if hot {
+            WHITE
+        } else {
+            MUTED
+        };
+        let galley = p.layout_no_wrap(label.into(), font.clone(), ink);
+        let (glyph_size, space) = (15., 5.);
+        let total = glyph_size + space + galley.size().x;
+        if total + 4. <= width {
+            let left = r.center().x - total / 2.;
+            lucide(
+                p,
+                pos2(left + glyph_size / 2., r.center().y),
+                glyph,
+                glyph_size,
+                ink,
+            );
+            p.galley(
+                pos2(
+                    left + glyph_size + space,
+                    r.center().y - galley.size().y / 2.,
+                ),
+                galley,
+                ink,
+            );
+        } else {
+            // Too narrow for both, so keep the icon and name it in the tooltip.
+            lucide(p, r.center(), glyph, glyph_size, ink);
+        }
+        response.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, label));
+        if response.on_hover_text(label).clicked() {
+            picked = Some(i);
+        }
+    }
+    picked
+}
+
 /// Light, weather and fireflies.
 fn weather(ui: &mut Ui, ed: &mut Editor) {
     ui.colored_label(MUTED, "Time of day");
-    ui.horizontal(|ui| {
-        for t in [Light::Day, Light::Sunset, Light::Night] {
-            if tab(ui, &format!("{t:?}"), ed.level.light == t) {
-                ed.level.light = t;
-            }
-        }
-    });
+    let lights = [Light::Day, Light::Sunset, Light::Night];
+    if let Some(i) = segments(
+        ui,
+        "light",
+        &[("Day", SUN), ("Sunset", SUNSET), ("Night", MOON)],
+        lights.iter().position(|&l| ed.level.light == l),
+    ) {
+        ed.level.light = lights[i];
+    }
     ui.add_space(8.);
     for (name, value, tip) in [
         ("Sun rays", &mut ed.level.beams, ""),
@@ -2375,17 +2466,15 @@ fn step_button(ui: &mut Ui, label: &str, plus: bool, enabled: bool) -> bool {
 
 fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
     title(ui, "Sculpt");
-    ui.horizontal_wrapped(|ui| {
-        for (name, brush) in [
-            ("Raise", Brush::Raise),
-            ("Lower", Brush::Lower),
-            ("Flatten", Brush::Flatten),
-        ] {
-            if tab(ui, name, ed.brush == Some(brush)) {
-                ed.brush = Some(brush);
-            }
-        }
-    });
+    let sculpt = [Brush::Raise, Brush::Lower, Brush::Flatten];
+    if let Some(i) = segments(
+        ui,
+        "sculpt",
+        &[("Raise", RAISE), ("Lower", LOWER), ("Flatten", FLATTEN)],
+        sculpt.iter().position(|&b| ed.brush == Some(b)),
+    ) {
+        ed.brush = Some(sculpt[i]);
+    }
     let top = ui.next_widget_position();
     title(ui, "Paint");
     ui.columns(2, |cols| {
@@ -2472,12 +2561,13 @@ fn script_window(ctx: &Context, ed: &mut Editor, font_size: f32) {
         .min_width(380.)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if tab(ui, "Level", !ed.object_script) {
+                ui.colored_label(MUTED, "Script for");
+                if icon_tab(ui, "Level", GLOBE, !ed.object_script) {
                     ed.object_script = false;
                 }
                 if let Some(i) = selected {
                     let label = format!("#{} {}", i + 1, ed.level.objects[i].name);
-                    if tab(ui, &label, ed.object_script) {
+                    if icon_tab(ui, &label, OBJECT_BOX, ed.object_script) {
                         ed.object_script = true;
                     }
                 }
@@ -2909,6 +2999,8 @@ fn terrain_and_scenery_controls_work_in_the_inspector() {
     click(&mut ed, "Night");
     assert_eq!(ed.level.light, Light::Night);
     click(&mut ed, "Brushes");
+    click(&mut ed, "Lower");
+    assert_eq!(ed.brush, Some(Brush::Lower));
     for surface in [Surface::Dirt, Surface::Ice] {
         click(&mut ed, &format!("{surface:?}"));
         assert_eq!(ed.brush, Some(Brush::Paint(surface)));

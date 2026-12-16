@@ -75,15 +75,22 @@ pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
         .show(ctx, |ui| {
             ui.heading("Level UI");
             ui.add_space(6.);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 3.;
-                for phase in Phase::ALL {
-                    if tab(ui, phase.label(), d.phase == phase) {
-                        d.phase = phase;
-                        d.selected = 0;
-                    }
-                }
-            });
+            ui.colored_label(MUTED, "Screen");
+            let icons = [SCREEN_START, SCREEN_HUD, SCREEN_END];
+            let choices: Vec<_> = Phase::ALL
+                .iter()
+                .zip(icons)
+                .map(|(phase, icon)| (phase.label(), icon))
+                .collect();
+            if let Some(i) = segments(
+                ui,
+                "screen",
+                &choices,
+                Phase::ALL.iter().position(|&p| p == d.phase),
+            ) {
+                d.phase = Phase::ALL[i];
+                d.selected = 0;
+            }
             let screen = &mut ed.level.screens.0[d.phase as usize];
             ui.checkbox(&mut screen.enabled, "Show in game");
             ui.colored_label(

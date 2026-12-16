@@ -99,7 +99,7 @@ Stone and brick walls follow the ground post by post and fill the gap under thei
 
 ## Weather, waterfalls and crossings
 
-Use the **Weather** tab of **Properties** to pick the time of day and mix rain, snowfall and fog. Wind changes the drift of rain, flakes and mist. Storm increases rainfall and gusts. **Lightning** controls storm flash strength. Set it to zero to disable flashes. Snowfall dusts surfaces visually. The **Snow** brush adds depth and records the last 32 footfalls during play.
+Use the **Weather** tab of **Properties** to pick the **Time of day** (**Day**, **Sunset** or **Night**) and mix rain, snowfall and fog. Wind changes the drift of rain, flakes and mist. Storm increases rainfall and gusts. **Lightning** controls storm flash strength. Set it to zero to disable flashes. Snowfall dusts surfaces visually. The **Snow** brush adds depth and records the last 32 footfalls during play.
 
 Place a **Waterfall** as scenery at Y = 0. Its pool forms in front of the cliff and joins nearby water that overlaps the basin. Rotate and scale the object to aim the flow. Move, hide or remove it to reveal the original brush strokes. The pool blocks movement like painted water.
 

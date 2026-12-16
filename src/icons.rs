@@ -459,6 +459,17 @@ pub const RESET: char = '\u{e148}'; // rotate-ccw
 pub const TRASH: char = '\u{e18e}'; // trash-2
 pub const PLUS: char = '\u{e13d}';
 pub const FOLDER_OPEN: char = '\u{e247}';
+pub const SUN: char = '\u{e178}';
+pub const SUNSET: char = '\u{e17a}';
+pub const MOON: char = '\u{e11e}';
+pub const RAISE: char = '\u{e074}'; // chevrons-up
+pub const LOWER: char = '\u{e071}'; // chevrons-down
+pub const FLATTEN: char = '\u{e1bd}'; // equal
+pub const SCREEN_START: char = '\u{e13c}'; // play
+pub const SCREEN_HUD: char = '\u{e1bf}'; // gauge
+pub const SCREEN_END: char = '\u{e0d1}'; // flag
+pub const GLOBE: char = '\u{e0e8}';
+pub const OBJECT_BOX: char = '\u{e061}'; // box
 
 pub fn lucide(p: &Painter, center: Pos2, icon: char, size: f32, color: Color32) {
     let font = FontId::new(size, FontFamily::Name(LUCIDE.into()));
