@@ -507,7 +507,7 @@ fn combo<R>(
     .inner
 }
 
-/// One entry of a dropdown list or menu: an icon and a name, highlighted while chosen.
+/// One entry of a dropdown list or menu: an icon and a name, highlighted and checked while chosen.
 /// Clicking it sets `value` to `option`. Add `.on_hover_text(…)` to explain what it does.
 // Kept for the panels, which add these as they move to sections.
 #[allow(dead_code)]
@@ -519,12 +519,17 @@ pub(super) fn choice<T: PartialEq>(
     label: &str,
 ) -> Response {
     let on = *value == option;
+    // Last frame's state of this entry, so its name lights up with its icon.
+    let hot = ui
+        .ctx()
+        .read_response(ui.next_auto_id())
+        .is_some_and(|r| r.hovered() || r.has_focus());
     let glyph = ui.id().with(("choice", label));
     let button = Button::selectable(
         on,
         (
             Atom::custom(glyph, Vec2::splat(16.)),
-            RichText::new(label).color(if on { WHITE } else { MUTED }),
+            RichText::new(label).color(if on || hot { WHITE } else { MUTED }),
         ),
     )
     .min_size(vec2(ui.available_width(), 30.))
@@ -539,6 +544,16 @@ pub(super) fn choice<T: PartialEq>(
             icon,
             15.,
             if lit { WHITE } else { MUTED },
+        );
+    }
+    if on {
+        // A check mark tells the chosen entry from the one under the pointer.
+        lucide(
+            ui.painter(),
+            response.rect.right_center() - vec2(14., 0.),
+            CHECK,
+            14.,
+            WHITE,
         );
     }
     if response.clicked() && !on {
@@ -2119,6 +2134,14 @@ mod tests {
         frame(vec![]);
         let output = frame(vec![]);
         frame(click(text_rect(&output, "Checkpoint").center()));
+        // The chosen entry has a check mark at its end.
+        let output = frame(vec![]);
+        let (check, name) = (
+            text_rect(&output, &CHECK.to_string()),
+            text_rect(&output, "Checkpoint"),
+        );
+        assert!(check.left() > name.right());
+        assert!((check.center().y - name.center().y).abs() < 3.);
         assert_eq!(role, 1);
         assert!(changed);
 
