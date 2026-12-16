@@ -436,8 +436,11 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                 for (shelf, label) in [
                     (Shelf::BuiltIn, "Built-in"),
                     (Shelf::Trees, "Trees"),
+                    (Shelf::Plants, "Plants"),
                     (Shelf::Rocks, "Rocks"),
                     (Shelf::Build, "Build"),
+                    (Shelf::Village, "Village"),
+                    (Shelf::Landmarks, "Landmarks"),
                     (
                         Shelf::Imported,
                         &format!("Imported  {}", ed.level.assets.len()),
@@ -461,12 +464,12 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                         let shelf = ed.shelf;
                         let builtins = PALETTE.into_iter().filter(|kind| match shelf {
                             Shelf::BuiltIn => true,
-                            Shelf::Trees => matches!(
-                                kind,
-                                Kind::Oak | Kind::Pine | Kind::Tree(_) | Kind::DeadTree(_)
-                            ),
+                            Shelf::Trees => kind.is_tree(),
+                            Shelf::Plants => kind.is_plant(),
                             Shelf::Rocks => kind.is_rock(),
                             Shelf::Build => kind.is_camp(),
+                            Shelf::Village => kind.is_village(),
+                            Shelf::Landmarks => kind.is_landmark(),
                             Shelf::Imported => false,
                         });
                         let imports = (0..if shelf == Shelf::Imported {
@@ -502,7 +505,7 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                                 ed.add(kind);
                             }
                         }
-                        if matches!(shelf, Shelf::Trees | Shelf::Rocks | Shelf::Build) {
+                        if shelf != Shelf::BuiltIn && shelf != Shelf::Imported {
                             return;
                         }
                         let (r, resp) = ui.allocate_exact_size(vec2(width, 87.), Sense::click());
@@ -776,6 +779,64 @@ fn construction(ui: &mut Ui, obj: &mut Object) {
         Kind::Campfire => {
             ui.checkbox(&mut b.lit, "Lit")
                 .on_hover_text("Campfires go out in water.");
+        }
+        Kind::StoneWall | Kind::BrickWall => {
+            ui.checkbox(&mut b.low, "Garden wall")
+                .on_hover_text("A low wall with coping and capped piers.");
+            if !b.low {
+                ui.checkbox(&mut b.windows, "Windows").on_hover_text(
+                    "A shuttered window in every bay. Add a window box under each sill.",
+                );
+            }
+        }
+        Kind::Stairs => {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut b.left, "Left wall");
+                ui.checkbox(&mut b.right, "Right wall");
+            })
+            .response
+            .on_hover_text("Turn off the side walls where stairs meet a wall or another flight.");
+        }
+        Kind::Bench => {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut b.left, "Left arm");
+                ui.checkbox(&mut b.right, "Right arm");
+            });
+        }
+        Kind::Table => {
+            ui.checkbox(&mut b.dressed, "Table setting");
+            if b.dressed {
+                ui.checkbox(&mut b.lit, "Candles lit");
+            }
+        }
+        Kind::MarketStall => {
+            ui.checkbox(&mut b.dressed, "Produce");
+        }
+        Kind::Cart => {
+            ui.checkbox(&mut b.dressed, "Cargo");
+        }
+        Kind::Crops => {
+            object_choice(
+                ui,
+                "Crop",
+                &mut b.crop,
+                &[
+                    crate::camp::Crop::Wheat,
+                    crate::camp::Crop::Cabbage,
+                    crate::camp::Crop::Carrot,
+                ],
+            );
+            number(ui, "Depth", &mut b.depth, 1.0..=12., 0.05);
+            if b.crop != crate::camp::Crop::Wheat {
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut b.left, "Left edge");
+                    ui.checkbox(&mut b.right, "Right edge");
+                });
+            }
+        }
+        kind if kind.lights() => {
+            ui.checkbox(&mut b.lit, "Lit")
+                .on_hover_text("Lit lamps glow and warm nearby surfaces.");
         }
         _ => (),
     }
@@ -1088,7 +1149,7 @@ fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
                             right(ui, |ui| {
                                 if ui.button("Reset").clicked() {
                                     obj.position = Object::new(obj.kind,bevy::math::Vec2::ZERO).position;
-                                    if obj.kind.is_camp() { obj.build=Default::default(); obj.extensions=0; }
+                                    if obj.kind.grounded() { obj.build=Default::default(); obj.extensions=0; }
                                     obj.yaw = 0.;
                                     obj.scale = 1.;
                                     obj.settings.height = 1.;

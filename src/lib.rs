@@ -2,6 +2,7 @@ mod camp;
 mod editor;
 mod files;
 mod forest;
+mod garden;
 mod geometry;
 mod gizmo;
 mod icons;
@@ -21,6 +22,7 @@ mod terrain;
 mod tests;
 mod ui;
 mod viewport;
+mod village;
 
 use bevy::{
     prelude::*,

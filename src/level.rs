@@ -59,10 +59,37 @@ pub enum Kind {
     Campfire,
     CampLog,
     Firewood,
+    Pillar,
+    Statue,
+    Shrine,
+    Windmill,
+    Gravestone,
+    StoneWall,
+    BrickWall,
+    Stairs,
+    WindowBox,
+    Well,
+    Bench,
+    Table,
+    Barrel,
+    Crate,
+    Lantern,
+    StreetLamp,
+    MarketStall,
+    Cart,
+    TallGrass,
+    Fern,
+    Sunflower,
+    Pumpkin,
+    Crops,
+    Cactus,
+    Palm,
+    AutumnTree,
+    BlossomTree,
     Imported(usize),
 }
 
-pub const PALETTE: [Kind; 40] = [
+pub const PALETTE: [Kind; 67] = [
     Kind::Traveler,
     Kind::Oak,
     Kind::Pine,
@@ -103,13 +130,51 @@ pub const PALETTE: [Kind; 40] = [
     Kind::Campfire,
     Kind::CampLog,
     Kind::Firewood,
+    Kind::Pillar,
+    Kind::Statue,
+    Kind::Shrine,
+    Kind::Windmill,
+    Kind::Gravestone,
+    Kind::StoneWall,
+    Kind::BrickWall,
+    Kind::Stairs,
+    Kind::WindowBox,
+    Kind::Well,
+    Kind::Bench,
+    Kind::Table,
+    Kind::Barrel,
+    Kind::Crate,
+    Kind::Lantern,
+    Kind::StreetLamp,
+    Kind::MarketStall,
+    Kind::Cart,
+    Kind::TallGrass,
+    Kind::Fern,
+    Kind::Sunflower,
+    Kind::Pumpkin,
+    Kind::Crops,
+    Kind::Cactus,
+    Kind::Palm,
+    Kind::AutumnTree,
+    Kind::BlossomTree,
 ];
 
 impl Kind {
     pub fn modular(self) -> bool {
         matches!(
             self,
-            Self::Wall | Self::WindowWall | Self::Roof | Self::Fence
+            Self::Wall
+                | Self::WindowWall
+                | Self::Roof
+                | Self::Fence
+                | Self::StoneWall
+                | Self::BrickWall
+                | Self::Stairs
+                | Self::WindowBox
+                | Self::Bench
+                | Self::Table
+                | Self::MarketStall
+                | Self::Crops
         )
     }
 
@@ -118,11 +183,89 @@ impl Kind {
     }
 
     pub fn is_camp(self) -> bool {
-        self.building()
-            || matches!(
-                self,
-                Self::Tent | Self::Campfire | Self::CampLog | Self::Firewood
-            )
+        matches!(
+            self,
+            Self::Wall
+                | Self::WindowWall
+                | Self::Door
+                | Self::Roof
+                | Self::Fence
+                | Self::Tent
+                | Self::Campfire
+                | Self::CampLog
+                | Self::Firewood
+        )
+    }
+
+    pub fn is_village(self) -> bool {
+        matches!(
+            self,
+            Self::StoneWall
+                | Self::BrickWall
+                | Self::Stairs
+                | Self::WindowBox
+                | Self::Well
+                | Self::Bench
+                | Self::Table
+                | Self::Barrel
+                | Self::Crate
+                | Self::Lantern
+                | Self::StreetLamp
+                | Self::MarketStall
+                | Self::Cart
+        )
+    }
+
+    pub fn is_landmark(self) -> bool {
+        matches!(
+            self,
+            Self::Pillar | Self::Statue | Self::Shrine | Self::Windmill | Self::Gravestone
+        )
+    }
+
+    pub fn is_tree(self) -> bool {
+        matches!(
+            self,
+            Self::Oak
+                | Self::Pine
+                | Self::Tree(_)
+                | Self::DeadTree(_)
+                | Self::Palm
+                | Self::AutumnTree
+                | Self::BlossomTree
+        )
+    }
+
+    pub fn is_plant(self) -> bool {
+        matches!(
+            self,
+            Self::Mushroom
+                | Self::Cattails
+                | Self::Lavender
+                | Self::BerryBush
+                | Self::TallGrass
+                | Self::Fern
+                | Self::Sunflower
+                | Self::Pumpkin
+                | Self::Crops
+                | Self::Cactus
+        )
+    }
+
+    /// Scenery that is refitted to painted ground, water, sand and snow.
+    pub fn grounded(self) -> bool {
+        self.is_camp()
+            || self.is_village()
+            || self.is_landmark()
+            || matches!(self, Self::Pumpkin | Self::Crops)
+    }
+
+    /// Objects with a Lit setting. Lamps light their surroundings like fires.
+    pub fn lights(self) -> bool {
+        matches!(
+            self,
+            Self::Campfire | Self::Lantern | Self::StreetLamp | Self::Shrine
+        )
     }
 
     pub fn is_rock(self) -> bool {
@@ -179,6 +322,33 @@ impl Kind {
             Self::Campfire => "Campfire",
             Self::CampLog => "Camp log",
             Self::Firewood => "Firewood",
+            Self::Pillar => "Ruined pillar",
+            Self::Statue => "Statue",
+            Self::Shrine => "Shrine",
+            Self::Windmill => "Windmill",
+            Self::Gravestone => "Gravestone",
+            Self::StoneWall => "Stone wall",
+            Self::BrickWall => "Brick wall",
+            Self::Stairs => "Stairs",
+            Self::WindowBox => "Window box",
+            Self::Well => "Well",
+            Self::Bench => "Bench",
+            Self::Table => "Table",
+            Self::Barrel => "Barrel",
+            Self::Crate => "Crate",
+            Self::Lantern => "Lantern",
+            Self::StreetLamp => "Street lamp",
+            Self::MarketStall => "Market stall",
+            Self::Cart => "Cart",
+            Self::TallGrass => "Tall grass",
+            Self::Fern => "Fern",
+            Self::Sunflower => "Sunflower",
+            Self::Pumpkin => "Pumpkin",
+            Self::Crops => "Crops",
+            Self::Cactus => "Cactus",
+            Self::Palm => "Palm",
+            Self::AutumnTree => "Autumn tree",
+            Self::BlossomTree => "Blossom tree",
             Self::Imported(_) => "Imported",
         }
     }
@@ -226,6 +396,33 @@ impl Kind {
             Self::Campfire => vec3(0.74, 1.25, 0.74),
             Self::CampLog => vec3(1., 0.52, 0.26),
             Self::Firewood => vec3(0.64, 0.59, 0.43),
+            Self::Pillar
+            | Self::Statue
+            | Self::Shrine
+            | Self::Windmill
+            | Self::Gravestone
+            | Self::StoneWall
+            | Self::BrickWall
+            | Self::Stairs
+            | Self::WindowBox
+            | Self::Well
+            | Self::Bench
+            | Self::Table
+            | Self::Barrel
+            | Self::Crate
+            | Self::Lantern
+            | Self::StreetLamp
+            | Self::MarketStall
+            | Self::Cart
+            | Self::TallGrass
+            | Self::Fern
+            | Self::Sunflower
+            | Self::Pumpkin
+            | Self::Crops
+            | Self::Cactus
+            | Self::Palm
+            | Self::AutumnTree
+            | Self::BlossomTree => crate::village::bounds(self),
             Self::Imported(i) => level.assets[i].bounds,
         }
     }
@@ -359,7 +556,7 @@ impl Object {
             Kind::Campfire => 0.61,
             Kind::CampLog => 0.24,
             Kind::Firewood => 0.4,
-            _ => 0.,
+            kind => crate::village::radius(kind),
         };
         let role = match kind {
             Kind::Traveler => Role::Player,
@@ -432,6 +629,7 @@ impl Object {
             k if k.building() => self.half_span(),
             Kind::CampLog => 0.79,
             Kind::Firewood => 0.25,
+            Kind::Cart => crate::village::CART_REACH,
             _ => self.extra_half(),
         }
     }
@@ -451,8 +649,10 @@ impl Object {
         if self.role != Role::Scenery || !self.visible {
             return None;
         }
-        let q = self.local(p).abs();
+        let local = self.local(p);
+        let q = local.abs();
         let h = match self.kind {
+            Kind::Stairs => crate::village::stair_height(local, self.half_span())?,
             Kind::Bridge if q.x < 2.4 + self.extra_half() && q.y < 0.86 => {
                 land::bridge_height(q.x * 2.4 / (2.4 + self.extra_half()) + 6.2)
             }
@@ -648,7 +848,7 @@ impl Level {
                 return Err("Object script exceeds 64 KiB".into());
             }
             if o.extensions > 12
-                || (o.kind.is_camp() && !o.kind.modular() && o.extensions != 0)
+                || (o.kind.grounded() && !o.kind.modular() && o.extensions != 0)
                 || matches!(o.kind,Kind::Imported(i) if i>=self.assets.len())
                 || o.name.len() > 512
                 || !(0.05..=10.).contains(&o.scale)
@@ -730,6 +930,9 @@ impl SpatialGrid {
             }
             if o.kind == Kind::Door {
                 radius = radius.max(1.25);
+            }
+            if o.kind == Kind::Stairs {
+                radius = radius.max(crate::village::STAIR_RUN * o.scale);
             }
             if o.kind == Kind::Bridge {
                 radius = radius.max(2.56 * o.scale);
@@ -1034,7 +1237,7 @@ impl Play {
             if self.hidden[i] || o.role != Role::Scenery {
                 return false;
             }
-            let anchor = if o.kind.is_rock() || o.kind.is_camp() {
+            let anchor = if o.kind.is_rock() || o.kind.grounded() {
                 let q = o.local(to);
                 let x = q.x.clamp(-o.contact_half(), o.contact_half());
                 o.pos() + Vec2::from_angle(-o.yaw.to_radians()) * (x * o.scale)

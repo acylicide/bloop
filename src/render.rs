@@ -76,6 +76,14 @@ impl Clearings {
             Kind::CampLog => vec2(1.05, 0.28),
             Kind::Firewood => vec2(0.66, 0.41),
             Kind::Door => vec2(o.half_span(), 0.38),
+            Kind::Stairs => vec2(o.half_span() + 0.3, crate::village::STAIR_RUN * 0.5 + 0.04),
+            Kind::Crops => vec2(o.half_span(), o.build.depth * 0.5),
+            Kind::MarketStall => vec2(o.half_span(), 0.7),
+            Kind::Well => Vec2::splat(0.84),
+            Kind::Windmill => Vec2::splat(1.4),
+            Kind::Shrine => vec2(0.66, 0.56),
+            Kind::Statue => Vec2::splat(0.72),
+            Kind::Pillar => Vec2::splat(0.5),
             _ => return,
         } * o.scale;
         let size = vec2(256., 192.);
@@ -484,7 +492,7 @@ fn sync_scene(
     for (i, obj) in level.objects.iter().enumerate() {
         let placement = if obj.kind.is_rock() && obj.role == Role::Scenery {
             Some(Placement::Rock(obj.into()))
-        } else if obj.kind.is_camp() {
+        } else if obj.kind.grounded() {
             Some(Placement::Camp(obj.into(), obj.role == Role::Scenery))
         } else {
             None
@@ -571,7 +579,10 @@ fn sync_scene(
                 }
             }
         }
-        if visible && obj.role == Role::Scenery && obj.kind.is_camp() && obj.position[1].abs() < 0.1
+        if visible
+            && obj.role == Role::Scenery
+            && obj.kind.grounded()
+            && obj.position[1].abs() < 0.1
         {
             lib.clearings.stamp(obj);
         }
@@ -585,6 +596,14 @@ fn sync_scene(
                     (tf.translation + Vec3::Y * tf.scale.y * 0.52).extend(obj.scale);
                 fire_count += 1;
             }
+        }
+        if visible
+            && obj.build.lit
+            && fire_count < lib.fires.len()
+            && let Some((source, reach)) = crate::village::light(obj.kind)
+        {
+            lib.fires[fire_count] = tf.transform_point(source).extend(obj.scale * reach);
+            fire_count += 1;
         }
         let vis = if visible {
             Visibility::Inherited

@@ -48,8 +48,11 @@ impl Selection {
 pub enum Shelf {
     BuiltIn,
     Trees,
+    Plants,
     Rocks,
     Build,
+    Village,
+    Landmarks,
     Imported,
 }
 

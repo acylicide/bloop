@@ -1683,3 +1683,202 @@ fn roof_edges_and_joined_fence_styles_are_independent() {
     });
     assert!(counts[0] < counts[1] && counts[1] < counts[2]);
 }
+
+const VILLAGE_KIT: [Kind; 27] = [
+    Kind::Pillar,
+    Kind::Statue,
+    Kind::Shrine,
+    Kind::Windmill,
+    Kind::Gravestone,
+    Kind::StoneWall,
+    Kind::BrickWall,
+    Kind::Stairs,
+    Kind::WindowBox,
+    Kind::Well,
+    Kind::Bench,
+    Kind::Table,
+    Kind::Barrel,
+    Kind::Crate,
+    Kind::Lantern,
+    Kind::StreetLamp,
+    Kind::MarketStall,
+    Kind::Cart,
+    Kind::TallGrass,
+    Kind::Fern,
+    Kind::Sunflower,
+    Kind::Pumpkin,
+    Kind::Crops,
+    Kind::Cactus,
+    Kind::Palm,
+    Kind::AutumnTree,
+    Kind::BlossomTree,
+];
+
+fn shading(mesh: &Mesh) -> &[[f32; 2]] {
+    let Some(VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
+        panic!()
+    };
+    uv
+}
+
+#[test]
+fn village_and_garden_kits_sit_on_one_shelf_and_fit_their_bounds() {
+    let mut scene = Level::empty();
+    for kind in PALETTE {
+        let shelves = [
+            kind.is_tree(),
+            kind.is_plant(),
+            kind.is_rock(),
+            kind.is_camp(),
+            kind.is_village(),
+            kind.is_landmark(),
+        ];
+        let count = shelves.iter().filter(|&&s| s).count();
+        assert!(count <= 1, "{kind:?}");
+        if VILLAGE_KIT.contains(&kind) {
+            assert_eq!(count, 1, "{kind:?}");
+        }
+    }
+    for kind in VILLAGE_KIT {
+        assert!(PALETTE.contains(&kind) && !kind.label().is_empty());
+        let mesh = props::mesh(kind, Effect::default(), 0);
+        let p = mesh_positions(&mesh);
+        assert!(p.len() > 24 && p.iter().flatten().all(|v| v.is_finite()));
+        let size = p
+            .iter()
+            .map(|&[x, y, z]| vec3(x.abs(), y, z.abs()))
+            .fold(Vec3::ZERO, Vec3::max);
+        let bounds = kind.bounds(&scene);
+        // Picking boxes hug the model: nothing pokes out and little is empty.
+        assert!(size.cmple(bounds + 0.02).all(), "{kind:?} {size} {bounds}");
+        assert!(size.cmpge(bounds * 0.75).all(), "{kind:?} {size} {bounds}");
+        let mut o = Object::new(kind, Vec2::ZERO);
+        o.build.windows = kind == Kind::BrickWall;
+        o.build.low = kind == Kind::StoneWall;
+        o.build.dressed = kind != Kind::Table;
+        o.build.crop = camp::Crop::Carrot;
+        scene.objects.push(o);
+    }
+    scene.validate().unwrap();
+    let decoded: Level = serde_json::from_slice(&serde_json::to_vec(&scene).unwrap()).unwrap();
+    assert_eq!(decoded, scene);
+}
+
+#[test]
+fn stairs_climb_one_tread_at_a_time_and_block_their_sides() {
+    use village::{STAIR_RISE, STAIR_RUN, STAIR_STEPS, STAIR_TREAD};
+    let front = STAIR_RUN * 0.5;
+    let heights: Vec<f32> = (0..STAIR_STEPS)
+        .map(|i| {
+            village::stair_height(vec2(0., front - STAIR_TREAD * (i as f32 + 0.5)), 1.).unwrap()
+        })
+        .collect();
+    assert!(
+        heights
+            .windows(2)
+            .all(|w| (w[1] - w[0] - STAIR_RISE).abs() < 1e-5)
+    );
+    assert_eq!(village::stair_height(vec2(1.1, 0.), 1.), None);
+    let mut level = Level::empty();
+    let mut stairs = Object::new(Kind::Stairs, Vec2::ZERO);
+    stairs.extensions = 1;
+    level
+        .objects
+        .extend([Object::new(Kind::Traveler, vec2(0.5, front + 1.)), stairs]);
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, vec2(0., -4.));
+    let top = STAIR_RISE * STAIR_STEPS as f32;
+    assert!((game.floor - top).abs() < 1e-4, "{}", game.floor);
+    assert!(game.pos.y < -front + 0.2);
+    game.walk(&level, vec2(0., 4.));
+    assert_eq!(game.floor, 0.);
+    assert!(game.pos.y > front);
+    level.objects[0].position = [-4., 0., -0.6];
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, vec2(3., 0.));
+    assert_eq!(game.floor, 0.);
+    assert!(game.pos.x < -1.9);
+    // A second flight set on the first one's landing height keeps climbing.
+    let mut upper = level.objects[1].clone();
+    upper.position = [0., top, -STAIR_RUN];
+    level.objects.push(upper);
+    level.objects[0].position = [0.5, 0., front + 1.];
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, vec2(0., -6.));
+    assert!((game.floor - top * 2.).abs() < 1e-4, "{}", game.floor);
+}
+
+#[test]
+fn village_options_lamps_and_painted_surfaces_change_the_model() {
+    use terrain::{Brush, Stroke, Surface};
+    let fit = |o: &Object| {
+        camp::Placement::from(o)
+            .fitted(None, Terrain::Flat)
+            .unwrap_or_else(|| camp::mesh(o.kind, o.extensions))
+    };
+    let peak = |mesh: &Mesh| {
+        mesh_positions(mesh)
+            .iter()
+            .map(|v| v[1])
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    let glazed = |mesh: &Mesh| {
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!()
+        };
+        colors.iter().any(|c| c[2] > c[0] + 0.1)
+    };
+    for kind in [Kind::StoneWall, Kind::BrickWall] {
+        let mut o = Object::new(kind, Vec2::ZERO);
+        let tall = fit(&o);
+        assert!(peak(&tall) > 2.3 && !glazed(&tall), "{kind:?}");
+        o.build.windows = true;
+        assert!(glazed(&fit(&o)), "{kind:?}");
+        o.build.low = true;
+        assert!(peak(&fit(&o)) < 1.4, "{kind:?}");
+    }
+    let mut crops = Object::new(Kind::Crops, Vec2::ZERO);
+    let reach = |mesh: &Mesh| {
+        mesh_positions(mesh)
+            .iter()
+            .map(|v| v[2].abs())
+            .fold(0., f32::max)
+    };
+    let shallow = reach(&fit(&crops));
+    crops.build.depth = 4.;
+    assert!(reach(&fit(&crops)) > shallow + 0.9);
+    let wheat = mesh_positions(&fit(&crops)).len();
+    crops.build.crop = camp::Crop::Cabbage;
+    assert_ne!(mesh_positions(&fit(&crops)).len(), wheat);
+    for kind in PALETTE
+        .into_iter()
+        .filter(|k| k.lights() && *k != Kind::Campfire)
+    {
+        assert!(village::light(kind).is_some(), "{kind:?}");
+        let mut o = Object::new(kind, Vec2::ZERO);
+        assert!(shading(&fit(&o)).iter().any(|&[k, _]| k == geometry::SPARK));
+        o.build.lit = false;
+        assert!(shading(&fit(&o)).iter().all(|&[k, _]| k != geometry::SPARK));
+    }
+    let mut level = Level::empty();
+    let at = Vec2::ZERO;
+    Stroke::new(&level.field, at).apply(&mut level.field, at, Brush::Paint(Surface::Snow), 4., 0.);
+    for kind in VILLAGE_KIT.into_iter().filter(|k| k.grounded()) {
+        let mesh = camp::Placement::from(&Object::new(kind, at))
+            .fitted(Some(&level.field), level.terrain)
+            .unwrap();
+        assert!(
+            mesh_positions(&mesh)
+                .iter()
+                .flatten()
+                .all(|v| v.is_finite())
+        );
+        assert!(
+            shading(&mesh)
+                .iter()
+                .any(|&[k, v]| k <= geometry::WOOD && v == 1.),
+            "{kind:?} keeps no snow"
+        );
+    }
+}

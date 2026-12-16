@@ -6,7 +6,7 @@ use crate::{
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 
-fn branch(m: &mut Batch, path: &[(Vec3, f32)], color: u32) {
+pub fn branch(m: &mut Batch, path: &[(Vec3, f32)], color: u32) {
     for pair in path.windows(2) {
         let ((a, s), (b, t)) = (pair[0], pair[1]);
         m.tube(a, b, [s, t], color, BARK, 9);
@@ -16,16 +16,29 @@ fn branch(m: &mut Batch, path: &[(Vec3, f32)], color: u32) {
 
 // Overlapping crowns use smooth normals for the large clumps. The smaller
 // leaf sprays inherit those normals, so they read as groups even in shade.
-fn crown(m: &mut Batch, r: &mut Rng, p: Vec3, radii: Vec3, col: u32, detail: usize) {
+pub fn crown(m: &mut Batch, r: &mut Rng, p: Vec3, radii: Vec3, col: u32, detail: usize) {
+    crown_of(m, r, p, radii, col, detail, LEAF);
+}
+
+/// A crown in another material, such as blossom petals.
+pub fn crown_of(
+    m: &mut Batch,
+    r: &mut Rng,
+    p: Vec3,
+    radii: Vec3,
+    col: u32,
+    detail: usize,
+    kind: f32,
+) {
     let c = rgb(col);
-    m.ellipsoid(p, radii, c, LEAF, 11, 8);
+    m.ellipsoid(p, radii, c, kind, 11, 8);
     for _ in 0..detail {
         let y = r.range(-0.88, 1.);
         let d = at(Vec2::from_angle(r.unit() * TAU) * (1. - y * y).sqrt(), y);
         let q = p + d * radii * 0.915;
         let s = r.range(0.115, 0.324) * radii;
         let color = c * r.range(0.84, 1.14);
-        m.ellipsoid(q, s, color, LEAF, 6, 4);
+        m.ellipsoid(q, s, color, kind, 6, 4);
         for _ in 0..5 {
             let origin = q + at(r.disc(s.x), r.range(-s.y, s.y));
             let size = r.range(0.088, 0.225);
@@ -36,7 +49,7 @@ fn crown(m: &mut Batch, r: &mut Rng, p: Vec3, radii: Vec3, col: u32, detail: usi
                 [origin - dir, origin + across, origin + dir, origin - across],
                 d,
                 shade,
-                LEAF,
+                kind,
             );
         }
     }

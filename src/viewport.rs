@@ -42,6 +42,12 @@ impl View {
                 size.z = obj.build.depth * 0.5 + obj.build.overhang + 0.08;
                 size.x += obj.build.overhang;
             }
+            if obj.kind == Kind::Crops {
+                size.z = obj.build.depth * 0.5 + 0.05;
+            }
+            if matches!(obj.kind, Kind::StoneWall | Kind::BrickWall) && obj.build.low {
+                size.y = 1.3;
+            }
         }
         size *= obj.scale;
         size.y *= obj.settings.height;
@@ -64,7 +70,7 @@ impl View {
             let dir = World::from_angle(-obj.yaw.to_radians());
             for i in 0..=obj.extensions + 1 {
                 let dx = i as f32 * obj.build.width - obj.half_span();
-                let depth = if obj.kind == Kind::Roof {
+                let depth = if matches!(obj.kind, Kind::Roof | Kind::Crops) {
                     obj.build.depth * 0.5
                 } else {
                     0.
