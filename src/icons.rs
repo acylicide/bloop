@@ -471,6 +471,135 @@ pub const SCREEN_END: char = '\u{e0d1}'; // flag
 pub const GLOBE: char = '\u{e0e8}';
 pub const OBJECT_BOX: char = '\u{e061}'; // box
 
+/// More icons for the panels, with the Lucide name in each comment. Some aren't used yet,
+/// so they are kept in their own module that allows that.
+#[allow(dead_code)]
+mod extra {
+    // Help and status.
+    pub const HELP: char = '\u{e082}'; // circle-question-mark
+    pub const INFO: char = '\u{e0f9}'; // info
+    pub const CHECK: char = '\u{e06c}'; // check
+    pub const CIRCLE_CHECK: char = '\u{e226}'; // circle-check
+    pub const ALERT: char = '\u{e077}'; // circle-alert
+    pub const WARNING: char = '\u{e193}'; // triangle-alert
+    pub const LIGHTBULB: char = '\u{e1c2}'; // lightbulb
+
+    // Small actions.
+    pub const CLOSE: char = '\u{e1b2}'; // x
+    pub const MINUS: char = '\u{e11c}'; // minus
+    pub const MORE: char = '\u{e0b6}'; // ellipsis
+    pub const SEARCH: char = '\u{e151}'; // search
+    pub const SETTINGS: char = '\u{e154}'; // settings
+    pub const REFRESH: char = '\u{e145}'; // refresh-cw
+    pub const CHEVRON_DOWN: char = '\u{e06d}'; // chevron-down
+    pub const CHEVRON_UP: char = '\u{e070}'; // chevron-up
+    pub const CHEVRON_RIGHT: char = '\u{e06f}'; // chevron-right
+    pub const ARROW_UP: char = '\u{e04a}'; // arrow-up
+    pub const ARROW_DOWN: char = '\u{e042}'; // arrow-down
+    pub const ARROW_LEFT: char = '\u{e048}'; // arrow-left
+    pub const ARROW_RIGHT: char = '\u{e049}'; // arrow-right
+    pub const ZOOM_IN: char = '\u{e1b6}'; // zoom-in
+    pub const ZOOM_OUT: char = '\u{e1b7}'; // zoom-out
+    pub const HOME: char = '\u{e0f5}'; // house
+    pub const LOCK: char = '\u{e10b}'; // lock
+    pub const UNLOCK: char = '\u{e10c}'; // lock-open
+
+    // Transform and size.
+    pub const MOVE: char = '\u{e121}'; // move
+    pub const ROTATE: char = '\u{e2ea}'; // rotate-3d
+    pub const ROTATE_CW: char = '\u{e149}'; // rotate-cw
+    pub const SCALE: char = '\u{e2ec}'; // scaling
+    pub const MAXIMIZE: char = '\u{e113}'; // maximize-2
+    pub const RULER: char = '\u{e14b}'; // ruler
+    pub const HEIGHT: char = '\u{e1c7}'; // move-vertical
+    pub const ARROW_UP_DOWN: char = '\u{e381}'; // arrow-up-down
+    pub const ARROW_LEFT_RIGHT: char = '\u{e24a}'; // arrow-left-right
+
+    // Gameplay.
+    pub const FOOTPRINTS: char = '\u{e3bd}'; // footprints
+    pub const ZAP: char = '\u{e1b4}'; // zap
+    pub const TARGET: char = '\u{e180}'; // target
+    pub const RADIUS: char = '\u{e531}'; // radius
+    pub const CIRCLE_DASHED: char = '\u{e4b4}'; // circle-dashed
+    pub const CROSSHAIR: char = '\u{e0ac}'; // crosshair
+    pub const HAND: char = '\u{e1d7}'; // hand
+    pub const MESSAGE: char = '\u{e117}'; // message-square
+    pub const DOOR: char = '\u{e3da}'; // door-open
+    pub const SPARKLES: char = '\u{e416}'; // sparkles
+    pub const SPARKLE: char = '\u{e482}'; // sparkle
+    pub const GEM: char = '\u{e242}'; // gem
+    pub const KEY: char = '\u{e0fd}'; // key
+    pub const HEART: char = '\u{e0f2}'; // heart
+    pub const PERSON: char = '\u{e21e}'; // person-standing
+    pub const PACKAGE: char = '\u{e129}'; // package
+    pub const MAP_PIN: char = '\u{e111}'; // map-pin
+    pub const TIMER: char = '\u{e1e0}'; // timer
+    pub const CLOCK: char = '\u{e087}'; // clock
+    pub const HOURGLASS: char = '\u{e296}'; // hourglass
+
+    // Color and appearance.
+    pub const DROPLET: char = '\u{e0b4}'; // droplet
+    pub const PAINT_BUCKET: char = '\u{e2e6}'; // paint-bucket
+    pub const PIPETTE: char = '\u{e13b}'; // pipette
+    pub const CONTRAST: char = '\u{e09d}'; // contrast
+    pub const BLEND: char = '\u{e5a0}'; // blend
+    pub const FIRE: char = '\u{e0d2}'; // flame
+    pub const LAMP: char = '\u{e2d8}'; // lamp
+
+    // Weather and land.
+    pub const WIND: char = '\u{e1b0}'; // wind
+    pub const RAIN: char = '\u{e08e}'; // cloud-rain
+    pub const SNOWFLAKE: char = '\u{e165}'; // snowflake
+    pub const LIGHTNING: char = '\u{e08c}'; // cloud-lightning
+    pub const FOG: char = '\u{e214}'; // cloud-fog
+    pub const HAZE: char = '\u{e0f0}'; // haze
+    pub const CLOUD: char = '\u{e088}'; // cloud
+    pub const SUNRISE: char = '\u{e179}'; // sunrise
+    pub const SUN_DIM: char = '\u{e299}'; // sun-dim
+    pub const BUG: char = '\u{e20c}'; // bug
+    pub const TREES: char = '\u{e2f5}'; // trees
+    pub const WAVES: char = '\u{e283}'; // waves
+    pub const FLOWER: char = '\u{e2d3}'; // flower
+
+    // Screens and text.
+    pub const TEXT: char = '\u{e198}'; // type
+    pub const FONT_SIZE: char = '\u{e58b}'; // a-large-small
+    pub const TEXT_INPUT: char = '\u{e265}'; // text-cursor-input
+    pub const IMAGE: char = '\u{e0f6}'; // image
+    pub const SQUARE: char = '\u{e167}'; // square
+    pub const CLICK: char = '\u{e120}'; // mouse-pointer-click
+    pub const BRING_FRONT: char = '\u{e4f3}'; // bring-to-front
+    pub const SEND_BACK: char = '\u{e4f7}'; // send-to-back
+    pub const MONITOR: char = '\u{e11d}'; // monitor
+
+    // Sound.
+    pub const MUSIC: char = '\u{e122}'; // music
+    pub const LIST_MUSIC: char = '\u{e2e0}'; // list-music
+    pub const PLAY: char = '\u{e13c}'; // play
+    pub const STOP: char = '\u{e167}'; // square
+    pub const PAUSE: char = '\u{e12e}'; // pause
+    pub const UPLOAD: char = '\u{e19e}'; // upload
+    pub const FILE_AUDIO: char = '\u{e30e}'; // file-audio
+    pub const REPEAT: char = '\u{e146}'; // repeat
+    pub const BELL: char = '\u{e059}'; // bell
+    pub const MUTE: char = '\u{e1ac}'; // volume-x
+    pub const AUDIO_LINES: char = '\u{e55e}'; // audio-lines
+    pub const WAVEFORM: char = '\u{e55f}'; // audio-waveform
+    pub const HEADPHONES: char = '\u{e0f1}'; // headphones
+
+    // Scripts.
+    pub const BOOK: char = '\u{e05f}'; // book-open
+    pub const WAND: char = '\u{e35b}'; // wand-sparkles
+    pub const TERMINAL: char = '\u{e181}'; // terminal
+    pub const SCROLL_TEXT: char = '\u{e463}'; // scroll-text
+    pub const BRACES: char = '\u{e36e}'; // braces
+    pub const FILE_CODE: char = '\u{e0c3}'; // file-code
+    pub const KEYBOARD: char = '\u{e284}'; // keyboard
+}
+// Allowed like the module, so the list may hold icons that no panel uses yet.
+#[allow(unused_imports)]
+pub use extra::*;
+
 pub fn lucide(p: &Painter, center: Pos2, icon: char, size: f32, color: Color32) {
     let font = FontId::new(size, FontFamily::Name(LUCIDE.into()));
     p.text(center, Align2::CENTER_CENTER, icon, font, color);
@@ -532,4 +661,41 @@ pub fn logo(ui: &mut Ui) {
             texture
         });
     ui.add(Image::new((texture.id(), Vec2::splat(28.))).corner_radius(7));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_is_in_the_font() {
+        let mut fonts = FontDefinitions::default();
+        fonts.font_data.insert(
+            LUCIDE.into(),
+            FontData::from_static(include_bytes!("../assets/fonts/Lucide.ttf")).into(),
+        );
+        fonts
+            .families
+            .insert(FontFamily::Name(LUCIDE.into()), vec![LUCIDE.into()]);
+        let ctx = Context::default();
+        ctx.set_fonts(fonts);
+        let _ = ctx.run(RawInput::default(), |_| {});
+        // Every code point written in this file, so a new constant can't miss its glyph.
+        let icons = include_str!("icons.rs")
+            .split("'\\u{")
+            .skip(1)
+            .map(|s| u32::from_str_radix(&s[..s.find('}').unwrap()], 16).unwrap())
+            .collect::<Vec<_>>();
+        assert!(icons.len() > 140, "{}", icons.len());
+        let font = FontId::new(16., FontFamily::Name(LUCIDE.into()));
+        ctx.fonts_mut(|f| {
+            for code in icons {
+                let c = char::from_u32(code).unwrap();
+                assert!(
+                    f.has_glyph(&font, c),
+                    "U+{code:X} is missing from Lucide.ttf"
+                );
+            }
+        });
+    }
 }
