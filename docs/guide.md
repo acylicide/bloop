@@ -50,16 +50,16 @@ Copy the received code and choose **File → Paste level code**. The design open
 
 ## Edit terrain
 
-1. Open a level or pick a starting place. For an open map, choose **File → New level…**, pick **Empty meadow** and choose the **Flat** picture under **Environment**.
-2. Select **Terrain** above the scene. Drag **Raise** or **Lower** to shape hills and valleys. Adjust **Brush radius** and **Height per stroke**. Repeated strokes build up to three units above or below the starting height. **Flatten** returns the brush area to zero.
+1. Open a level or pick a starting place. For an open map, choose **File → New level…**, pick **Empty meadow** and choose the **Flat** picture on the **Land** tab of **Properties**.
+2. Select **Terrain** above the scene. **Properties** opens on its **Brushes** tab. Drag **Raise** or **Lower** to shape hills and valleys. Adjust **Brush radius** and **Height per stroke**. Repeated strokes build up to three units above or below the starting height. **Flatten** returns the brush area to zero.
 3. Paint **Grass**, **Dirt**, **Sand**, **Snow**, **Ice** or **Water**. **Ground** removes a surface. Water levels its banks at zero and blocks movement. To cross, place a bridge or paint a strip of **Ice** from bank to bank. **Undo** reverts a whole stroke.
 4. Choose **Select** to work with objects. Their Y values are offsets from the ground. Add **Particles** from the library, then choose **Fireflies**, **Petals** or **Rain** under **Effect**. Move and scale the emitter like any other object.
 
 Grass grows in varied tufts with wildflower patches. Sand picks up small stones. Dirt makes brown, speckled paths. Ice has pale cracks and streaks of reflected sky. Both follow the terrain and allow normal walking. Wider streams and ponds gain reeds, rocks and lily pads. These details come from the brush strokes, so you can repaint or erase them without managing extra objects. Scenery bridges keep the crossing clear.
 
-Use **Terrain size** in the Terrain panel or under **Environment** to set **Width** (12–64 units along X) and **Depth** (12–48 units along Z). Click **Resize terrain** to apply both values. Choose **Fit** to center the map and see the full extent. The default 28 × 19 grid has quarter-unit cells and playable limits of ±13.6 on X and ±9.3 on Z. Each edge keeps a small margin. Growing the map adds space around the center without moving objects or stretching brush strokes. Shrinking crops the outside of the canvas and is blocked if an object would be left outside. **Undo** restores the previous size and paint.
+Use **Terrain size** on the **Land** tab of **Properties** to set **Width** (12–64 units along X) and **Depth** (12–48 units along Z). Click **Resize terrain** to apply both values. Choose **Fit** to center the map and see the full extent. The default 28 × 19 grid has quarter-unit cells and playable limits of ±13.6 on X and ±9.3 on Z. Each edge keeps a small margin. Growing the map adds space around the center without moving objects or stretching brush strokes. Shrinking crops the outside of the canvas and is blocked if an object would be left outside. **Undo** restores the previous size and paint.
 
-**Terrain** edits the current preset in place. Choose **Flat**, **Creek**, **Meadow** or **Studio** under **Environment**. Switching presets keeps your brush strokes and placed objects. To fill in part of the creek, paint **Ground** over the water before sculpting there.
+**Terrain** edits the current preset in place. Choose **Flat**, **Creek**, **Meadow** or **Studio** on the **Land** tab. Switching presets keeps your brush strokes and placed objects. To fill in part of the creek, paint **Ground** over the water before sculpting there.
 
 ## Trees, plants and rocks
 
@@ -99,7 +99,7 @@ Stone and brick walls follow the ground post by post and fill the gap under thei
 
 ## Weather, waterfalls and crossings
 
-Use **Environment** to mix rain, snowfall and fog. Wind changes the drift of rain, flakes and mist. Storm increases rainfall and gusts. **Lightning** controls storm flash strength. Set it to zero to disable flashes. Snowfall dusts surfaces visually. The **Snow** brush adds depth and records the last 32 footfalls during play.
+Use the **Weather** tab of **Properties** to pick the time of day and mix rain, snowfall and fog. Wind changes the drift of rain, flakes and mist. Storm increases rainfall and gusts. **Lightning** controls storm flash strength. Set it to zero to disable flashes. Snowfall dusts surfaces visually. The **Snow** brush adds depth and records the last 32 footfalls during play.
 
 Place a **Waterfall** as scenery at Y = 0. Its pool forms in front of the cliff and joins nearby water that overlaps the basin. Rotate and scale the object to aim the flow. Move, hide or remove it to reveal the original brush strokes. The pool blocks movement like painted water.
 
@@ -155,7 +155,7 @@ Checkpoints restore the player, collected pickups, door states and movement, tin
 
 ## Customize an object without scripting
 
-Select one object and open **Properties**. Drag a number to adjust it or click to type. Hover over a control for a tip. **Reset** affects only its section, and **Undo** reverts an edit.
+Select one object and open **Properties**. Its first tab shows the object, and **Land** and **Weather** hold the level's ground and sky. With nothing selected, the first tab is **Level**, with the level name and pixel size. Drag a number to adjust it or click to type. Hover over a control for a tip. **Reset** affects only its section, and **Undo** reverts an edit.
 
 - **Transform** has a **Height ×** multiplier. Try 2 on a block to make it twice as tall while keeping the same footprint. A bridge's walking surface follows its new height.
 - **Appearance** lets you tint built-in objects, imported models and sprites. White restores the original colors. Turn off **Cast shadow** for objects such as floating markers. Particles never cast shadows. Set **Effect speed** to 0% to pause them or 200% to double their speed.

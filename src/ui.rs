@@ -885,8 +885,9 @@ fn number(
     ui.horizontal(|ui| {
         ui.colored_label(MUTED, label);
         right(ui, |ui| {
-            ui.add_sized(
-                [98., 26.],
+            value_box(
+                ui,
+                vec2(110., BOX),
                 DragValue::new(value)
                     .speed(speed)
                     .range(range)
@@ -1297,29 +1298,50 @@ fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
         .frame(bar(PANEL, 15, 12))
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 5.;
+            ui.horizontal(|ui| {
+                title(ui, "Properties");
+                right(ui, |ui| {
+                    if !panels.pinned {
+                        panels.properties = close_button(ui, "Properties", "Ctrl+3");
+                    }
+                    if (ed.brush.is_some() || !ed.selected.ids.is_empty())
+                        && ui.button("Level")
+                            .on_hover_text("Show level settings")
+                            .clicked()
+                    {
+                        ed.selected.set(None);
+                        ed.brush = None;
+                    }
+                });
+            });
+            // Split the panel into pages, so each shows only a few controls.
+            let main = if ed.brush.is_some() {
+                "Brushes"
+            } else if ed.selected.ids.len() > 1 {
+                "Selection"
+            } else if ed.selected.only().is_some() {
+                "Object"
+            } else {
+                "Level"
+            };
+            let page = pages(
+                ui,
+                main,
+                (ed.brush.is_some(), ed.selected.only(), ed.selected.ids.len()),
+            );
+            ui.add_space(6.);
             ScrollArea::vertical()
-                .id_salt(("props", ed.selected.only()))
+                .id_salt(("props", ed.selected.only(), page))
                 .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        title(ui, "Properties");
-                        right(ui, |ui| {
-                            if !panels.pinned {
-                                panels.properties = close_button(ui, "Properties", "Ctrl+3");
-                            }
-                            if (ed.brush.is_some() || !ed.selected.ids.is_empty())
-                                && ui.button("Level")
-                                    .on_hover_text("Show level settings")
-                                    .clicked()
-                            {
-                                ed.selected.set(None);
-                                ed.brush = None;
-                            }
-                        });
-                    });
+                .show(ui, |ui| match page {
+                Page::Land => {
+                    terrain_choice(ui, &mut ed.level.terrain);
+                    ui.add_space(8.);
+                    terrain_size(ui, ed);
+                }
+                Page::Weather => weather(ui, ed),
+                Page::Main => {
                     if ed.brush.is_some() {
-                        terrain_size(ui, ed);
-                        ui.add_space(4.);
                         highlight = brush_panel(ui, ed);
                     } else if ed.selected.ids.len() > 1 {
                         ui.heading(format!("{} objects", ed.selected.ids.len()));
@@ -1344,7 +1366,10 @@ fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
                             icon(ui.painter(), r.center(), obj.kind, 2.);
                             let mut name = TextEdit::singleline(&mut obj.name)
                                 .char_limit(110)
-                                .margin(Margin::symmetric(8, 7))
+                                .font(FontId::proportional(
+                                    TextStyle::Body.resolve(ui.style()).size + 1.,
+                                ))
+                                .margin(Margin::symmetric(10, 8))
                                 .desired_width(f32::INFINITY)
                                 .show(ui);
                             if std::mem::take(&mut ed.rename) {
@@ -1374,8 +1399,9 @@ fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
                         ui.horizontal(|ui| {
                             for (axis, value) in ["X", "Y", "Z"].into_iter().zip(&mut obj.position)
                             {
-                                ui.add_sized(
-                                    [width, 27.],
+                                value_box(
+                                    ui,
+                                    vec2(width, BOX),
                                     DragValue::new(value)
                                         .speed(0.05)
                                         .range(-1000.0..=1000.)
@@ -1423,84 +1449,208 @@ fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
                         if script { ed.edit_object_script(); }
                         object_actions(ui, ed);
                     } else {
-                        ui.label(RichText::new("Level name").color(MUTED));
+                        ui.colored_label(MUTED, "Level name");
                         ui.add(
                             TextEdit::singleline(&mut ed.level.name)
                                 .char_limit(110)
+                                .font(FontId::proportional(
+                                    TextStyle::Body.resolve(ui.style()).size + 1.,
+                                ))
+                                .margin(Margin::symmetric(10, 8))
                                 .desired_width(f32::INFINITY),
                         );
-                    }
-                    ui.add_space(5.);
-                    ui.add_space(4.);
-                    ui.add_space(3.);
-                    title(ui, "Environment");
-                    terrain_choice(ui, &mut ed.level.terrain);
-                    if ed.brush.is_none() { terrain_size(ui, ed); }
-                    ui.horizontal(|ui| {
-                        for t in [Light::Day, Light::Sunset, Light::Night] {
-                            if tab(ui, &format!("{t:?}"), ed.level.light == t) {
-                                ed.level.light = t;
-                            }
-                        }
-                    });
-                    for (name, value) in [
-                        ("Sun rays", &mut ed.level.beams),
-                        ("Wind", &mut ed.level.wind),
-                        ("Rain", &mut ed.level.rain),
-                        ("Snowfall", &mut ed.level.snowfall),
-                        ("Storm", &mut ed.level.storm),
-                        ("Lightning", &mut ed.level.lightning),
-                        ("Fog", &mut ed.level.fog),
-                        ("Haze", &mut ed.level.haze),
-                    ] {
+                        ui.add_space(8.);
                         ui.horizontal(|ui| {
-                            ui.colored_label(MUTED, name);
+                            ui.colored_label(MUTED, "Pixel size");
                             right(ui, |ui| {
-                                ui.spacing_mut().slider_width = 96.;
-                                // Keep loaded precision until the user actually edits a slider.
-                                let slider = ui.add(Slider::new(value, 0.0..=2.)
-                                    .clamping(SliderClamping::Edits).fixed_decimals(1));
-                                match name {
-                                    "Storm" => { slider.on_hover_text("Adds storm clouds, gusts and heavier rain."); }
-                                    "Lightning" => { slider.on_hover_text("Flash strength during storms. Set to zero to disable flashes."); }
-                                    _ => {}
-                                }
+                                ComboBox::from_id_salt("pixel")
+                                    .width(110.)
+                                    .selected_text(format!("{}×", ed.pixel_size))
+                                    .show_ui(ui, |ui| {
+                                        for size in 1..=5 {
+                                            ui.selectable_value(
+                                                &mut ed.pixel_size,
+                                                size,
+                                                format!("{size}×"),
+                                            );
+                                        }
+                                    });
                             });
                         });
+                        ui.add_space(8.);
+                        ui.colored_label(
+                            MUTED,
+                            "Land has the ground type and size. Weather has the sky, rain and fireflies.",
+                        );
                     }
-                    ui.checkbox(&mut ed.level.fireflies, "Fireflies");
-                    ui.add_enabled_ui(ed.level.fireflies, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.colored_label(MUTED, "Amount");
-                            right(ui, |ui| {
-                                ui.spacing_mut().slider_width = 96.;
-                                ui.add(
-                                    Slider::new(&mut ed.level.firefly_amount, 0..=200).suffix("%"),
-                                );
-                            });
-                        });
-                    });
-                    ui.add_space(4.);
-                    ui.horizontal(|ui| {
-                        ui.colored_label(MUTED, "Pixel size");
-                        right(ui, |ui| {
-                            ComboBox::from_id_salt("pixel")
-                                .width(94.)
-                                .selected_text(format!("{}×", ed.pixel_size))
-                                .show_ui(ui, |ui| {
-                                    for size in 1..=5 {
-                                        ui.selectable_value(
-                                            &mut ed.pixel_size,
-                                            size,
-                                            format!("{size}×"),
-                                        );
-                                    }
-                                });
-                        });
-                    });
-                });
+                }
+            });
         });
     highlight
+}
+
+/// The Properties pages: the selection, brushes or level first, then land and weather.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+enum Page {
+    #[default]
+    Main,
+    Land,
+    Weather,
+}
+
+/// Draws the page tabs. A new selection or tool goes back to the first page.
+fn pages(ui: &mut Ui, main: &str, context: impl std::hash::Hash) -> Page {
+    let id = Id::new("properties_page");
+    let key = Id::new(context);
+    let mut page = ui
+        .data(|d| d.get_temp::<(Page, Id)>(id))
+        .filter(|&(_, seen)| seen == key)
+        .map_or(Page::Main, |(page, _)| page);
+    let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.), Sense::hover());
+    ui.painter().rect_filled(track, 13, FIELD);
+    let inner = track.shrink(3.);
+    let gap = 3.;
+    let width = (inner.width() - gap * 2.) / 3.;
+    let font = FontId::proportional(TextStyle::Body.resolve(ui.style()).size + 1.);
+    for (i, (label, choice)) in [
+        (main, Page::Main),
+        ("Land", Page::Land),
+        ("Weather", Page::Weather),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = Rect::from_min_size(
+            inner.min + vec2(i as f32 * (width + gap), 0.),
+            vec2(width, inner.height()),
+        );
+        let response = ui.interact(r, id.with(i), Sense::click());
+        let on = page == choice;
+        let p = ui.painter();
+        if on {
+            p.rect_filled(r, 10, WHITE);
+        } else if response.hovered() {
+            p.rect_filled(r, 10, CONTROL);
+        }
+        p.text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            label,
+            font.clone(),
+            if on {
+                FIELD
+            } else if response.hovered() {
+                WHITE
+            } else {
+                MUTED
+            },
+        );
+        response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, label));
+        if response.clicked() {
+            page = choice;
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id, (page, key)));
+    page
+}
+
+/// Light, weather and fireflies.
+fn weather(ui: &mut Ui, ed: &mut Editor) {
+    ui.colored_label(MUTED, "Time of day");
+    ui.horizontal(|ui| {
+        for t in [Light::Day, Light::Sunset, Light::Night] {
+            if tab(ui, &format!("{t:?}"), ed.level.light == t) {
+                ed.level.light = t;
+            }
+        }
+    });
+    ui.add_space(8.);
+    for (name, value, tip) in [
+        ("Sun rays", &mut ed.level.beams, ""),
+        ("Wind", &mut ed.level.wind, ""),
+        ("Rain", &mut ed.level.rain, ""),
+        ("Snowfall", &mut ed.level.snowfall, ""),
+        (
+            "Storm",
+            &mut ed.level.storm,
+            "Adds storm clouds, gusts and heavier rain.",
+        ),
+        (
+            "Lightning",
+            &mut ed.level.lightning,
+            "Flash strength during storms. Set to zero to disable flashes.",
+        ),
+        ("Fog", &mut ed.level.fog, ""),
+        ("Haze", &mut ed.level.haze, ""),
+    ] {
+        // Keep loaded precision until the user actually edits a value.
+        let row = slider_row(ui, name, value, 0.0..=2., 0.01, 1, "");
+        if !tip.is_empty() {
+            row.on_hover_text(tip);
+        }
+    }
+    ui.add_space(8.);
+    ui.checkbox(&mut ed.level.fireflies, "Fireflies");
+    ui.add_enabled_ui(ed.level.fireflies, |ui| {
+        slider_row(
+            ui,
+            "Amount",
+            &mut ed.level.firefly_amount,
+            0..=200,
+            1.,
+            0,
+            "%",
+        );
+    });
+}
+
+/// A labelled slider with a roomy number box beside it.
+fn slider_row<N: emath::Numeric>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    speed: f64,
+    decimals: usize,
+    suffix: &str,
+) -> Response {
+    ui.horizontal(|ui| {
+        let gap = ui.spacing().item_spacing.x;
+        ui.allocate_ui_with_layout(vec2(76., BOX), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_width(76.);
+            ui.colored_label(MUTED, label);
+        });
+        ui.spacing_mut().slider_width = (ui.available_width() - 66. - gap * 2.).max(40.);
+        ui.add(
+            Slider::new(value, range.clone())
+                .show_value(false)
+                .clamping(SliderClamping::Edits),
+        );
+        value_box(
+            ui,
+            vec2(66., BOX),
+            DragValue::new(value)
+                .range(range)
+                .clamp_existing_to_range(false)
+                .speed(speed)
+                .fixed_decimals(decimals)
+                .suffix(suffix),
+        );
+    })
+    .response
+}
+
+/// Height of the number and text boxes in Properties.
+const BOX: f32 = 32.;
+
+/// A number or text box at the given size, with slightly larger text.
+fn value_box(ui: &mut Ui, size: Vec2, widget: impl Widget) -> Response {
+    ui.scope(|ui| {
+        let body = TextStyle::Body.resolve(ui.style()).size;
+        ui.style_mut().override_font_id = Some(FontId::proportional(body + 1.));
+        ui.add_sized(size, widget)
+    })
+    .inner
 }
 
 fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
@@ -1997,7 +2147,6 @@ fn terrain_info(terrain: Terrain) -> (&'static str, &'static [u8]) {
 
 /// Terrain as four picture tiles instead of a list of names.
 fn terrain_choice(ui: &mut Ui, terrain: &mut Terrain) {
-    ui.colored_label(MUTED, "Terrain");
     let gap = 6.;
     let width = ((ui.available_width() - gap) * 0.5).floor();
     let height = 54.;
@@ -2071,8 +2220,9 @@ fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
     ui.horizontal(|ui| {
         let w = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
         for (i, label) in ["Width", "Depth"].into_iter().enumerate() {
-            ui.add_sized(
-                [w, 27.],
+            value_box(
+                ui,
+                vec2(w, BOX),
                 DragValue::new(&mut ed.terrain_size[i])
                     .range(MIN_SIZE[i]..=MAX_SIZE[i])
                     .speed(0.25)
@@ -2590,14 +2740,23 @@ fn terrain_and_scenery_controls_work_in_the_inspector() {
     };
     ed.brush = Some(Brush::Raise);
     ed.terrain_size = MAX_SIZE;
+    // Terrain size lives on the Land page, the brushes on the first page.
+    click(&mut ed, "Land");
     click(&mut ed, "Resize terrain");
     assert_eq!(ed.level.field.size(), MAX_SIZE);
     assert_eq!(ed.brush, Some(Brush::Raise));
     assert_eq!(ed.level.terrain, Terrain::Meadow);
+    click(&mut ed, "Creek");
+    assert_eq!(ed.level.terrain, Terrain::Creek);
+    click(&mut ed, "Weather");
+    click(&mut ed, "Night");
+    assert_eq!(ed.level.light, Light::Night);
+    click(&mut ed, "Brushes");
     for surface in [Surface::Dirt, Surface::Ice] {
         click(&mut ed, &format!("{surface:?}"));
         assert_eq!(ed.brush, Some(Brush::Paint(surface)));
     }
+    click(&mut ed, "Land");
     click(&mut ed, "Fit");
     let span = ed.level.field.extent() * bevy::math::vec2(2., 1.2) * ed.density();
     assert!(span.cmplt(ed.resolution().as_vec2()).all());
