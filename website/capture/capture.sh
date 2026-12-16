@@ -10,6 +10,8 @@ $E --play levels/cedar-camp.mini.json            --capture $C/cedar-day-play.png
 $E --play $C/levels/firefly-open.mini.json        --capture $C/firefly-open-play.png
 $E --open levels/amber-pines.mini.json           --capture $C/amber-editor.png
 $E                                               --capture $C/willow-editor.png
+# Crop to 1440 x 868 to leave out the status bar.
+$E --open levels/cedar-trail.mini.json           --capture $C/trail-editor.png
 
 # Light and weather showcase: Cedar Camp with each sky, and no character in shot.
 python $C/make-levels.py

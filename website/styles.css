@@ -140,7 +140,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .download:hover::after { transform: translateX(100%); }
 .download:active { transform: translateY(0) scale(.98); transition-duration: .1s; }
-.download-note { display: flex; gap: 14px; margin-top: 12px; font-size: 13px; color: var(--dim); }
 
 /* Window frame */
 .window {
@@ -253,6 +252,18 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .specs h3 { margin: 0 0 6px; font-size: 16px; font-weight: 400; letter-spacing: -0.02em; }
 .specs p { margin: 0; font-size: 14px; color: var(--dim); }
 
+/* RAM: the editor fading to black behind one big line */
+.ram .stage { background: var(--panel); }
+.ram .stage > img { bottom: auto; height: auto; }
+.ram-size {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 8px;
+  padding: 40px;
+  background: linear-gradient(to bottom, transparent 40%, rgba(10, 10, 10, .6) 64%, rgba(10, 10, 10, .96) 82%, var(--panel) 94%);
+  font-size: clamp(38px, 6.4vw, 72px); line-height: 1; letter-spacing: -0.06em;
+}
+.ram-size span { font-size: clamp(19px, 2vw, 24px); letter-spacing: -0.035em; }
+
 /* Lua duo */
 .duo { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 16px; align-items: stretch; }
 .code-window { display: flex; flex-direction: column; }
@@ -335,10 +346,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   .nav-links a:not(.gh) { display: none; }
   .nav-links a[href="#levels"] { display: none; }
   .specs { grid-template-columns: 1fr 1fr; margin-top: 40px; }
+  .ram-size { padding: 20px; gap: 4px; }
 }
 
 @media (max-width: 520px) {
   .specs { grid-template-columns: 1fr; }
+  .ram .stage { aspect-ratio: 1; }
+  .ram .stage > img { height: 100%; object-position: 46% 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
