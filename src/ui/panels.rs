@@ -89,6 +89,13 @@ pub(super) fn menu(ui: &mut Ui, settings: &mut Settings, enabled: bool) {
                         });
                     });
                 }
+                ui.add_enabled(
+                    prefs.status_bar,
+                    Checkbox::new(&mut prefs.details, "Frame rate and pixel size"),
+                );
+                ui.separator();
+                ui.checkbox(&mut prefs.sound_effects, "Sound effects");
+                ui.checkbox(&mut prefs.reduce_motion, "Reduce motion");
                 ui.separator();
                 let label = if *panels == Panels::NONE {
                     "Show panels"
@@ -238,7 +245,7 @@ mod tests {
         assert!(!settings.current.panels.properties);
 
         let output = frame(&ctx, &mut ed, &mut settings, vec![], Modifiers::NONE).0;
-        let play = find(&output, "▶   Play").unwrap();
+        let play = find(&output, "Play").unwrap();
         let view = find(&output, "View").unwrap();
         assert!(view.right() < play.left());
         click(&ctx, &mut ed, &mut settings, view.center());

@@ -14,7 +14,7 @@ cd bloop
 cargo run --release --locked
 ```
 
-The editor opens **Willow Creek**. Click **Play** to explore it, and **Stop** to get back to editing. The [shortcuts](docs/guide.md#shortcuts) list the movement controls.
+The editor opens on a start screen. Pick **Empty meadow**, **Cozy camp** or **Collect the sparks**, then click **Play** to explore and **Stop** to get back to editing. The [shortcuts](docs/guide.md#shortcuts) list the movement controls.
 
 ## Sample levels
 

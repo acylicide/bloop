@@ -22,15 +22,20 @@ pub struct Tour {
     pub(super) save: Rect,
 }
 
+/// Whether the editor was started on its own, rather than to open, play, capture or measure a level.
+pub(super) fn normal_launch() -> bool {
+    !std::env::args_os().any(|a| {
+        matches!(
+            a.to_str(),
+            Some("--open" | "--play" | "--capture" | "--benchmark")
+        )
+    })
+}
+
 impl Default for Tour {
     fn default() -> Self {
         let marker = settings::config_dir().map(|dir| dir.join("tour-v1"));
-        let normal_launch = !std::env::args_os().any(|a| {
-            matches!(
-                a.to_str(),
-                Some("--open" | "--play" | "--capture" | "--benchmark")
-            )
-        });
+        let normal_launch = normal_launch();
         let show = normal_launch && !marker.as_ref().is_some_and(|p| p.exists());
         Self {
             normal_launch,
@@ -136,13 +141,13 @@ impl Tour {
         let (target, heading, body) = match step {
             Step::Add if ed.level.player().is_none() => (
                 shelf,
-                "Add a player",
-                "Choose Built-in, then click Traveler. This adds a character you can control in Play.",
+                "First, add me!",
+                "Choose Built-in, then click Traveler. That’s me, the character you control in Play.",
             ),
             Step::Add => (
                 shelf,
-                "Add your first object",
-                "Click a tile in Add objects below. Try a mushroom. It will appear in the center of the scene.",
+                "Hi! Let’s add something",
+                "Click a tile in Add objects below. Try a mushroom. It pops up in the middle of the scene.",
             ),
             Step::Edit if ed.level.objects.is_empty() => (
                 shelf,
@@ -171,13 +176,13 @@ impl Tour {
             ),
             Step::Play if playing => (
                 self.play.expand(3.),
-                "Explore your level",
-                "Move with WASD and press E to interact. Click Stop or press Esc to return to the editor.",
+                "Let’s explore together",
+                "Move me with WASD and press E to interact. Click Stop or press Esc to return to the editor.",
             ),
             Step::Play if ed.level.player().is_none() => (
                 shelf,
-                "Add a player to test",
-                "Choose Built-in and click Traveler. Play needs a visible player.",
+                "Add me so we can play",
+                "Choose Built-in and click Traveler. Play needs someone to walk around as.",
             ),
             Step::Play => (
                 self.play.expand(3.),
@@ -186,8 +191,8 @@ impl Tour {
             ),
             Step::Save if ed.path.is_some() && !ed.dirty() => (
                 self.save.expand(3.),
-                "Level saved",
-                "Use Ctrl+S to save future edits. You can open this guide again with Quick tour.",
+                "Saved. Nice work!",
+                "Use Ctrl+S to save future edits. Click Quick tour any time and I’ll show you around again.",
             ),
             Step::Save => (
                 self.save.expand(3.),
@@ -213,7 +218,7 @@ impl Tour {
         } else {
             (Align2::LEFT_BOTTOM, screen.left() + 12.)
         };
-        Area::new(Id::new("quick-tour"))
+        let response = Area::new(Id::new("quick-tour"))
             .pivot(pivot)
             .fixed_pos(pos2(x, bottom))
             .order(Order::Middle)
@@ -271,6 +276,17 @@ impl Tour {
                         });
                     });
             });
+        // The Traveler hosts the tour, standing on top of the card.
+        let card = response.response.rect;
+        let side = Rect::from_min_size(
+            pos2(
+                card.right() - cute::MASCOT.x - 18.,
+                card.top() - cute::MASCOT.y + 8.,
+            ),
+            cute::MASCOT,
+        );
+        let p = ctx.layer_painter(response.response.layer_id);
+        cute::paint_mascot(&p, side);
     }
 }
 
@@ -291,7 +307,7 @@ mod tests {
                 settings.pinned = tour.active();
                 shortcuts(ctx, ed, &mut settings);
                 header(ctx, ed, tour, &mut settings);
-                status(ctx, ed);
+                status(ctx, ed, false);
                 if ed.play.is_none() {
                     scene_panels(ctx, ed, tour, &mut settings);
                 }
@@ -387,9 +403,9 @@ mod tests {
         assert_eq!(tour.step, Some(Step::Paint));
         click_at(&ctx, &mut ed, &mut tour, pos2(500., 300.));
         assert_eq!(tour.step, Some(Step::Play));
-        click(&ctx, &mut ed, &mut tour, "▶   Play");
+        click(&ctx, &mut ed, &mut tour, "Play");
         assert!(ed.play.is_some());
-        click(&ctx, &mut ed, &mut tour, "■   Stop");
+        click(&ctx, &mut ed, &mut tour, "Stop");
         assert_eq!(tour.step, Some(Step::Save));
         click(&ctx, &mut ed, &mut tour, "Finish");
         assert!(!tour.active());
@@ -426,7 +442,8 @@ mod tests {
         ] {
             if !tour.active() {
                 click(&ctx, &mut ed, &mut tour, "File");
-                click(&ctx, &mut ed, &mut tour, "Quick tour");
+                // The smallest window shows the tour's icon without its name.
+                click(&ctx, &mut ed, &mut tour, &COMPASS.to_string());
             }
             click(&ctx, &mut ed, &mut tour, label);
             assert_eq!(tour.step, expected, "{label}");

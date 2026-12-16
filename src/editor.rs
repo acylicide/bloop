@@ -56,6 +56,9 @@ pub enum Shelf {
     Imported,
 }
 
+/// Shown beside the grayed-out Play button while the level has no visible player.
+pub const NO_PLAYER: &str = "Please assign a player before continuing";
+
 #[derive(Resource)]
 pub struct Editor {
     pub standalone: bool,
@@ -95,6 +98,16 @@ pub struct Editor {
     /// Asks Properties to show and focus the selected object's name.
     pub rename: bool,
     pub shelf: Shelf,
+    /// Editor sound effects waiting to play.
+    pub sounds: Vec<crate::sound::Cue>,
+    /// Objects added in the last moment, with the time they arrived, so they can pop in.
+    pub arrivals: Vec<(usize, f32)>,
+    /// When the level was last saved, for the sparkle.
+    pub saved_at: Option<f32>,
+    /// Mirrors the reduced motion preference for the scene.
+    pub calm: bool,
+    /// Mirrors the sound effects preference.
+    pub sound_effects: bool,
     saved: Option<Level>,
     undo: Vec<Level>,
     redo: Vec<Level>,
@@ -149,6 +162,11 @@ impl Editor {
             search: String::new(),
             rename: false,
             shelf: Shelf::BuiltIn,
+            sounds: vec![],
+            arrivals: vec![],
+            saved_at: None,
+            calm: false,
+            sound_effects: true,
         }
     }
     pub fn dirty(&self) -> bool {
@@ -389,6 +407,7 @@ impl Editor {
         }
         self.selected.ids = (start..self.level.objects.len()).collect();
         self.selected.anchor = Some(start);
+        self.arrive(start..self.level.objects.len());
         let left = self
             .selected
             .ids
@@ -406,12 +425,36 @@ impl Editor {
         self.status = format!("Added {}", obj.name);
         self.selected.set(Some(self.level.objects.len()));
         self.brush = None;
+        self.arrive(self.level.objects.len()..self.level.objects.len() + 1);
         let player = obj.role == Role::Player;
         self.level.objects.push(obj);
         if player {
             self.make_player(self.level.objects.len() - 1);
         }
         self.record();
+    }
+    /// Pops new objects into the scene with a bloop.
+    fn arrive(&mut self, objects: std::ops::Range<usize>) {
+        let now = self.elapsed;
+        self.arrivals.retain(|(i, _)| !objects.contains(i));
+        self.arrivals.extend(objects.map(|i| (i, now)));
+        self.sounds.push(crate::sound::Cue::Bloop);
+    }
+    /// How far an object has grown into place, from 0 when added to 1.
+    pub fn arrival(&self, index: usize) -> f32 {
+        if self.calm || self.play.is_some() {
+            return 1.;
+        }
+        self.arrivals
+            .iter()
+            .find(|(i, _)| *i == index)
+            .map_or(1., |(_, start)| {
+                ((self.elapsed - start) / 0.38).clamp(0., 1.)
+            })
+    }
+    /// Play needs a visible object whose game role is Player.
+    pub fn can_play(&self) -> bool {
+        self.level.player().is_some()
     }
     pub fn delete(&mut self) {
         if !self.selected.ids.is_empty() {
@@ -465,8 +508,8 @@ impl Editor {
             self.diagnostic = None;
             self.play = Play::start(&self.level);
             if self.play.is_none() {
-                self.problem=Some("Cannot start this level\nAdd a Traveler or set a visible object’s game role to Player.".into());
-                self.status = "Set a visible object’s game role to Player to play".into();
+                // The Play button is grayed out and says why, so a stray F5 only updates the status bar.
+                self.status = NO_PLAYER.into();
             }
         }
     }
@@ -513,6 +556,8 @@ pub fn simulate(
     use KeyCode::*;
     let ed = &mut *editor;
     ed.elapsed = time.elapsed_secs();
+    let now = ed.elapsed;
+    ed.arrivals.retain(|(_, start)| now - start < 0.5);
     sample.0 += time.delta_secs();
     sample.1 += 1;
     if sample.0 > 0.4 {

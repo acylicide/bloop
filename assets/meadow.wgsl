@@ -14,7 +14,7 @@
 @group(#{MATERIAL_BIND_GROUP}) @binding(2) var<uniform> walk_cycle: f32;
 @group(#{MATERIAL_BIND_GROUP}) @binding(3) var<uniform> tracks:array<vec4<f32>,32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(4) var<uniform> weather:vec4<f32>;
-// Player floor and logical pixels per unit.
+// Player floor, logical pixels per unit and the shelf thumbnail switch.
 @group(#{MATERIAL_BIND_GROUP}) @binding(5) var<uniform> view_info:vec4<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(6) var<uniform> fires:array<vec4<f32>,8>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(7) var<uniform> clearings:array<vec4<u32>,384>;
@@ -346,7 +346,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let projected=p.xz-sun.xz*p.y/sun.y;
     let breeze=vec2(0.085*sin(t*0.76+projected.y),0.047*cos(t+projected.x));
     let canopy=noise(projected*0.48+breeze)*0.63+noise(projected*1.95+breeze)*0.27+noise(projected*6.)*0.1;
-    let dapple=smoothstep(0.36,0.47,canopy+0.02*p.y);
+    // Shelf thumbnails sit outside the meadow, so they get open sky.
+    let thumbnail=view_info.z>0.5;
+    let dapple=select(smoothstep(0.36,0.47,canopy+0.02*p.y),1.,thumbnail);
     let rain=max(weather.x,weather.z);
     let cloud=clamp(rain*0.85+weather.y*0.59+weather.w*0.31,0.,1.);
     let lit=mix(shadow*(0.39+0.61*dapple),0.27+0.26*shadow,cloud);
@@ -467,7 +469,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // A little aerial perspective behind the clearing.
     let mist=smoothstep(34.5,42.,-v.z);
     color=mix(color,vec3(0.35,0.65,0.64),mist*0.38*climate.y);
-    let border=max(smoothstep(13.2,19.,abs(p.x)),smoothstep(10.,15.4,abs(p.z)));
+    let border=select(max(smoothstep(13.2,19.,abs(p.x)),smoothstep(10.,15.4,abs(p.z))),0.,thumbnail);
     color=mix(color,vec3(0.047,0.153,0.191),border*0.66);
     if player.z>0.5 { tag=0.125; }
     if hero {

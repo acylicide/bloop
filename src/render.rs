@@ -28,6 +28,12 @@ use bevy::{image::ImageSampler, light::NotShadowCaster};
 use bevy_egui::{EguiGlobalSettings, EguiTextureHandle, EguiUserTextures, PrimaryEguiContext};
 use std::{collections::HashMap, f32::consts::TAU};
 
+mod thumbs;
+pub use thumbs::{
+    CELL as THUMBNAIL, COLUMNS as THUMBNAIL_COLUMNS, ROWS as THUMBNAIL_ROWS, Thumbnails,
+    cell as thumbnail,
+};
+
 const MEADOW: Handle<Shader> = uuid_handle!("e02760ae-6367-4e27-ba41-a5e651fc92db");
 const PIXELS: Handle<Shader> = uuid_handle!("08000f94-ad0f-494e-a3bb-dd59354e45c0");
 const CAMERA_OFFSET: Vec3 = vec3(0., 18., 24.);
@@ -48,6 +54,7 @@ impl Plugin for MeadowRenderer {
                 .chain()
                 .after(crate::editor::simulate),
         );
+        thumbs::build(app);
         load_internal_asset!(app, MEADOW, "../assets/meadow.wgsl", Shader::from_wgsl);
         load_internal_asset!(app, PIXELS, "../assets/pixels.wgsl", Shader::from_wgsl);
     }
@@ -523,6 +530,12 @@ fn sync_scene(
         let mut tf = obj.transform();
         tf.translation.y +=
             lib.surface.as_ref().map_or(0., |f| f.height(obj.pos())) + obj.bob_offset(t, i);
+        let grown = editor.arrival(i);
+        if grown < 1. {
+            // Pop in from the ground with a small overshoot.
+            let back = grown - 1.;
+            tf.scale *= (1. + 2.70158 * back.powi(3) + 1.70158 * back.powi(2)).max(0.02);
+        }
         let mut visible = obj.visible;
         // Pack per-instance appearance without cloning meshes or materials.
         // Untagged terrain has tag zero, so store the inverse tint.

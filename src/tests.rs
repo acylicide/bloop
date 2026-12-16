@@ -125,7 +125,7 @@ fn editor_history_and_play_are_independent() {
     play.walk(&ed.level, vec2(1., 0.));
     ed.toggle_play();
     assert_eq!(ed.level, initial);
-    ed.action(files::Action::New);
+    ed.action(files::Action::Starter(files::Starter::Meadow));
     assert!(ed.confirm.is_some());
     assert!(ed.request.is_none());
 }

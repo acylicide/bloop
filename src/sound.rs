@@ -116,6 +116,36 @@ pub fn wav(bytes: &[u8]) -> Result<SamplesBuffer<f32>, String> {
     Ok(SamplesBuffer::new(spec.channels, spec.sample_rate, samples))
 }
 
+/// Editor sound effects. They play only in the editor and follow the sound effects preference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cue {
+    /// A soft bubble when an object is added.
+    Bloop,
+}
+
+impl Cue {
+    fn samples(self) -> SamplesBuffer<f32> {
+        match self {
+            Self::Bloop => {
+                let rate = 22050.;
+                let duration = 0.17;
+                let mut phase = 0f32;
+                let samples: Vec<f32> = (0..(duration * rate) as usize)
+                    .map(|i| {
+                        let t = i as f32 / rate;
+                        // A quick upward glide, like a bubble rising through water.
+                        let hz = 290. + 560. * (1. - (-t * 34.).exp());
+                        phase += std::f32::consts::TAU * hz / rate;
+                        let envelope = (t * 500.).min(1.) * (-t * 24.).exp();
+                        0.3 * envelope * (phase.sin() + 0.12 * (phase * 2.).sin())
+                    })
+                    .collect();
+                SamplesBuffer::new(1, rate as u32, samples)
+            }
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Request {
     Play(String, bool),
@@ -130,9 +160,21 @@ pub struct Mixer {
     playing: bool,
     muted: bool,
     cache: BTreeMap<String, rodio::source::Buffered<SamplesBuffer<f32>>>,
+    /// Set when editor sound effects could not play, so they stay quiet instead of retrying.
+    effects_failed: bool,
 }
 
 impl Mixer {
+    fn effect(&mut self, cue: Cue) -> Result<(), String> {
+        if self.device.is_none() {
+            self.device = Some(OutputStream::try_default().map_err(|e| e.to_string())?);
+        }
+        let sink = Sink::try_new(&self.device.as_ref().unwrap().1).map_err(|e| e.to_string())?;
+        sink.set_volume(0.5);
+        sink.append(cue.samples());
+        sink.detach();
+        Ok(())
+    }
     fn run(&mut self, bank: &Sound, request: Request) -> Result<(), String> {
         match request {
             Request::Reset => {
@@ -200,6 +242,16 @@ pub fn output(mut mixer: NonSendMut<Mixer>, mut editor: ResMut<Editor>) {
             sink.play();
         }
     }
+    for cue in std::mem::take(&mut ed.sounds) {
+        if !ed.sound_effects || mixer.effects_failed || mixer.playing {
+            continue;
+        }
+        // A missing audio device shouldn't interrupt editing, so effects just go quiet.
+        if let Err(message) = mixer.effect(cue) {
+            bevy::log::warn!("Editor sound effects are off: {message}");
+            mixer.effects_failed = true;
+        }
+    }
     let queue = ed.play.as_mut().map_or(&mut ed.preview, |p| &mut p.sounds);
     for request in std::mem::take(queue) {
         if request == Request::Reset {
@@ -235,4 +287,7 @@ fn builtins_and_bad_wav() {
         );
     }
     assert!(wav(b"bad wave").is_err());
+    let bloop: Vec<f32> = Cue::Bloop.samples().collect();
+    assert!(bloop.iter().any(|x| x.abs() > 0.1) && bloop.iter().all(|x| x.abs() < 0.5));
+    assert!(bloop.len() < 22050 / 4);
 }

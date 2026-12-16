@@ -220,3 +220,45 @@ fn embedded_wav_and_layout_roundtrip() {
     level.screens.0[2].layers[0].font = f32::NAN;
     assert!(level.validate().is_err());
 }
+
+#[test]
+fn play_waits_for_a_visible_player_without_a_popup() {
+    let mut level = Level::demo();
+    level.objects.retain(|o| o.kind != Kind::Traveler);
+    let mut ed = Editor::new(level, None);
+    assert!(!ed.can_play());
+    ed.toggle_play();
+    assert!(ed.play.is_none() && ed.problem.is_none());
+    assert_eq!(ed.status, editor::NO_PLAYER);
+
+    // A hidden player doesn't count until it's shown again.
+    let mut level = scene();
+    level.objects[0].visible = false;
+    let mut ed = Editor::new(level, None);
+    assert!(!ed.can_play());
+    ed.toggle_play();
+    assert!(ed.play.is_none() && ed.problem.is_none());
+    ed.level.objects[0].visible = true;
+    assert!(ed.can_play());
+    ed.toggle_play();
+    assert!(ed.play.is_some());
+}
+
+#[test]
+fn added_objects_pop_in_with_a_bloop_unless_motion_is_reduced() {
+    let mut ed = Editor::new(scene(), None);
+    ed.elapsed = 10.;
+    ed.add(Kind::Mushroom);
+    let i = ed.level.objects.len() - 1;
+    assert_eq!(ed.sounds, [crate::sound::Cue::Bloop]);
+    assert_eq!(ed.arrival(i), 0.);
+    assert_eq!(ed.arrival(0), 1.);
+    ed.elapsed = 10.19;
+    assert!((0.4..0.6).contains(&ed.arrival(i)));
+    ed.calm = true;
+    assert_eq!(ed.arrival(i), 1.);
+    ed.calm = false;
+    ed.duplicate();
+    assert_eq!(ed.arrival(i + 1), 0.);
+    assert_eq!(ed.sounds.len(), 2);
+}
