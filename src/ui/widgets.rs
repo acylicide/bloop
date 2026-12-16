@@ -161,23 +161,53 @@ pub(super) fn number(
     row.response.union(row.inner)
 }
 
-/// A row of equal choices filling the width, each with an icon before its name.
-/// Returns the choice clicked this frame.
+/// A row of equal choices filling the width, each with an icon and its name. When a name doesn't
+/// fit beside its icon, every choice puts its icon above its name instead, so names stay visible
+/// in narrow places. Returns the choice clicked this frame.
 pub(super) fn segments(
     ui: &mut Ui,
     id: &str,
     choices: &[(&str, char)],
     chosen: Option<usize>,
 ) -> Option<usize> {
-    let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.), Sense::hover());
-    ui.painter().rect_filled(track, 12, FIELD);
-    let inner = track.shrink(3.);
     let gap = 3.;
     let n = choices.len() as f32;
-    let width = (inner.width() - gap * (n - 1.)) / n;
+    let width = (ui.available_width() - 6. - gap * (n - 1.)) / n;
     let font = TextStyle::Body.resolve(ui.style());
+    let (glyph_size, space) = (15., 5.);
+    let layout = |font: &FontId| {
+        choices
+            .iter()
+            .map(|&(label, _)| {
+                ui.fonts_mut(|f| f.layout_no_wrap(label.into(), font.clone(), Color32::PLACEHOLDER))
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut names = layout(&font);
+    let beside = names
+        .iter()
+        .all(|g| glyph_size + space + g.size().x + 4. <= width);
+    let mut above = false;
+    if !beside {
+        // Under its icon, a name is 1 pt smaller, like a caption.
+        let small = layout(&FontId::new(font.size - 1., font.family.clone()));
+        if small.iter().all(|g| g.size().x + 4. <= width) {
+            above = true;
+            names = small;
+        }
+    }
+    let text_height = names.first().map_or(font.size, |g| g.size().y);
+    let height = if above {
+        // Room for the icon, a small gap and the name, with the usual padding around them.
+        6. + 14. + glyph_size + 3. + text_height
+    } else {
+        36.
+    };
+    let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.painter().rect_filled(track, 12, FIELD);
+    let inner = track.shrink(3.);
     let mut picked = None;
-    for (i, &(label, glyph)) in choices.iter().enumerate() {
+    for (i, (&(label, glyph), galley)) in choices.iter().zip(names).enumerate() {
         let r = Rect::from_min_size(
             inner.min + vec2(i as f32 * (width + gap), 0.),
             vec2(width, inner.height()),
@@ -201,11 +231,9 @@ pub(super) fn segments(
         } else {
             MUTED
         };
-        let galley = p.layout_no_wrap(label.into(), font.clone(), ink);
-        let (glyph_size, space) = (15., 5.);
-        let total = glyph_size + space + galley.size().x;
-        let named = total + 4. <= width;
-        if named {
+        let size = galley.size();
+        if beside {
+            let total = glyph_size + space + size.x;
             let left = r.center().x - total / 2.;
             lucide(
                 p,
@@ -215,20 +243,31 @@ pub(super) fn segments(
                 ink,
             );
             p.galley(
-                pos2(
-                    left + glyph_size + space,
-                    r.center().y - galley.size().y / 2.,
-                ),
+                pos2(left + glyph_size + space, r.center().y - size.y / 2.),
+                galley,
+                ink,
+            );
+        } else if above {
+            let top = r.center().y - (glyph_size + 3. + size.y) / 2.;
+            lucide(
+                p,
+                pos2(r.center().x, top + glyph_size / 2.),
+                glyph,
+                glyph_size,
+                ink,
+            );
+            p.galley(
+                pos2(r.center().x - size.x / 2., top + glyph_size + 3.),
                 galley,
                 ink,
             );
         } else {
-            // Too narrow for both, so keep the icon and name it in the tooltip.
+            // Too narrow even for the name alone, so keep the icon and name it in the tooltip.
             lucide(p, r.center(), glyph, glyph_size, ink);
         }
         let enabled = ui.is_enabled();
         response.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, enabled, on, label));
-        let response = if named {
+        let response = if beside || above {
             response
         } else {
             response.on_hover_text(label)
@@ -2176,5 +2215,33 @@ mod tests {
         fills(vec![Event::PointerMoved(rect.center())]);
         let (_, hot) = fills(vec![]);
         assert_ne!(hot, WHITE);
+    }
+
+    #[test]
+    fn segments_keep_their_names_in_narrow_places() {
+        let ctx = context();
+        let choices = [
+            ("Nothing", BAN),
+            ("Checkpoint", FLAG),
+            ("Exit level", LOG_OUT),
+        ];
+        for (width, stacked) in [(400., false), (236., true)] {
+            let mut output = None;
+            for _ in 0..2 {
+                output = Some(show(&ctx, vec![], |ui| {
+                    ui.allocate_ui(vec2(width, 100.), |ui| {
+                        segments(ui, "on-e", &choices, Some(1));
+                    });
+                }));
+            }
+            let output = output.unwrap();
+            let name = text_rect(&output, "Checkpoint");
+            let icon = text_rect(&output, &FLAG.to_string());
+            if stacked {
+                assert!(icon.bottom() <= name.top() + 2., "{icon:?} above {name:?}");
+            } else {
+                assert!(icon.right() <= name.left(), "{icon:?} before {name:?}");
+            }
+        }
     }
 }
