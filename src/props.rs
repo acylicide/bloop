@@ -353,6 +353,33 @@ pub fn mesh(kind: Kind, effect: Effect, extra: u8) -> Mesh {
         | Kind::Campfire
         | Kind::CampLog
         | Kind::Firewood => return crate::camp::mesh(kind, extra),
+        Kind::Pillar
+        | Kind::Statue
+        | Kind::Shrine
+        | Kind::Windmill
+        | Kind::Gravestone
+        | Kind::StoneWall
+        | Kind::BrickWall
+        | Kind::Stairs
+        | Kind::WindowBox
+        | Kind::Well
+        | Kind::Bench
+        | Kind::Table
+        | Kind::Barrel
+        | Kind::Crate
+        | Kind::Lantern
+        | Kind::StreetLamp
+        | Kind::MarketStall
+        | Kind::Cart
+        | Kind::Pumpkin
+        | Kind::Crops => return crate::camp::mesh(kind, extra),
+        Kind::TallGrass
+        | Kind::Fern
+        | Kind::Sunflower
+        | Kind::Cactus
+        | Kind::Palm
+        | Kind::AutumnTree
+        | Kind::BlossomTree => crate::garden::plant(m, kind),
         Kind::Imported(_) => unreachable!("imported meshes come from the level"),
     }
     std::mem::take(m).finish()

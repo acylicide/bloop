@@ -22,6 +22,14 @@ pub enum Fence {
     Picket,
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub enum Crop {
+    #[default]
+    Wheat,
+    Cabbage,
+    Carrot,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Build {
@@ -36,6 +44,10 @@ pub struct Build {
     pub fence: Fence,
     pub open: bool,
     pub lit: bool,
+    pub windows: bool,
+    pub low: bool,
+    pub dressed: bool,
+    pub crop: Crop,
 }
 
 impl Default for Build {
@@ -52,6 +64,10 @@ impl Default for Build {
             fence: Fence::Rails,
             open: false,
             lit: true,
+            windows: false,
+            low: false,
+            dressed: true,
+            crop: Crop::Wheat,
         }
     }
 }
@@ -159,9 +175,13 @@ impl Placement {
         };
         let mut build = self.build;
         let (offset, surface) = sample(Vec2::ZERO);
-        if surface == Surface::Water && !self.elevated {
+        if self.kind == Kind::Campfire && surface == Surface::Water && !self.elevated {
             build.lit = false;
         }
+        // Masonry, stalls and landmarks stay level. Only their footings reach
+        // down to lower ground, so stair treads keep matching their deck.
+        let rigid = crate::village::rigid(self.kind);
+        let graded = self.kind.building() && !rigid;
         let mut changed = !self.build.is_default();
         let mut m = assemble(self.kind, self.extra, build);
         let half = (1. + self.extra as f32) * build.width * 0.5;
@@ -176,7 +196,7 @@ impl Placement {
         };
         let row_step = build.depth / rows.max(1) as f32;
         let mut supports = [[0.; 14]; 7];
-        if self.kind.building() {
+        if graded {
             for (j, row) in supports.iter_mut().enumerate().take(rows + 1) {
                 let z = if rows == 0 {
                     0.
@@ -206,10 +226,10 @@ impl Placement {
             Kind::Firewood => vec2(0.54, 0.32),
             Kind::Campfire => Vec2::splat(0.54),
             Kind::Tent => Vec2::splat(1.22),
-            _ => Vec2::ONE,
+            kind => crate::village::footprint(kind),
         };
         let rise = |d: Vec2| (sample(d).0 - sample(-d).0) / (2. * d.length());
-        let slope = if self.kind.building() {
+        let slope = if self.kind.building() || rigid {
             Vec2::ZERO
         } else {
             vec2(rise(Vec2::X * footprint.x), rise(Vec2::Y * footprint.y))
@@ -218,7 +238,9 @@ impl Placement {
             let local = vec2(p[0], p[2]);
             let (ground, surface) = sample(local);
             let y = p[1];
-            let dy = if self.kind.building() {
+            let dy = if rigid {
+                if y < 0.02 { ground.min(offset) } else { offset }
+            } else if graded {
                 let line = grade(local);
                 if y < 0. && self.kind != Kind::Roof {
                     line.min(ground)
@@ -238,11 +260,12 @@ impl Placement {
             };
             p[1] += dy;
             changed |= dy.abs() > 0.0001;
-            if uv[0] == FLAME || uv[0] == EMBER {
+            if uv[0] == FLAME || uv[0] == EMBER || uv[0] == SPARK {
                 return;
             }
             match surface {
-                Surface::Snow if uv[0] == CANVAS => return,
+                // Canvas sheds snow, and grass blades keep their sway weights.
+                Surface::Snow if uv[0] == CANVAS || uv[0] == GRASS => return,
                 Surface::Snow
                     if self.kind == Kind::Campfire && build.lit && local.length() < 0.48 =>
                 {
@@ -264,13 +287,17 @@ impl Placement {
         });
         // Fill hollows between posts without stretching the openings or changing
         // the height of the lintel. Keep the sill below the normal ground line.
-        if matches!(self.kind, Kind::WindowWall | Kind::Wall | Kind::Door) {
+        let skirt = match self.kind {
+            Kind::WindowWall | Kind::Wall | Kind::Door => Some((0.063, DARK)),
+            kind => crate::village::skirt(kind),
+        };
+        if let Some((face, color)) = skirt {
             let count = ((2. * half * self.scale / 0.22).ceil() as usize).clamp(4, 512);
             let step = 2. * half / count as f32;
             for side in [-1., 1.] {
                 let edge = |i: usize| {
                     let x = i as f32 * step - half;
-                    let p = vec2(x, side * 0.063);
+                    let p = vec2(x, side * face);
                     let top = grade(p);
                     [at(p, top), at(p, sample(p).0.min(top) - 0.07)]
                 };
@@ -279,7 +306,7 @@ impl Placement {
                     let b = edge(i);
                     if a[0].y - a[1].y > 0.105 || b[0].y - b[1].y > 0.105 {
                         changed = true;
-                        m.face([a[0], a[1], b[1], b[0]], Vec3::Z * side, rgb(DARK), WOOD);
+                        m.face([a[0], a[1], b[1], b[0]], Vec3::Z * side, rgb(color), WOOD);
                     }
                     a = b;
                 }
@@ -346,14 +373,14 @@ fn assemble(kind: Kind, extra: u8, b: Build) -> Batch {
                 }
             }
         }
-        _ => unreachable!(),
+        _ => crate::village::assemble(&mut m, kind, extra, b),
     }
     m
 }
 
-const DARK: u32 = 0x75412c;
-const HONEY: u32 = 0xe9ac60;
-const CEDAR: &[u32] = &[0xc47a44, 0xd18c52, 0xb9693c, 0xd69959, 0xcd8146];
+pub const DARK: u32 = 0x75412c;
+pub const HONEY: u32 = 0xe9ac60;
+pub const CEDAR: &[u32] = &[0xc47a44, 0xd18c52, 0xb9693c, 0xd69959, 0xcd8146];
 
 fn plank(m: &mut Batch, p: Vec3, size: Vec3, color: u32) {
     m.block(p, size, Quat::IDENTITY, color, WOOD);

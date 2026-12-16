@@ -290,6 +290,114 @@ fn glyph(kind: Kind) -> &'static [&'static str] {
             "........", "..ooooc.", "..bbbco.", "..obobc.", ".bboocco", ".oooooc.", "bboococo",
             ".bbobobb",
         ],
+        Kind::Pillar => &[
+            "...s.s..", "..sasa..", "..sasa..", "..sasa..", "..sasa.g", "..sasa.g", ".ssaaad.",
+            "gaaaaddg",
+        ],
+        Kind::Statue => &[
+            "...aa...", "..saad..", "..saad.s", ".ssaadda", "..sad..a", ".sssaaad", ".saaaadd",
+            "aaaddddd",
+        ],
+        Kind::Shrine => &[
+            "...rR...", "..rrRR..", ".rrrRRR.", "..byyb..", "..bwyb..", "..bbbb..", ".ssaaad.",
+            "saaaaddd",
+        ],
+        Kind::Windmill => &[
+            "o...r..o", ".o.rR.o.", "..oRRo..", ".o.cc.o.", "o..cwc.o", "...cwc..", "..ccbcc.",
+            "..aabaa.",
+        ],
+        Kind::Gravestone => &[
+            "........", "..sss...", ".saaad..", ".sddad..", ".saaad..", ".sddad..", ".saaad..",
+            "ggaaaddg",
+        ],
+        Kind::StoneWall => &[
+            "cssaascc", "sadsaads", "ddaddsdd", "asadsaas", "dsdaadda", "saasdsas", "adddaddd",
+            "dddddddd",
+        ],
+        Kind::BrickWall => &[
+            "cnnRnnRc", "cccccccc", "nRnnRnnR", "cccccccc", "nnRnnRnn", "cccccccc", "RnnRnnRn",
+            "aaaaaaaa",
+        ],
+        Kind::Stairs => &[
+            "......sd", "......ad", "....ssad", "....aaad", "..ssaaad", "..aaaaad", "ssaaaaad",
+            "aaaaaaad",
+        ],
+        Kind::WindowBox => &[
+            ".aaaaaa.", ".aTTaTa.", ".aTaaTa.", ".aaaaaa.", "rgyrgwrg", "gGgGgGgg", "oooooooo",
+            "obbbbbbo",
+        ],
+        Kind::Well => &[
+            "..RRRR..", ".RRRRRR.", ".b....b.", ".b.cc.b.", ".b.bb.b.", "ssaassaa", "saasdaad",
+            "aaddddda",
+        ],
+        Kind::Bench => &[
+            "........", "bbbbbbbb", "oooooooo", "b......b", "oooooooo", "cccccccc", "b.b..b.b",
+            "b.b..b.b",
+        ],
+        Kind::Table => &[
+            "..r.y...", ".wrcww..", "oooooooo", "bbbbbbbb", "..b..b..", "..b..b..", ".bbbbbb.",
+            ".b....b.",
+        ],
+        Kind::Barrel => &[
+            "..cccc..", ".oooooo.", ".mmmmmm.", "oobooboo", "oobooboo", ".mmmmmm.", ".oobobo.",
+            "..bbbb..",
+        ],
+        Kind::Crate => &[
+            "cccccccc", "cobbbboc", "cbobbbbc", "cbbobbbc", "cbbbobbc", "cbbbbobc", "cobbbboc",
+            "cccccccc",
+        ],
+        Kind::Lantern => &[
+            "...mm...", "..m..m..", "..mmmm..", ".mmmmmm.", ".myyyym.", ".mywyym.", ".myyyym.",
+            ".mmmmmm.",
+        ],
+        Kind::StreetLamp => &[
+            "...mm...", "..mmmm..", "..myym..", "..mywm..", "...mm...", "...mm...", "...mm...",
+            "..ssaa..",
+        ],
+        Kind::MarketStall => &[
+            "wrwrwrwr", "rwrwrwrw", "RRRRRRRR", "b......b", "brygruyb", "booooobb", "booooobb",
+            "b......b",
+        ],
+        Kind::Cart => &[
+            "........", "..cc.u..", "oooooooo", "bobbbob.", ".bmmb.bb", "bmbbmb..", "bmbbmb..",
+            ".bmmb...",
+        ],
+        Kind::TallGrass => &[
+            "..y..y..", ".lg.lg.l", ".gl.gg.g", "lg.gg.lg", ".gg.gGg.", "g.gGgg.g", ".GgGGgG.",
+            "..GGGG..",
+        ],
+        Kind::Fern => &[
+            "........", "...g....", ".g.lg.g.", "..glgl..", "glgGGglg", ".lgGGgl.", "g.gGGg.g",
+            "...GG...",
+        ],
+        Kind::Sunflower => &[
+            ".yyy.yy.", "yybyyby.", ".yyy.yy.", "..gl..g.", ".lgg.lg.", "..g.gg..", "..gGg...",
+            "..GG....",
+        ],
+        Kind::Pumpkin => &[
+            "...g....", "...bg...", ".uuouuu.", "uuoyuouu", "uouuouou", "uuoyuouu", ".uuouuu.",
+            "g.GGG.gg",
+        ],
+        Kind::Crops => &[
+            "y.y.y.y.", "yoyoyoyo", "g.g.g.g.", "bbbbbbbb", "y.y.y.y.", "yoyoyoyo", "g.g.g.g.",
+            "bbbbbbbb",
+        ],
+        Kind::Cactus => &[
+            "...k....", "..gGg...", "g.gGg...", "gggGg.g.", ".ggGg.g.", "..gGgggg", "..gGg...",
+            "ccgGgcc.",
+        ],
+        Kind::Palm => &[
+            "lgg..ggl", "g..lg..g", ".g.bb.g.", "g...b..g", ".....b..", ".....b..", "....b...",
+            "...bb...",
+        ],
+        Kind::AutumnTree => &[
+            "...yy...", "..yuuy..", ".ruuyur.", "ruyuuurR", "RruurRR.", ".R.bb.R.", "...bo...",
+            ".u.bbr..",
+        ],
+        Kind::BlossomTree => &[
+            "..kkw...", ".kkwkkk.", "kwkkKkkw", "kkKkkKk.", ".K.bb.K.", "...b....", "..bb.k..",
+            ".k.bb...",
+        ],
         Kind::Cube | Kind::Imported(_) => &[
             ".....aa.....",
             "...aassaa...",
@@ -377,6 +485,11 @@ fn paint_pixels(p: &Painter, center: Pos2, pixels: &[&str], scale: f32) {
                 b'p' => 0xff9a78,
                 b't' => 0x54dbc3,
                 b'T' => 0x198da6,
+                b'k' => 0xffa6c9,
+                b'K' => 0xe0669a,
+                b'm' => 0x4a4458,
+                b'n' => 0xc0603f,
+                b'u' => 0xf08a24,
                 _ => continue,
             };
             let pos = origin + vec2(x as f32, row as f32) * scale;

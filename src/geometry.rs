@@ -92,6 +92,22 @@ impl Batch {
         }
     }
 
+    /// Move another batch's triangles into this one.
+    pub fn append(&mut self, other: Batch) {
+        let offset = self.p.len() as u32;
+        self.p.extend(other.p);
+        self.n.extend(other.n);
+        self.uv.extend(other.uv);
+        self.c.extend(other.c);
+        self.indices
+            .extend(other.indices.into_iter().map(|i| i + offset));
+    }
+
+    /// The index the next vertex will receive.
+    pub fn next_index(&self) -> u32 {
+        self.p.len() as u32
+    }
+
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
     }

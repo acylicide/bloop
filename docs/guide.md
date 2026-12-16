@@ -59,9 +59,13 @@ Use **Terrain size** in the Terrain panel or under **Environment** to set **Widt
 
 **Terrain** edits the current preset in place. Choose **Flat**, **Creek**, **Meadow** or **Studio** under **Environment**. Switching presets keeps your brush strokes and placed objects. To fill in part of the creek, paint **Ground** over the water before sculpting there.
 
-## Trees and rocks
+## Trees, plants and rocks
 
 Choose **Trees** on the object shelf to add a white-barked birch, broad maple, weeping willow or tall cypress. All four share the same green foliage and each has a leafless version. Toggle **Dead tree** under **Appearance** to switch in place while keeping the tree's position, size and collision radius.
+
+The shelf also has a leaning palm, an autumn tree in orange, gold and red with leaves scattered at its feet, and a pink blossom tree that sheds petals on the grass.
+
+Choose **Plants** for mushrooms, cattails, lavender and berry bushes, along with tall grass, a fern, a clump of sunflowers, a pumpkin patch, a cactus and a crop bed. **Crops** grows rows of **Wheat**, **Cabbage** or **Carrot**. It extends like a fence: **Bay width** and **Extra sections** lengthen the bed and **Depth** sets how far it reaches back. Cabbage and carrot beds have board edging, so turn off **Left edge** or **Right edge** where two beds meet. Beds and pumpkins follow the ground and collect snow.
 
 Choose **Rocks** for six shapes in the same stone gray. The shelf includes a boulder, flat river rock, layered sandstone, basalt columns, a leaning crag and small cobbles. Scenery rocks follow slopes, sit at the waterline, take on warmer colors on sand and collect snow on their tops. Use **Extra sections** to extend a row. Each section follows its own patch of ground, including when rotated or scaled. Y still controls the height offset.
 
@@ -75,9 +79,21 @@ Open [Cedar Camp](../levels/cedar-camp.mini.json) for a playable example. Select
 4. For a six-by-four cabin, use three two-unit bays across the front and back and two along each side. Give the roof two extra sections and a **Depth** of 4. Roof Y starts at 2.5 to meet standard walls. For taller walls, set roof Y to wall Y plus 2.5 times the wall scale and height multiplier.
 5. Choose **Gable**, **Shed** or **Flat**. Adjust **Rise** and **Overhang**. Disable **Left end** or **Right end** where roofs join. **Fill roof ends** closes the spaces under the slopes.
 
-Scenery follows the ground after painting, moving, rotating or resizing. Posts sample the terrain independently. Exposed wood collects snow while tent canvas stays clear. Both warm on sand and darken near the waterline. **Lit** controls flames and sparks. A campfire placed directly in water goes out. Up to eight visible fires cast a warm glow at once.
+Scenery follows the ground after painting, moving, rotating or resizing. Posts sample the terrain independently. Exposed wood collects snow while tent canvas stays clear. Both warm on sand and darken near the waterline. **Lit** controls flames and sparks. A campfire placed directly in water goes out. Up to eight visible fires and lamps cast a warm glow at once.
 
 ![Cedar Camp with a timber cabin, fenced campsite and fire](cedar-camp.png)
+
+## Build a village
+
+Select **Village** on the shelf for stone and brick walls, stairs, window boxes, a well, a bench, a table, a barrel, a crate, a lantern, a street lamp, a market stall and a cart. **Landmarks** holds a ruined pillar, a statue, a shrine, a windmill and a gravestone.
+
+1. Stone walls, brick walls, stairs, window boxes, benches, tables and market stalls are modular like cabin walls. Snap them end to end, set **Bay width** and **Extra sections**, or choose **Split bays**. Masonry stands 2.5 units tall, so it meets timber walls and roofs at the same height.
+2. **Windows** adds a shuttered window to every bay of a stone or brick wall. To hang a planter under each sill, add a **Window box** at the same position, rotation and bay width. **Garden wall** turns the wall into a waist-high run with capped piers.
+3. Each flight of **Stairs** climbs 1.2 units in six steps toward its back. In play, walk up from the front. Turn off **Left wall** or **Right wall** where a flight meets a wall. To keep climbing, place another flight at Y = 1.2 directly behind the first.
+4. **Left arm** and **Right arm** shape bench ends. **Table setting** lays out bread, fruit, a jug and candles, and **Candles lit** lights them. **Produce** fills the market stall and **Cargo** loads the cart.
+5. Lanterns, street lamps and the shrine have **Lit**. Lit lamps glow and warm nearby surfaces, sharing the eight-light limit with campfires.
+
+Stone and brick walls follow the ground post by post and fill the gap under their footings with stone. Stairs, the well, benches, tables, stalls, street lamps and landmarks stay level on slopes, and their bases reach down to lower ground. Stone and wood collect snow, warm on sand and darken near the waterline, like the camp pieces.
 
 ## Weather, waterfalls and crossings
 
