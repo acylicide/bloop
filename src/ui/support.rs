@@ -5,7 +5,7 @@ use std::{
 };
 
 const DELAY: f64 = 10. * 60.;
-const GITHUB: &str = "https://github.com/acylicide/miniengine";
+const GITHUB: &str = "https://github.com/acylicide/bloop";
 
 #[derive(Default)]
 pub(super) struct Prompt {
@@ -89,7 +89,7 @@ impl Prompt {
                     icon(ui.painter(), r.center(), Kind::Spark, 4.);
                     ui.add_space(4.);
                     ui.vertical(|ui| {
-                        ui.heading("Enjoying MiniEngine?");
+                        ui.heading("Enjoying bloop?");
                         ui.colored_label(MUTED, "Star it on GitHub, or donate.");
                     });
                 });

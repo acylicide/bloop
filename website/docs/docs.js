@@ -116,7 +116,7 @@
     p.insertAdjacentHTML("beforeend", `<nav class="pager">${
       prev ? `<a class="prev" href="#/${prev.id}"><small>← Previous</small><span>${prev.dataset.title}</span></a>` : ""}${
       next ? `<a class="next" href="#/${next.id}"><small>Next →</small><span>${next.dataset.title}</span></a>` : ""}</nav>
-      <div class="page-foot"><span>MiniEngine 0.4.0</span><a href="https://github.com/acylicide/miniengine/blob/main/docs/guide.md">Edit the guide on GitHub</a></div>`);
+      <div class="page-foot"><span>bloop 0.4.0</span><a href="https://github.com/acylicide/bloop/blob/main/docs/guide.md">Edit the guide on GitHub</a></div>`);
     p.insertAdjacentHTML("afterbegin", `<div class="crumbs">Docs<i></i>${p.dataset.group}</div>`);
   });
 
@@ -173,7 +173,7 @@
       const r = activeLink.getBoundingClientRect(), s = sb.getBoundingClientRect();
       if (r.top < s.top + 40 || r.bottom > s.bottom - 40) sb.scrollTo({ top: sb.scrollTop + r.top - s.top - s.height / 3, behavior: reduced ? "auto" : "smooth" });
     }
-    document.title = `${page.dataset.title} · MiniEngine Docs`;
+    document.title = `${page.dataset.title} · bloop Docs`;
     const enter = () => {
       if (prev) prev.classList.remove("on", "leaving");
       page.classList.add("on");

@@ -1,6 +1,8 @@
-# MiniEngine guide
+# bloop guide
 
-[Back to MiniEngine](../README.md)
+[Back to bloop](../README.md)
+
+bloop is a small, cute pixel 3D scene builder for beginners. This guide covers running it, building scenes, scripting in Lua and sharing what you make.
 
 ## Run
 
@@ -24,13 +26,13 @@ Open **File > Settings** or press **Ctrl+,** while editing. Preview the editor a
 
 ## Hide panels
 
-Open **View** in the top bar to show or hide **Objects**, **Add objects**, **Properties**, the toolbar and the status bar. You can also click the **×** on a panel. **Hide all panels** (**Ctrl+H**) leaves only the scene and the top bar, and pressing it again restores your layout. MiniEngine remembers the layout for all levels. Clicking **Terrain** shows **Properties** because the brushes live there. The quick tour temporarily shows every panel.
+Open **View** in the top bar to show or hide **Objects**, **Add objects**, **Properties**, the toolbar and the status bar. You can also click the **×** on a panel. **Hide all panels** (**Ctrl+H**) leaves only the scene and the top bar, and pressing it again restores your layout. bloop remembers the layout for all levels. Clicking **Terrain** shows **Properties** because the brushes live there. The quick tour temporarily shows every panel.
 
-After you finish or skip the quick tour, MiniEngine asks whether to share usage data. **No thanks** or **Esc** keeps telemetry off. To change your choice later, toggle **Telemetry** under **Privacy** and click **Apply**. Resetting appearance defaults preserves your privacy choice.
+After you finish or skip the quick tour, bloop asks whether to share usage data. **No thanks** or **Esc** keeps telemetry off. To change your choice later, toggle **Telemetry** under **Privacy** and click **Apply**. Resetting appearance defaults preserves your privacy choice.
 
-If you opt in, MiniEngine sends PostHog an editor launch event and one event the first time you playtest in that session. Events include the engine version and a random ID that changes each session. They exclude level content, scripts and file paths. Standalone games and launches with `--open`, `--play`, `--capture` or `--benchmark` skip telemetry and the prompt.
+If you opt in, bloop sends PostHog an editor launch event and one event the first time you playtest in that session. Events include the app version and a random ID that changes each session. They exclude level content, scripts and file paths. Standalone games and launches with `--open`, `--play`, `--capture` or `--benchmark` skip telemetry and the prompt.
 
-After ten minutes with the editor in focus across sessions, MiniEngine asks if you'd like to star the project on GitHub. The prompt waits until you finish playtesting. Choose **No thanks** or press **Esc** to dismiss it permanently. MiniEngine saves the timer and your dismissal locally.
+After ten minutes with the editor in focus across sessions, bloop asks if you'd like to star the project on GitHub. The prompt waits until you finish playtesting. Choose **No thanks** or press **Esc** to dismiss it permanently. bloop saves the timer and your dismissal locally.
 
 ## Recover unsaved edits
 
@@ -38,7 +40,7 @@ Every ten seconds while you have unsaved changes, the editor checks for new edit
 
 After an interruption, choose **Recover draft** to open the latest available draft as an unsaved copy. Use **Save** to choose a destination. **Later** keeps the draft available under **File → Recover draft**. **Discard draft** deletes it. A successful manual save, undoing back to the saved state or deliberately discarding changes clears the current draft. Edits since the last completed draft can still be lost.
 
-Drafts live in the `recovery` folder under MiniEngine's local settings directory. On Windows this is `%LOCALAPPDATA%\MiniEngine`. Elsewhere the editor uses `$XDG_CONFIG_HOME/MiniEngine` or `~/.config/MiniEngine`. Each open editor keeps its own draft. Player saves use a separate `progress` folder. Neither is included in level codes.
+Drafts live in the `recovery` folder under bloop's local settings directory. On Windows this is `%LOCALAPPDATA%\bloop`. Elsewhere the editor uses `$XDG_CONFIG_HOME/bloop` or `~/.config/bloop`. Each open editor keeps its own draft. Player saves use a separate `progress` folder. Neither is included in level codes. If you used an earlier version, the old `MiniEngine` folder is renamed to `bloop` the first time the app starts, so your drafts and settings carry over.
 
 ## Share a level
 
@@ -183,7 +185,7 @@ Open **Level UI** and choose **Start**, **HUD** or **End**. Each has a template.
 
 Open **Sound** to preview clips, set volume, and assign Start, Pickup, Finish or looping Music. Choose **Off** to clear a slot. The four built-in sounds are Chime, Spark, Fanfare and Meadow. Import or drop a mono or stereo 16-bit PCM WAV file (8–96 kHz, up to 8 MiB each, 32 clips per level). Use a unique filename. The level embeds the audio and uses the filename without its extension in Lua.
 
-Call `game.play("Chime")` for a single cue, `game.play("Meadow", true)` to loop or `game.stop("Meadow")` to stop that clip. Trigger these on events, since the engine calls update every frame. Up to 16 sounds can play together. Restarting or stopping play clears the mixer.
+Call `game.play("Chime")` for a single cue, `game.play("Meadow", true)` to loop or `game.stop("Meadow")` to stop that clip. Trigger these on events, since bloop calls update every frame. Up to 16 sounds can play together. Restarting or stopping play clears the mixer.
 
 ## Debug a level
 
@@ -221,7 +223,7 @@ function update(dt, game)
 end
 ```
 
-The engine calls `update(dt, game)` before movement each frame. `dt` is elapsed time in seconds. Use locals outside the function to keep state across frames. Pressing Stop discards runtime changes.
+bloop calls `update(dt, game)` before movement each frame. `dt` is elapsed time in seconds. Use locals outside the function to keep state across frames. Pressing Stop discards runtime changes.
 
 | Lua field | Meaning |
 |---|---|
@@ -310,7 +312,7 @@ cargo run --release --locked -- --benchmark
 cargo run --release --locked -- --benchmark --reference
 ```
 
-The collision benchmark compares 50,000 movement checks in a 10,000-object scene and asserts identical results. It reports grid build time separately. The frame benchmark disables VSync, warms up for 120 frames, then measures five seconds. The reference mode uses the same MiniEngine level and editor, restores ten shadow samples for light scattering, and resolves at full viewport resolution. It measures those rendering changes within MiniEngine. Results vary by hardware and scene.
+The collision benchmark compares 50,000 movement checks in a 10,000-object scene and asserts identical results. It reports grid build time separately. The frame benchmark disables VSync, warms up for 120 frames, then measures five seconds. The reference mode uses the same bloop level and editor, restores ten shadow samples for light scattering, and resolves at full viewport resolution. It measures those rendering changes within bloop. Results vary by hardware and scene.
 
 Use `--capture path.png` to capture a rendered frame and exit. It also works with `--open` or `--play`.
 

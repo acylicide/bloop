@@ -214,7 +214,7 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
         .show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 logo(ui);
-                ui.label(RichText::new("miniengine").size(21.).strong().color(WHITE));
+                ui.label(RichText::new("bloop").size(21.).strong().color(WHITE));
                 ui.add_space(6.);
                 ui.add_space(4.);
                 let playing = ed.play.is_some();
@@ -1943,7 +1943,7 @@ fn script_window(ctx: &Context, ed: &mut Editor, font_size: f32) {
                 ui.label("Object scripts run after the level in scene order. Use update(dt, game, this) with this.id, name, x, z, taken, hidden and extensions.");
                 ui.monospace("this.x = this.x + dt\nthis.tint = {255, 180, 90}\ngame.move('Gate', x, y, z)\ngame.tint('Gate', 255, 80, 40)\nlocal orb = game.create('Spark', 'Orb', 2, 0, 3)\ngame.play('Chime')   game.stop('Meadow')\ngame.finish = true   print(game.score)");
                 ui.label("Create objects once per unique name. The Debug tab opens the console during play.");
-                ui.label("The engine calls update(dt, game) before movement each frame. dt is seconds. Locals outside the function persist during play.");
+                ui.label("bloop calls update(dt, game) before movement each frame. dt is seconds. Locals outside the function persist during play.");
                 ui.monospace("game.dx, dz, sprint, space, interact (E), button\ngame.surface, score, total, objects");
                 ui.label("Set game.speed (0–8), x, z, lift or message. Look up objects by name. Give scripted objects unique names.");
                 ui.monospace("local gate = game.objects['Gate']\ngame.hidden[gate.id] = game.score > 0");

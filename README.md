@@ -1,16 +1,16 @@
-# MiniEngine
+# bloop
 
-A desktop editor and player for small 3D games with pixel-art rendering. Paint terrain, place objects, and script interactions in Lua, then jump in and play.
+bloop is a small, cute pixel 3D scene builder for beginners. Paint terrain, place objects, and script interactions in Lua, then jump in and play.
 
-![Cedar Camp in the MiniEngine editor, with a timber cabin, tent, and campfire](docs/cedar-editor.png)
+![Cedar Camp in the bloop editor, with a timber cabin, tent, and campfire](docs/cedar-editor.png)
 
 ## Quick start
 
 Install [Rust](https://rustup.rs/) and a C compiler. On Windows, select **Desktop development with C++** in Visual Studio Build Tools.
 
 ```sh
-git clone https://github.com/acylicide/miniengine.git
-cd miniengine
+git clone https://github.com/acylicide/bloop.git
+cd bloop
 cargo run --release --locked
 ```
 
@@ -43,6 +43,6 @@ Built with [Bevy](https://bevy.org/) and [egui](https://github.com/emilk/egui). 
 
 ## License
 
-MiniEngine is licensed under the [Apache License 2.0](LICENSE). You can use, change and share it, as long as you keep the license and the credit in [NOTICE](NOTICE).
+bloop is licensed under the [Apache License 2.0](LICENSE). You can use, change and share it, as long as you keep the license and the credit in [NOTICE](NOTICE).
 
 The mascot logo (`assets/logo.png`) is not covered by this license. Fonts and libraries keep their own licenses.

@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 # Recaptures the website screenshots that aren't already in docs/.
 # Run from the repository root after `cargo build --release --locked`.
-# Uses MiniEngine's own --capture flag; the engine is not modified.
+# Uses bloop's own --capture flag; the app is not modified.
 set -e
-E=target/release/miniengine
+E=target/release/bloop
 C=website/capture
 
 $E --play levels/cedar-camp.mini.json            --capture $C/cedar-day-play.png

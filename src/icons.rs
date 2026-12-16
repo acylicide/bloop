@@ -503,18 +503,18 @@ fn paint_pixels(p: &Painter, center: Pos2, pixels: &[&str], scale: f32) {
 }
 
 pub fn logo(ui: &mut Ui) {
-    let id = Id::new("miniengine-logo");
+    let id = Id::new("bloop-logo");
     let texture = ui
         .data(|data| data.get_temp::<TextureHandle>(id))
         .unwrap_or_else(|| {
             let pixels = image::load_from_memory(include_bytes!("../assets/logo.png"))
-                .expect("embedded MiniEngine logo")
+                .expect("embedded bloop logo")
                 .into_rgba8();
             let size = [pixels.width() as usize, pixels.height() as usize];
             let image = ColorImage::from_rgba_unmultiplied(size, &pixels);
             let texture = ui
                 .ctx()
-                .load_texture("MiniEngine", image, TextureOptions::LINEAR);
+                .load_texture("bloop", image, TextureOptions::LINEAR);
             ui.data_mut(|data| data.insert_temp(id, texture.clone()));
             texture
         });

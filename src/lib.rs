@@ -34,10 +34,10 @@ use std::process::{ExitCode, Termination};
 
 /// Launch the editor, or open a level in the standalone player with `--play`.
 pub fn run_editor() -> ExitCode {
-    run("MiniEngine", None)
+    run("bloop", None)
 }
 
-/// Launch a standalone game from the bytes of a MiniEngine level file.
+/// Launch a standalone game from the bytes of a bloop level file.
 pub fn run_game(title: &str, level: &[u8]) -> ExitCode {
     run(title, Some(level))
 }

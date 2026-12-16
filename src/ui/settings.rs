@@ -5,14 +5,43 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const DISCLOSURE: &str = "Send editor launches and first playtests to PostHog with the engine version and a random session ID. No project content or file paths.";
+const DISCLOSURE: &str = "Send editor launches and first playtests to PostHog with the app version and a random session ID. No project content or file paths.";
 
+/// The folder name before the app was renamed to bloop.
+const OLD_DIR: &str = "MiniEngine";
+
+/// The folder that holds settings, recovery drafts and saved progress.
+///
+/// Called from several places, so the answer is worked out once per run. The first call moves
+/// a folder left by an earlier version to its new name.
 pub(crate) fn config_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA")
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .map(|dir| dir.join("MiniEngine"))
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .map(|base| migrate(&base))
+    })
+    .clone()
+}
+
+/// Returns `base/bloop`. If only the old `base/MiniEngine` folder exists, it is renamed first.
+/// When the rename fails, the old folder keeps being used. Nothing is deleted or merged.
+fn migrate(base: &Path) -> PathBuf {
+    let dir = base.join("bloop");
+    let old = base.join(OLD_DIR);
+    if !dir.exists() && old.is_dir() {
+        if let Err(err) = fs::rename(&old, &dir) {
+            bevy::log::warn!(
+                "Could not move {} to {}: {err}",
+                old.display(),
+                dir.display()
+            );
+            return old;
+        }
+    }
+    dir
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -451,5 +480,41 @@ mod tests {
         );
         assert!(!settings.open);
         assert_eq!(settings.draft, current);
+    }
+
+    #[test]
+    fn old_settings_folder_is_renamed_once_and_never_overwritten() {
+        let base = tempfile::tempdir().unwrap();
+        let (old, new) = (base.path().join("MiniEngine"), base.path().join("bloop"));
+        assert_eq!(migrate(base.path()), new);
+        assert!(!old.exists() && !new.exists());
+
+        fs::create_dir_all(old.join("recovery")).unwrap();
+        fs::write(old.join("settings.json"), b"{\"compact\":true}").unwrap();
+        assert_eq!(migrate(base.path()), new);
+        assert!(!old.exists());
+        assert!(new.join("recovery").is_dir());
+        assert_eq!(
+            fs::read(new.join("settings.json")).unwrap(),
+            b"{\"compact\":true}"
+        );
+        assert_eq!(migrate(base.path()), new);
+
+        let other = tempfile::tempdir().unwrap();
+        fs::create_dir_all(other.path().join("MiniEngine")).unwrap();
+        fs::write(
+            other.path().join("MiniEngine").join("settings.json"),
+            b"old",
+        )
+        .unwrap();
+        fs::create_dir_all(other.path().join("bloop")).unwrap();
+        assert_eq!(migrate(other.path()), other.path().join("bloop"));
+        assert!(
+            other
+                .path()
+                .join("MiniEngine")
+                .join("settings.json")
+                .exists()
+        );
     }
 }

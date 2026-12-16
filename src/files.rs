@@ -190,7 +190,7 @@ fn launch(
 }
 
 fn run(action: Action, level: Level, path: Option<PathBuf>) -> Job {
-    let dialog = || rfd::FileDialog::new().add_filter("MiniEngine level", &["json"]);
+    let dialog = || rfd::FileDialog::new().add_filter("bloop level", &["json"]);
     match action {
         Action::CopyCode => return encode_code(&level).map(Response::Code),
         Action::Recover(path) => {
