@@ -193,7 +193,7 @@ fn picker(ui: &mut Ui, ed: &mut Editor, view: &mut View) {
     });
     let text = match &name {
         Some(n) if ed.object_script => format!(
-            "Runs every frame for {n} only, after the level script. It can change {n} through this."
+            "Runs every frame for {n} only, after the level script. In it, the word this stands for {n}."
         ),
         _ if view.pick_hint => {
             "To give one object its own script, select it in the scene or in Objects first.".into()
@@ -396,7 +396,8 @@ fn problem(report: &str) -> Option<Problem> {
     })
 }
 
-/// Says a Lua error in plain words, for the errors beginners meet most.
+/// Says a Lua error in plain words, for the errors beginners meet most. Names from scripts are
+/// between backticks, for `prose`.
 fn explain(message: &str) -> Option<String> {
     let m = message.to_lowercase();
     // The name Lua quotes, as in "attempt to index a nil value (local 'gate')".
@@ -407,22 +408,22 @@ fn explain(message: &str) -> Option<String> {
     let text = if m.contains("attempt to index a nil value") {
         match quoted {
             Some(n @ ("game" | "this")) => format!(
-                "{n} only exists inside function update. Move this line into update."
+                "`{n}` only exists inside `function update`. Move this line into `update`."
             ),
             Some(n @ ("string" | "table" | "os" | "io" | "require" | "debug" | "load")) => {
                 format!(
-                    "Scripts can't use {n}. They can use math, pairs, ipairs, type, tostring, tonumber, assert, error and print."
+                    "Scripts can't use `{n}`. They can use math, pairs, ipairs, type, tostring, tonumber, assert, error and print."
                 )
             }
             Some(n) => format!(
-                "{n} is nil, which means it has no value, so there is nothing inside it to read. If it comes from game.objects, check that the name matches the Objects list exactly."
+                "`{n}` is nil, which means it has no value, so there is nothing inside it to read. If it comes from `game.objects`, check that the name matches the Objects list exactly."
             ),
             None => "Something on this line is nil, which means it has no value. Check the names used here.".into(),
         }
     } else if m.contains("attempt to call a nil value") {
         match quoted {
             Some(n) => format!(
-                "{n} isn't something scripts can call. Check its spelling, or find the right name in the guide."
+                "`{n}` isn't something scripts can call. Check its spelling, or find the right name in the guide."
             ),
             None => "This line calls something that doesn't exist. Check the spelling.".into(),
         }
@@ -431,7 +432,7 @@ fn explain(message: &str) -> Option<String> {
     } else if m.contains("attempt to compare") {
         "This line compares values that can't be compared, such as a number and text.".into()
     } else if m.contains("attempt to concatenate") {
-        "Only text and numbers can be joined with .. and one of these values is something else."
+        "Only text and numbers can be joined with `..` and one of these values is something else."
             .into()
     } else if m.contains("'end' expected") {
         let opened = message
@@ -443,16 +444,16 @@ fn explain(message: &str) -> Option<String> {
             });
         match opened {
             Some((word, n)) => {
-                format!("An end is missing. The {word} that starts on line {n} needs its own end.")
+                format!("An `end` is missing. The `{word}` that starts on line {n} needs its own `end`.")
             }
             None => {
-                "An end is missing. Every function, if, for and while needs its own end.".into()
+                "An `end` is missing. Every `function`, `if`, `for` and `while` needs its own `end`.".into()
             }
         }
     } else if m.contains("'then' expected") {
-        "An if needs then after its condition, as in: if game.space then".into()
+        "An `if` needs `then` after its condition, as in `if game.space then`.".into()
     } else if m.contains("'do' expected") {
-        "A for or while loop needs do after it, as in: for i = 1, 3 do".into()
+        "A `for` or `while` loop needs `do`, as in `for i = 1, 3 do`.".into()
     } else if m.contains("unfinished string") {
         "A piece of text is missing its closing quote.".into()
     } else if m.contains("')' expected") || m.contains("'}' expected") || m.contains("']' expected")
@@ -464,19 +465,20 @@ fn explain(message: &str) -> Option<String> {
     {
         "Lua can't read this line. Look for a typo, an extra symbol or a missing word.".into()
     } else if m.contains("define function update") {
-        "Every script needs a function called update. Insert the example to see how one looks."
+        "Every script needs a function called `update`. Insert the example to see how one looks."
             .into()
     } else if m.contains("exceeded 50,000 instructions") {
         "The script did too much work in one frame. Look for a loop that never ends.".into()
     } else if m.contains("not enough memory") {
         "The script used too much memory. Look for a table that keeps growing.".into()
     } else if m.contains("unknown object kind") {
-        "That kind of object doesn't exist. Use a name from Add objects, such as \"Spark\".".into()
+        "That kind of object doesn't exist. Use a name from Add objects, such as `\"Spark\"`."
+            .into()
     } else if m.contains("unknown object") {
         "No object has that name. Names must match the Objects list exactly, capitals included."
             .into()
     } else if m.contains("unknown sound") {
-        "No sound has that name. Use a name from the Sound window, such as \"Chime\".".into()
+        "No sound has that name. Use a name from the Sound window, such as `\"Chime\"`.".into()
     } else if m.contains("read-only object field") {
         "Scripts can change only x, y, z, tint and hidden of an object.".into()
     } else if m.contains("exceeds 64 kib") {
@@ -553,7 +555,7 @@ fn problem_card(
             });
             ui.add(Label::new(RichText::new(&whose).color(GRAY).size(size - 1.)).wrap());
             if let Some(hint) = &found.hint {
-                ui.add(Label::new(RichText::new(hint).color(WHITE)).wrap());
+                ui.add(Label::new(prose(hint, size, WHITE)).wrap());
             }
             let said = if found.hint.is_some() {
                 format!("Lua says: {}", found.message)
@@ -918,7 +920,11 @@ fn footer(ui: &mut Ui, text: &str, cursor: Option<(usize, usize)>) {
                 },
             };
             ui.add(Label::new(RichText::new(place).color(GRAY).size(small)).selectable(false));
-            right(ui, |ui| size_meter(ui, text.len()));
+            right(ui, |ui| {
+                // Clear of the window's resize corner.
+                ui.add_space(14.);
+                size_meter(ui, text.len());
+            });
         },
     );
 }
@@ -1005,26 +1011,26 @@ const TOPICS: &[Topic] = &[
         about: "How a script runs",
         tips: &[
             Tip::whole(
-                "bloop calls update(dt, game) every frame, before the player moves. dt is the time since the last frame, in seconds.",
+                "bloop calls `update(dt, game)` every frame, before the player moves. `dt` is the time since the last frame, in seconds.",
                 "function update(dt, game)\n    game.message = \"Hello!\"\nend\n",
             ),
             Tip::whole(
-                "Values made with local outside update keep their value while you play.",
+                "Values made with `local` outside `update` keep their value while you play.",
                 "local time = 0\nfunction update(dt, game)\n    time = time + dt\n    game.message = math.floor(time)\nend\n",
             ),
             Tip {
                 object: true,
                 ..Tip::whole(
-                    "An object's own script runs after the level script, in scene order. Its update also gets this: the object itself.",
+                    "An object's own script runs after the level script, in scene order. Its `update` also gets `this`: the object itself.",
                     "local time = 0\nfunction update(dt, game, this)\n    time = time + dt\n    this.y = math.sin(time) * 0.5 + 0.5\nend\n",
                 )
             },
             Tip::object(
-                "this has id, name, kind, x, y, z, tint, taken, hidden and extensions (the extra sections of a bridge, rock or block). Scripts can change x, y, z, tint and hidden.",
+                "`this` has id, name, kind, x, y, z, tint, taken, hidden and extensions (the extra sections of a bridge, rock or block). Scripts can change x, y, z, tint and hidden.",
                 "if this.taken then\n    game.message = \"Got \" .. this.name\nend",
             ),
             Tip::note(
-                "Scripts can use math, pairs, ipairs, type, tostring, tonumber, assert, error and print. Join text and numbers with two dots, as in \"Score \" .. game.score.",
+                "Scripts can use math, pairs, ipairs, type, tostring, tonumber, assert, error and print. Join text and numbers with two dots, as in `\"Score \" .. game.score`.",
             ),
         ],
     },
@@ -1034,23 +1040,23 @@ const TOPICS: &[Topic] = &[
         about: "Keys, buttons and the ground",
         tips: &[
             Tip::lines(
-                "game.dx and game.dz say which way the player walks, each from -1 to 1.",
+                "`game.dx` and `game.dz` say which way the player walks, each from -1 to 1.",
                 "if game.dx == 0 and game.dz == 0 then\n    game.message = \"Standing still\"\nend",
             ),
             Tip::lines(
-                "game.sprint and game.space are true while Shift or Space is held. game.interact is true on the frame E is pressed.",
+                "`game.sprint` and `game.space` are true while Shift or Space is held. `game.interact` is true on the frame E is pressed.",
                 "if game.interact then\n    game.message = \"You pressed E\"\nend",
             ),
             Tip::lines(
-                "When a HUD button made in Level UI is set to Send to Lua, game.button holds its label on the frame it is clicked.",
+                "When a HUD button made in Level UI is set to Send to Lua, `game.button` holds its label on the frame it is clicked.",
                 "if game.button == \"Hint\" then\n    game.message = \"Try the east bank\"\nend",
             ),
             Tip::lines(
-                "game.surface is the ground under the player: Grass, Sand, Snow, Water, Dirt, Ice, Ground or Bare.",
+                "`game.surface` is the ground under the player: Grass, Sand, Snow, Water, Dirt, Ice, Ground or Bare.",
                 "if game.surface == \"Sand\" then\n    game.speed = 0.5\nend",
             ),
             Tip::lines(
-                "game.score is how many pickups were collected, and game.total how many there are.",
+                "`game.score` is how many pickups were collected, and `game.total` how many there are.",
                 "local left = game.total - game.score\ngame.message = left .. \" left to find\"",
             ),
         ],
@@ -1061,19 +1067,19 @@ const TOPICS: &[Topic] = &[
         about: "Speed, position and messages",
         tips: &[
             Tip::lines(
-                "Set game.speed to change how fast the player walks, from 0 to 8. 1 is normal.",
+                "Set `game.speed` to change how fast the player walks, from 0 to 8. 1 is normal.",
                 "game.speed = 2",
             ),
             Tip::lines(
-                "Set game.message to show text on screen, up to 160 letters. It shows while your script keeps setting it, every frame.",
+                "Set `game.message` to show text on screen, up to 160 letters. It shows while your script keeps setting it, every frame.",
                 "game.message = \"Find the lost key\"",
             ),
             Tip::lines(
-                "game.x and game.z are where the player stands, and game.lift how high. Set them to move the player.",
+                "`game.x` and `game.z` are where the player stands, and `game.lift` how high. Set them to move the player.",
                 "game.lift = 1",
             ),
             Tip::lines(
-                "Set game.finish to true to end the level and show its End screen. This ends it after three pickups.",
+                "Set `game.finish` to `true` to end the level and show its End screen. This ends it after three pickups.",
                 "if game.score == 3 then\n    game.finish = true\nend",
             ),
         ],
@@ -1084,23 +1090,23 @@ const TOPICS: &[Topic] = &[
         about: "Find, move, color, hide and create",
         tips: &[
             Tip::lines(
-                "Find an object by its name in game.objects. Give the objects you script unique names.",
+                "Find an object by its name in `game.objects`. Give the objects you script unique names.",
                 "local gate = game.objects[\"Gate\"]",
             ),
             Tip::lines(
-                "Hide an object with game.hidden and its id. Set it to false to show it again.",
+                "Hide an object with `game.hidden` and its id. Set it to false to show it again.",
                 "local gate = game.objects[\"Gate\"]\ngame.hidden[gate.id] = game.score > 0",
             ),
             Tip::lines(
-                "game.move puts an object at x, y and z. game.tint colors it with red, green and blue, each from 0 to 255.",
+                "`game.move` puts an object at x, y and z. `game.tint` colors it with red, green and blue, each from 0 to 255.",
                 "game.move(\"Gate\", 2, 0, 3)\ngame.tint(\"Gate\", 255, 80, 40)",
             ),
             Tip::object(
-                "In an object's script, change it through this.",
+                "In an object's script, change it through `this`.",
                 "this.tint = {255, 180, 90}\nthis.hidden = game.score > 2",
             ),
             Tip::lines(
-                "game.create adds an object and gives it back: a kind from Add objects, a new unique name, then x, y and z. Create each name only once.",
+                "`game.create` adds an object and gives it back: a kind from Add objects, a new unique name, then x, y and z. Create each name only once.",
                 "if not game.objects[\"Orb\"] then\n    game.create(\"Spark\", \"Orb\", 2, 0, 3)\nend",
             ),
         ],
@@ -1111,15 +1117,15 @@ const TOPICS: &[Topic] = &[
         about: "Music and sound effects",
         tips: &[
             Tip::lines(
-                "game.play plays a sound from the Sound window by its name. Chime, Spark, Fanfare and Meadow are built in. update runs every frame, so play sounds when something happens.",
+                "`game.play` plays a sound from the Sound window by its name. Chime, Spark, Fanfare and Meadow are built in. `update` runs every frame, so play sounds when something happens.",
                 "if game.interact then\n    game.play(\"Chime\")\nend",
             ),
             Tip::lines(
-                "Add true to keep a sound looping.",
+                "Add `true` to keep a sound looping.",
                 "if game.interact then\n    game.play(\"Meadow\", true)\nend",
             ),
             Tip::lines(
-                "game.stop stops a sound.",
+                "`game.stop` stops a sound.",
                 "if game.surface == \"Water\" then\n    game.stop(\"Meadow\")\nend",
             ),
         ],
@@ -1130,7 +1136,7 @@ const TOPICS: &[Topic] = &[
         about: "Remember things and travel",
         tips: &[
             Tip::lines(
-                "game.progress remembers true or false, numbers and text from level to level. Playtests keep it only until you press Stop.",
+                "`game.progress` remembers true or false, numbers and text from level to level. Playtests keep it only until you press Stop.",
                 "if game.interact then\n    game.progress.key = true\nend",
             ),
             Tip::lines(
@@ -1138,11 +1144,11 @@ const TOPICS: &[Topic] = &[
                 "if game.progress.key then\n    game.message = \"The gate is open\"\nend",
             ),
             Tip::lines(
-                "game.checkpoint() saves where the player is, and game.respawn() sends them back there. Use them when something happens, not every frame.",
+                "`game.checkpoint()` saves where the player is, and `game.respawn()` sends them back there. Use them when something happens, not every frame.",
                 "if game.surface == \"Water\" then\n    game.respawn()\nend",
             ),
             Tip::lines(
-                "game.transition opens another level saved in the same folder, by its file name.",
+                "`game.transition` opens another level saved in the same folder, by its file name.",
                 "if game.score == 3 then\n    game.transition(\"cave.mini.json\")\nend",
             ),
         ],
@@ -1153,7 +1159,7 @@ const TOPICS: &[Topic] = &[
         about: "Print values and check scripts",
         tips: &[
             Tip::lines(
-                "print writes values to the Lua console. While playing, open Debug in the top bar (or press F3) to read it.",
+                "`print` writes values to the Lua console. While playing, open Debug in the top bar (or press F3) to read it.",
                 "if game.interact then\n    print(\"score\", game.score)\nend",
             ),
             Tip::note(
@@ -1407,6 +1413,23 @@ fn topic_row(ui: &mut Ui, topic: &Topic, open: bool) -> Response {
     response
 }
 
+/// Text with the names from scripts between backticks colored like code.
+fn prose(text: &str, size: f32, color: Color32) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    let words = FontId::proportional(size);
+    let code = FontId::monospace(size - 1.);
+    for (i, part) in text.split('`').enumerate() {
+        if i % 2 == 0 {
+            job.append(part, 0., TextFormat::simple(words.clone(), color));
+        } else {
+            for section in highlight(part, &code).sections {
+                job.append(&part[section.byte_range.clone()], 0., section.format);
+            }
+        }
+    }
+    job
+}
+
 /// One idea of a topic: what it does, the Lua for it, and Insert and Copy.
 fn tip_ui(
     ui: &mut Ui,
@@ -1426,12 +1449,12 @@ fn tip_ui(
                 ui.horizontal_top(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(16., size + 2.), Sense::hover());
                     lucide(ui.painter(), r.center(), INFO, 13., GRAY);
-                    ui.add(Label::new(RichText::new(tip.text).color(MUTED)).wrap());
+                    ui.add(Label::new(prose(tip.text, size, MUTED)).wrap());
                 });
                 ui.add_space(4.);
                 return;
             }
-            ui.add(Label::new(RichText::new(tip.text).color(MUTED)).wrap());
+            ui.add(Label::new(prose(tip.text, size, MUTED)).wrap());
             let font = FontId::monospace((size - 1.).max(12.));
             Frame::new()
                 .fill(FIELD)
@@ -1840,7 +1863,7 @@ mod tests {
         assert_eq!(found.object, None);
         assert_eq!(found.line, Some(3));
         assert_eq!(found.message, "attempt to index a nil value (local 'gate')");
-        assert!(found.hint.unwrap().starts_with("gate is nil"));
+        assert!(found.hint.unwrap().starts_with("`gate` is nil"));
         level.script.clear();
         level.objects[2].script =
             "function update(dt, game, this)\n    if this.taken\n    end\nend".into();
@@ -1852,7 +1875,7 @@ mod tests {
         let found = problem(&script::check(&level)).unwrap();
         assert_eq!(
             found.hint.unwrap(),
-            "An end is missing. The function that starts on line 1 needs its own end."
+            "An `end` is missing. The `function` that starts on line 1 needs its own `end`."
         );
         level.objects[2].script = "local x = 1".into();
         let found = problem(&script::check(&level)).unwrap();
@@ -1996,5 +2019,10 @@ mod tests {
             job.text,
             "local n = game.score -- \"note\"\nprint(\"hi\", 2)"
         );
+        // Guide text colors only the names between backticks.
+        let job = prose("Set `game.speed` to `2`.", 14., MUTED);
+        assert_eq!(job.text, "Set game.speed to 2.");
+        let colors: Vec<_> = job.sections.iter().map(|s| s.format.color).collect();
+        assert_eq!(colors, [MUTED, API, INK, MUTED, NUMBER, MUTED]);
     }
 }
