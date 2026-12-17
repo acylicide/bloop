@@ -1461,7 +1461,7 @@ fn selection_page(ui: &mut Ui, ed: &mut Editor) {
 }
 
 /// The page with nothing selected: the level's name and pixel size. Returns a page to open.
-fn level_page(ui: &mut Ui, ed: &mut Editor) -> Option<Page> {
+fn level_page(ui: &mut Ui, ed: &mut Editor) {
     Section::new(GLOBE, "Level")
         .show(ui, |ui| {
             field_stack(
@@ -1502,23 +1502,6 @@ fn level_page(ui: &mut Ui, ed: &mut Editor) -> Option<Page> {
                 },
             );
         });
-    gap(ui);
-    let mut go = None;
-    if link_card(ui, MOUNTAIN, "Land", "The ground and how big it is.").clicked() {
-        go = Some(Page::Land);
-    }
-    ui.add_space(6.);
-    if link_card(
-        ui,
-        WEATHER,
-        "Weather",
-        "Time of day, rain, snow, fog and fireflies.",
-    )
-    .clicked()
-    {
-        go = Some(Page::Weather);
-    }
-    go
 }
 
 pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
@@ -1567,7 +1550,6 @@ pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> 
             ));
             let page = pages(ui, main, context);
             ui.add_space(8.);
-            let mut go = None;
             ScrollArea::vertical()
                 .id_salt(("props", ed.selected.only(), page))
                 .auto_shrink([false, false])
@@ -1583,15 +1565,12 @@ pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> 
                             } else if let Some(i) = ed.selected.only() {
                                 highlight = object_page(ui, ed, i);
                             } else {
-                                go = level_page(ui, ed);
+                                level_page(ui, ed);
                             }
                         }
                     }
                     ui.add_space(8.);
                 });
-            if let Some(page) = go {
-                ui.data_mut(|d| d.insert_temp(Id::new("properties_page"), (page, context)));
-            }
         });
     highlight
 }
