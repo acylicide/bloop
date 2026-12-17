@@ -363,6 +363,10 @@ fn moment(ui: &mut Ui, i: usize, bank: &mut Sound, clips: &[String], player: &mu
         ui.allocate_ui(vec2(pick, BOX), |ui| {
             // A long name ends with … instead of widening the box.
             ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+            // A list as long as the room below allows, so the level's own sounds show without
+            // scrolling where they fit.
+            let below = ui.ctx().content_rect().bottom() - ui.max_rect().bottom() - 48.;
+            ui.spacing_mut().combo_height = below.clamp(200., roomy(ui.ctx(), 440.));
             icon_dropdown(
                 ui,
                 ("sound_moment", i),
@@ -400,15 +404,31 @@ fn moment(ui: &mut Ui, i: usize, bank: &mut Sound, clips: &[String], player: &mu
 /// The list of a moment's dropdown: No sound, then the built-in sounds and the level's own.
 fn sound_menu(ui: &mut Ui, chosen: &mut String, clips: &[String]) {
     ui.set_min_width(230.);
-    choice(ui, chosen, String::new(), BAN, "No sound").on_hover_text("Keep this moment quiet");
+    // Whether the list was drawn the pass before, or has just opened.
+    let seen = ui.id().with("sound_menu_seen");
+    let pass = ui.ctx().cumulative_pass_nr();
+    let opened = ui
+        .data(|d| d.get_temp::<u64>(seen))
+        .is_none_or(|p| p + 1 < pass);
+    ui.data_mut(|d| d.insert_temp(seen, pass));
+    let was = chosen.clone();
+    let mut entry = |ui: &mut Ui, value: &str, icon: char, label: &str| {
+        let response = choice(ui, chosen, value.to_owned(), icon, label);
+        if opened && value == was {
+            // A long list opens at the chosen sound.
+            response.scroll_to_me(Some(Align::Center));
+        }
+        response
+    };
+    entry(ui, "", BAN, "No sound").on_hover_text("Keep this moment quiet");
     menu_heading(ui, "Built in");
     for (name, (icon, _, about)) in BUILTINS.into_iter().zip(BUILT_IN) {
-        choice(ui, chosen, name.to_owned(), icon, name).on_hover_text(about);
+        entry(ui, name, icon, name).on_hover_text(about);
     }
     if !clips.is_empty() {
         menu_heading(ui, "Your sounds");
         for name in clips {
-            choice(ui, chosen, name.clone(), FILE_AUDIO, name);
+            entry(ui, name, FILE_AUDIO, name);
         }
     }
 }
@@ -1150,6 +1170,24 @@ mod tests {
         frame(&ctx, &mut ed, SCREEN, vec![]);
         let output = frame(&ctx, &mut ed, SCREEN, vec![]);
         find(&output, "2 of 32", |_| true);
+        // They are in each moment's list too, below the built-in ones, without scrolling.
+        let finish = find(&output, "Finish", |_| true);
+        let picker = find(&output, "No sound", beside(finish));
+        let output = click(&ctx, &mut ed, picker.center());
+        let pop = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == "Pop" => {
+                    let rect = t.galley.rect.translate(t.pos.to_vec2());
+                    (rect.left() > picker.left() - 30. && s.clip_rect.contains_rect(rect))
+                        .then_some(rect)
+                }
+                _ => None,
+            })
+            .expect("Pop is hidden in the list");
+        let output = click(&ctx, &mut ed, pop.center());
+        assert_eq!(ed.level.sound.events[2], "Pop");
         let door = find(&output, "Door", |r| r.left() < 200.);
         find(&output, "1.2 s", beside(door));
         let more = find(&output, &icon(MORE), beside(door));
@@ -1197,7 +1235,7 @@ mod tests {
         let remove = find(&output, "Remove from level", |_| true);
         let output = click(&ctx, &mut ed, remove.center());
         assert_eq!(ed.level.sound.clips.keys().collect::<Vec<_>>(), ["Pop"]);
-        assert!(ed.level.sound.events.iter().all(String::is_empty));
+        assert_eq!(ed.level.sound.events, ["", "", "Pop", ""].map(String::from));
         assert!(ed.preview.contains(&Request::Stop("Creaky door".into())));
         find(&output, "1 of 32", |_| true);
         assert!(ed.level.sound.validate().is_ok());
