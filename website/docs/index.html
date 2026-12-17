@@ -113,18 +113,26 @@ cargo run --release --locked
 
 <section class="page" id="sample-levels" data-group="Getting started" data-title="Sample levels">
   <h1>Sample levels</h1>
-  <p class="lede">Four levels ship in <code>levels/</code>. Each one shows off a different part of bloop. <b>Open them, take them apart, and borrow freely.</b></p>
+  <p class="lede">Eight levels ship in <code>levels/</code>. Each one shows off a different part of bloop. <b>Open them, take them apart, and borrow freely.</b></p>
   <div class="cards">
     <a class="card media" href="#/lua-basics"><div class="frame"><img src="img/firefly-play.png" alt="The Traveler beside a river in Firefly Crossing"></div><div class="body"><h4>Firefly Crossing</h4><p>Collect two sparks on the west bank to summon a bridge. Shows a timer and faster movement on sand.</p></div></a>
     <a class="card media" href="#/level-screens"><div class="frame"><img src="img/lantern-grove.png" alt="Lantern Grove’s custom start screen"></div><div class="body"><h4>Lantern Grove</h4><p>Follow a moving spark and try custom Start, HUD and End screens with sound cues.</p></div></a>
     <a class="card media" href="#/building"><div class="frame"><img src="img/cedar-camp.png" alt="Cedar Camp with a timber cabin"></div><div class="body"><h4>Cedar Camp</h4><p>A timber cabin, fenced campsite and fire built entirely from the Build shelf.</p></div></a>
     <a class="card media" href="#/assets"><div class="frame"><img src="img/play.png" alt="Amber Pines with an OBJ tent"></div><div class="body"><h4>Amber Pines</h4><p>Explore a forest with an imported, embedded OBJ tent.</p></div></a>
+    <a class="card media" href="#/progress"><div class="frame"><img src="img/cedar-trail.png" alt="The Traveler by the campfire checkpoint in Cedar Trail"></div><div class="body"><h4>Cedar Trail</h4><p>Set a checkpoint at the campfire, then follow the sparks east into Cedar Camp.</p></div></a>
+    <a class="card media" href="#/waterside"><div class="frame"><img src="img/lily-pond-park.png" alt="Lily Pond Park with a fountain plaza, picnic cloths and a pond dock"></div><div class="body"><h4>Lily Pond Park</h4><p>A sunny park with a fountain plaza, swings, picnics, an arched bridge and a pond dock.</p></div></a>
+    <a class="card media" href="#/waterside"><div class="frame"><img src="img/lighthouse-point.png" alt="Lighthouse Point at night, with a pier, boats and a lit lighthouse"></div><div class="body"><h4>Lighthouse Point</h4><p>A harbour at night, with a long pier, a jetty, moored boats and a lit lighthouse.</p></div></a>
+    <a class="card media" href="#/waterside"><div class="frame"><img src="img/maple-isle.png" alt="Maple Isle at sunset, an autumn lake with bridges and a fishing pier"></div><div class="body"><h4>Maple Isle</h4><p>An autumn lake at sunset, with an island picnic between two bridges and a fishing pier.</p></div></a>
   </div>
   <pre data-lang="sh" data-title="Open a sample">
 cargo run --release --locked -- --open levels/firefly-crossing.mini.json
 cargo run --release --locked -- --play levels/amber-pines.mini.json
 cargo run --release --locked -- --open levels/lantern-grove.mini.json
 cargo run --release --locked -- --open levels/cedar-camp.mini.json
+cargo run --release --locked -- --play levels/cedar-trail.mini.json
+cargo run --release --locked -- --play levels/lily-pond-park.mini.json
+cargo run --release --locked -- --play levels/lighthouse-point.mini.json
+cargo run --release --locked -- --play levels/maple-isle.mini.json
 </pre>
 </section>
 
@@ -267,6 +275,13 @@ cargo run --release --locked -- --open levels/cedar-camp.mini.json
   <div class="callout"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><p>Docks and piers share one deck height, so a pier can lead straight onto a dock.</p></div>
   <h2>Crossing in play</h2>
   <p>Walk onto a dock, pier or pond bridge from the bank and cross over the water. Arched and stone bridges climb toward the middle. Piles and hulls darken only near the waterline, and decks stay level over water.</p>
+  <h2>Waterside samples</h2>
+  <p>Three sample levels show these pieces in play. Open any of them with <code>--open</code> to see how they are built.</p>
+  <div class="cards three">
+    <div class="card media"><div class="frame"><img src="img/lily-pond-park.png" alt="Lily Pond Park on a sunny afternoon"></div><div class="body"><h4>Lily Pond Park</h4><p>A fountain plaza, swings, picnics, an arched bridge and a pond dock on a sunny afternoon.</p></div></div>
+    <div class="card media"><div class="frame"><img src="img/lighthouse-point.png" alt="Lighthouse Point harbour at night"></div><div class="body"><h4>Lighthouse Point</h4><p>A harbour at night, with a long pier, a jetty, moored boats, a lit lighthouse and a stone bridge to a shrine islet.</p></div></div>
+    <div class="card media"><div class="frame"><img src="img/maple-isle.png" alt="Maple Isle autumn lake at sunset"></div><div class="body"><h4>Maple Isle</h4><p>An autumn lake at sunset, with a swing and a picnic on an island between an arched bridge and a plank bridge.</p></div></div>
+  </div>
 </section>
 
 <section class="page" id="weather" data-group="Editor" data-title="Weather &amp; water">
@@ -476,7 +491,7 @@ end
   <h1>Teach a spark a new trick.</h1>
   <p class="lede">Every level can carry a Lua 5.4 script. <b>One function, called every frame</b>, is all it takes.</p>
   <figure class="figure">
-    <div class="frame"><img src="img/firefly-crossing.png" alt="The Lua script window in Firefly Crossing, with the bridge selected"></div>
+    <div class="frame"><img src="img/firefly-crossing.png" alt="The Lua script window in Firefly Crossing, showing the level script"></div>
     <figcaption>The Script window in Firefly Crossing, with the bridge selected.</figcaption>
   </figure>
   <h2>The Script window</h2>

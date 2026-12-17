@@ -21,6 +21,8 @@ VARIANTS = {
     "fog": {"light": "Day", "fog": 1.6, "beams": 0.9, "haze": 1.0},
 }
 
+WATERSIDE = ["lily-pond-park", "lighthouse-point", "maple-isle"]
+
 
 def snow_field():
     width, depth = 28, 19
@@ -44,6 +46,15 @@ def main():
         hero = next(o for o in level["objects"] if o["role"] == "Player")
         hero.update(name="Lavender 3", kind="Lavender", scale=0.7)
         path = OUT / f"cedar-{name}.mini.json"
+        path.write_text(json.dumps(level, indent=2) + "\n", encoding="utf-8")
+        print(path.relative_to(ROOT))
+    # The waterside samples open on a start screen. Turn it off so play mode
+    # shows the scene itself.
+    for name in WATERSIDE:
+        level = json.loads((ROOT / "levels" / f"{name}.mini.json").read_text(encoding="utf-8"))
+        for screen in level.get("screens", [])[:1]:
+            screen["enabled"] = False
+        path = OUT / f"{name}.mini.json"
         path.write_text(json.dumps(level, indent=2) + "\n", encoding="utf-8")
         print(path.relative_to(ROOT))
 

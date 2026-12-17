@@ -10,7 +10,6 @@ $E --play levels/cedar-camp.mini.json            --capture $C/cedar-day-play.png
 $E --play $C/levels/firefly-open.mini.json        --capture $C/firefly-open-play.png
 $E --open levels/amber-pines.mini.json           --capture $C/amber-editor.png
 $E                                               --capture $C/willow-editor.png
-# Crop to 1440 x 868 to leave out the status bar.
 $E --open levels/cedar-trail.mini.json           --capture $C/trail-editor.png
 
 # Light and weather showcase: Cedar Camp with each sky, and no character in shot.
@@ -19,10 +18,25 @@ for sky in day sunset night rain snow fog; do
   $E --play $C/levels/cedar-$sky.mini.json --capture $C/env-$sky.png
 done
 
+# Waterside samples, with their start screens turned off by make-levels.py.
+for level in lily-pond-park lighthouse-point maple-isle; do
+  $E --play $C/levels/$level.mini.json --capture $C/$level-play.png
+done
+
+# README and docs pictures, also copied to website/docs/img:
+#   cedar-editor.png      --open levels/cedar-camp.mini.json
+#   cedar-camp.png        cedar-day-play.png
+#   firefly-play.png      --play levels/firefly-crossing.mini.json (also bridge-before.webp)
+#   lantern-grove.png     --play levels/lantern-grove.mini.json (also grove-start.webp)
+#   play.png              --play levels/amber-pines.mini.json (also amber-play.webp)
+#   firefly-crossing.png  firefly-script.png
+#   lily-pond-park.png, lighthouse-point.png, maple-isle.png from the waterside captures
+# og.jpg is cedar-day-play.png cropped to 1440 x 756 from y = 70, shrunk to 1200 x 630.
+
 # firefly-script.png can't come from --capture: open Firefly Crossing with
 #   $E --open levels/firefly-crossing.mini.json
-# select Crossing, open Script, drag the script window down to show all 17
-# lines, then save the 1440 x 900 client area.
+# choose Later if a recovery prompt appears, click Script in the top bar so the
+# Level script shows all 17 lines, then save the 1440 x 900 client area.
 
 # Then convert to WebP for the site, e.g. with Pillow:
 # python -c "from PIL import Image; Image.open('in.png').convert('RGB').save('website/img/out.webp', quality=86, method=6)"
