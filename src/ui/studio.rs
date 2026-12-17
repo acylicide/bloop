@@ -789,20 +789,14 @@ fn option_list(
         let hot = response.hovered() || response.has_focus();
         let p = ui.painter();
         if on {
-            p.rect_filled(r, 9, WHITE);
+            p.rect_filled(r, 9, SELECTED);
         } else if hot {
             p.rect_filled(r, 9, CONTROL);
         }
         if response.has_focus() {
             focus_ring(p, r, 9.);
         }
-        let ink = if on {
-            FIELD
-        } else if hot {
-            WHITE
-        } else {
-            MUTED
-        };
+        let ink = if on || hot { WHITE } else { MUTED };
         lucide(p, r.left_center() + vec2(18., 0.), glyph, 15., ink);
         p.text(
             r.left_center() + vec2(36., 0.),
@@ -901,20 +895,14 @@ fn line_up(ui: &mut Ui, l: &mut Layer) {
             let hot = response.hovered() || response.has_focus();
             let p = ui.painter();
             if on {
-                p.rect_filled(r, 9, WHITE);
+                p.rect_filled(r, 9, SELECTED);
             } else if hot {
                 p.rect_filled(r, 9, CONTROL);
             }
             if response.has_focus() {
                 focus_ring(p, r, 9.);
             }
-            let ink = if on {
-                FIELD
-            } else if hot {
-                WHITE
-            } else {
-                MUTED
-            };
+            let ink = if on || hot { WHITE } else { MUTED };
             align_icon(p, r.center(), axis == 1, place, ink);
             let enabled = ui.is_enabled();
             response.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, on, tip));

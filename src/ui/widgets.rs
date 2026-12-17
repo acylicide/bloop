@@ -4,13 +4,15 @@
 //!
 //! The colors live at the top of `src/ui.rs`. Keep to them, so every panel feels like one app.
 //!
+//! - The look is near-black with hairline edges: depth comes from `LINE`, not from gray fills.
 //! - `PANEL` is the panel and window background, `BAR` the top and status bars.
-//! - `SURFACE` fills the soft cards that [`Section`] draws, one step lighter than the panel.
+//! - `SURFACE` fills the cards that [`Section`] draws, barely lighter than the panel, with a
+//!   `LINE` edge.
 //! - `FIELD` is the inside of anything you type into or pick from: text, number and value
 //!   boxes, dropdowns and the track behind [`segments`].
 //! - `CONTROL`, `HOVER` and `ACTIVE` are buttons at rest, under the pointer and pressed.
-//! - `WHITE` is main text, the chosen option of a choice (a white fill with `FIELD` ink) and the
-//!   one primary button of a dialog.
+//! - `SELECTED` is the chosen tab, tool, row or option of a choice, with `WHITE` words.
+//! - `WHITE` is main text and the one primary button of a dialog.
 //! - `MUTED` names fields and secondary text. `GRAY` is for captions, idle icons and disabled
 //!   parts.
 //! - `ACCENT`, a leaf green, is the only friendly color. Keep it for live values: the filled part
@@ -34,7 +36,7 @@
 //!   and small icon actions such as `RESET` on the right, or an on/off switch.
 //! - [`field_row`] puts a name (and a help icon) beside its control, which fills the rest of the
 //!   row, so the controls of a panel line up. [`field_stack`] puts the name above a wide
-//!   control, such as a message box. [`caption`] adds a muted line of explanation under a field.
+//!   control, such as a message box. [`note_line`] adds a muted line for a status or a value.
 //!   [`help_icon`] is a small ? with a tooltip.
 //! - [`SliderField`] for amounts with a natural range, in a [`field_row`] or [`field_stack`]
 //!   ([`slider_row`] is a [`field_row`] with a slider and no help). In a narrow place such as a
@@ -203,20 +205,14 @@ pub(super) fn segments(
         let hot = response.hovered() || response.has_focus();
         let p = ui.painter();
         if on {
-            p.rect_filled(r, 9, WHITE);
+            p.rect_filled(r, 9, SELECTED);
         } else if hot {
             p.rect_filled(r, 9, CONTROL);
         }
         if response.has_focus() {
             focus_ring(p, r, 9.);
         }
-        let ink = if on {
-            FIELD
-        } else if hot {
-            WHITE
-        } else {
-            MUTED
-        };
+        let ink = if on || hot { WHITE } else { MUTED };
         let size = galley.size();
         if beside {
             let total = glyph_size + space + size.x;
@@ -1103,6 +1099,7 @@ impl<'a> Section<'a> {
         let mut action = None;
         let frame = Frame::new()
             .fill(SURFACE)
+            .stroke(Stroke::new(1_f32, LINE))
             .corner_radius(14)
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
@@ -1382,25 +1379,15 @@ pub(super) fn list_row(
     let hot = enabled && (response.hovered() || response.has_focus());
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, 10, WHITE);
+        p.rect_filled(rect, 10, SELECTED);
     } else if hot {
         p.rect_filled(rect, 10, HOVER);
     }
     if response.has_focus() {
         focus_ring(p, rect, 10.);
     }
-    let (ink, soft) = if selected {
-        (FIELD, HOVER)
-    } else {
-        (WHITE, MUTED)
-    };
-    let glyph_ink = if selected {
-        FIELD
-    } else if hot {
-        WHITE
-    } else {
-        MUTED
-    };
+    let (ink, soft) = (WHITE, MUTED);
+    let glyph_ink = if selected || hot { WHITE } else { MUTED };
     lucide(p, rect.left_center() + vec2(20., 0.), icon, 16., glyph_ink);
     let font = TextStyle::Body.resolve(ui.style());
     let mut text_end = right - 6.;
@@ -2141,10 +2128,10 @@ mod tests {
         let mut selected = 0;
         frame(&mut selected, vec![]);
         let (output, _) = frame(&mut selected, vec![]);
-        // The chosen row is white with dark words, like a selected object.
+        // The chosen row gets a soft lift with white words, like a selected object.
         assert!(output.shapes.iter().any(|s| matches!(
             &s.shape,
-            Shape::Rect(r) if r.fill == WHITE && r.rect.height() == ROW
+            Shape::Rect(r) if r.fill == SELECTED && r.rect.height() == ROW
         )));
         let second = text_rect(&output, names[1]);
         let (_, action) = frame(&mut selected, click(second.center()));

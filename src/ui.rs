@@ -36,17 +36,22 @@ use welcome::Welcome;
 use widgets::*;
 
 // How to use each color is described at the top of `ui/widgets.rs`.
-const PANEL: Color32 = Color32::from_rgb(20, 20, 22);
-/// The soft cards that group a section's controls, one step lighter than `PANEL`.
-const SURFACE: Color32 = Color32::from_rgb(28, 28, 32);
-const BAR: Color32 = Color32::from_rgb(14, 14, 16);
-const FIELD: Color32 = Color32::from_rgb(9, 9, 11);
-const CONTROL: Color32 = Color32::from_rgb(47, 47, 51);
-const HOVER: Color32 = Color32::from_rgb(60, 60, 65);
-const ACTIVE: Color32 = Color32::from_rgb(76, 76, 82);
-pub const WHITE: Color32 = Color32::from_rgb(249, 249, 250);
-const MUTED: Color32 = Color32::from_rgb(193, 193, 199);
-const GRAY: Color32 = Color32::from_rgb(150, 150, 157);
+// A near-black base where depth comes from hairline edges, not from lighter gray fills.
+const PANEL: Color32 = Color32::from_rgb(8, 8, 9);
+/// The cards that group a section's controls: barely lighter than `PANEL`, with a `LINE` edge.
+const SURFACE: Color32 = Color32::from_rgb(14, 14, 15);
+const BAR: Color32 = Color32::from_rgb(0, 0, 0);
+const FIELD: Color32 = Color32::from_rgb(4, 4, 5);
+/// The hairline around cards, buttons and boxes.
+const LINE: Color32 = Color32::from_rgb(38, 38, 41);
+const CONTROL: Color32 = Color32::from_rgb(25, 25, 27);
+const HOVER: Color32 = Color32::from_rgb(36, 36, 39);
+const ACTIVE: Color32 = Color32::from_rgb(48, 48, 52);
+/// The chosen tab, tool, row or option: a soft lift with white words, never a white block.
+const SELECTED: Color32 = Color32::from_rgb(40, 40, 44);
+pub const WHITE: Color32 = Color32::from_rgb(244, 244, 245);
+const MUTED: Color32 = Color32::from_rgb(178, 178, 184);
+const GRAY: Color32 = Color32::from_rgb(132, 132, 139);
 /// The one friendly color, a fresh leaf green, kept for live values: the filled part of a
 /// slider, a switch that is on and the edge of the box being typed in.
 const ACCENT: Color32 = Color32::from_rgb(134, 214, 118);
@@ -95,7 +100,9 @@ fn style(ctx: &Context) {
         v.window_fill = PANEL;
         v.extreme_bg_color = FIELD;
         v.faint_bg_color = BAR;
-        v.window_stroke = Stroke::new(1., CONTROL);
+        v.window_stroke = Stroke::new(1_f32, LINE);
+        // No lighter title bar on the window in front: windows stay one calm near-black.
+        v.window_highlight_topmost = false;
         v.window_corner_radius = CornerRadius::same(16);
         v.menu_corner_radius = CornerRadius::same(12);
         for widget in [
@@ -106,9 +113,11 @@ fn style(ctx: &Context) {
             &mut v.widgets.open,
         ] {
             widget.corner_radius = CornerRadius::same(9);
-            widget.bg_stroke = Stroke::NONE;
+            widget.bg_stroke = Stroke::new(1_f32, LINE);
             widget.fg_stroke.color = WHITE;
         }
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, LINE);
+        v.widgets.hovered.bg_stroke = Stroke::new(1_f32, Color32::from_rgb(58, 58, 62));
         v.widgets.inactive.weak_bg_fill = CONTROL;
         v.widgets.inactive.bg_fill = CONTROL;
         v.widgets.hovered.weak_bg_fill = HOVER;
@@ -848,17 +857,11 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                         let p = ui.painter();
                         let selected = ed.selected.ids.contains(&i);
                         if selected || hit.hovered() {
-                            p.rect_filled(r, 10, if selected { WHITE } else { HOVER });
+                            p.rect_filled(r, 10, if selected { SELECTED } else { HOVER });
                         }
                         icon(p, r.left_center() + vec2(22., 0.), obj.kind, 2.);
-                        let detail = if selected { HOVER } else { MUTED };
-                        let color = if !obj.visible {
-                            detail
-                        } else if selected {
-                            FIELD
-                        } else {
-                            WHITE
-                        };
+                        let detail = MUTED;
+                        let color = if obj.visible { WHITE } else { detail };
                         let clip = Rect::from_min_max(r.min, pos2(dots.left(), r.bottom()))
                             .intersect(ui.clip_rect());
                         p.with_clip_rect(clip).text(
@@ -896,7 +899,7 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                             );
                         }
                         let ink = if more.hovered() || open {
-                            if selected { FIELD } else { WHITE }
+                            WHITE
                         } else {
                             detail
                         };
@@ -1033,14 +1036,14 @@ fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
 
 fn section_tab(ui: &mut Ui, label: &str, icon: char, active: bool) -> Response {
     let id = Id::new(label);
-    let color = if active { FIELD } else { WHITE };
+    let color = WHITE;
     let text = RichText::new(label)
         .size(TextStyle::Body.resolve(ui.style()).size + 2.)
         .strong()
         .color(color);
     let button = Button::new((Atom::custom(id, Vec2::splat(24.)), text))
         .selected(active)
-        .fill(if active { WHITE } else { CONTROL })
+        .fill(if active { SELECTED } else { CONTROL })
         .atom_ui(ui);
     if let Some(rect) = button.rect(id) {
         lucide(ui.painter(), rect.center(), icon, 18., color);

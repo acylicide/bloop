@@ -176,7 +176,8 @@ fn picker(ui: &mut Ui, ed: &mut Editor, view: &mut View) {
     ui.horizontal(|ui| {
         ui.set_min_height(BOX);
         ui.add(Label::new(RichText::new("Script for").color(MUTED)).selectable(false));
-        ui.add_space(4.);
+        help_icon(ui, &about);
+        ui.add_space(2.);
         let chosen = usize::from(ed.object_script);
         match segments(
             ui,
@@ -192,7 +193,6 @@ fn picker(ui: &mut Ui, ed: &mut Editor, view: &mut View) {
             Some(_) => view.pick_hint = true,
             None => {}
         }
-        help_icon(ui, &about);
     });
     if view.pick_hint {
         note_line(

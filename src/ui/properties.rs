@@ -195,20 +195,14 @@ fn pictures(
         let hot = response.hovered() || response.has_focus();
         let p = ui.painter();
         if on {
-            p.rect_filled(r, 9, WHITE);
+            p.rect_filled(r, 9, SELECTED);
         } else if hot {
             p.rect_filled(r, 9, CONTROL);
         }
         if response.has_focus() {
             focus_ring(p, r, 9.);
         }
-        let ink = if on {
-            FIELD
-        } else if hot {
-            WHITE
-        } else {
-            MUTED
-        };
+        let ink = if on || hot { WHITE } else { MUTED };
         let square = Rect::from_center_size(
             pos2(r.center().x, r.top() + 7. + art / 2.),
             Vec2::splat(art),
@@ -274,16 +268,14 @@ fn option_cards<T: PartialEq + Copy>(
         let hot = enabled && (card.hovered() || card.has_focus());
         let p = ui.painter();
         if on {
-            p.rect_filled(r, 9, WHITE);
+            p.rect_filled(r, 9, SELECTED);
         } else if hot {
             p.rect_filled(r, 9, CONTROL);
         }
         if card.has_focus() {
             focus_ring(p, r, 9.);
         }
-        let (ink, soft) = if on {
-            (FIELD, Color32::from_gray(88))
-        } else if hot {
+        let (ink, soft) = if on || hot {
             (WHITE, MUTED)
         } else {
             (MUTED, GRAY)
@@ -1667,20 +1659,14 @@ fn pages(ui: &mut Ui, (main, glyph): (&str, char), context: Id) -> Page {
         let hot = response.hovered() || response.has_focus();
         let p = ui.painter();
         if on {
-            p.rect_filled(r, 10, WHITE);
+            p.rect_filled(r, 10, SELECTED);
         } else if hot {
             p.rect_filled(r, 10, CONTROL);
         }
         if response.has_focus() {
             focus_ring(p, r, 10.);
         }
-        let ink = if on {
-            FIELD
-        } else if hot {
-            WHITE
-        } else {
-            MUTED
-        };
+        let ink = if on || hot { WHITE } else { MUTED };
         let size = galley.size();
         let total = if with_icons {
             glyph_size + space + size.x
@@ -1994,7 +1980,7 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
                         r,
                         10,
                         if selected {
-                            WHITE
+                            SELECTED
                         } else if hot {
                             HOVER
                         } else {
@@ -2017,7 +2003,7 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
                         Align2::LEFT_CENTER,
                         &name,
                         TextStyle::Body.resolve(ui.style()),
-                        if selected { FIELD } else { WHITE },
+                        WHITE,
                     );
                     response.widget_info(|| {
                         WidgetInfo::selected(WidgetType::RadioButton, true, selected, &name)
