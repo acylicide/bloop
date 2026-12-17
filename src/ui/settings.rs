@@ -271,7 +271,12 @@ impl Settings {
                     });
                     let ui = &mut columns[1];
                     Section::new(SPARKLES, "Motion and sound").show(ui, |ui| {
-                        switch(ui, &mut draft.sound_effects, "Sound effects", "");
+                        switch(
+                            ui,
+                            &mut draft.sound_effects,
+                            "Sound effects",
+                            "Pops, footsteps and resize ticks",
+                        );
                         switch(
                             ui,
                             &mut draft.reduce_motion,

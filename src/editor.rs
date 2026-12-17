@@ -440,6 +440,13 @@ impl Editor {
         self.arrivals.extend(objects.map(|i| (i, now)));
         self.sounds.push(crate::sound::Cue::Bloop);
     }
+    /// Ticks softly when a size change crosses a notch, so resizing can be heard.
+    pub fn resized(&mut self, before: f32, after: f32) {
+        let notch = crate::sound::notch(after);
+        if before != after && crate::sound::notch(before) != notch {
+            self.sounds.push(crate::sound::Cue::Resize(notch));
+        }
+    }
     /// How far an object has grown into place, from 0 when added to 1.
     pub fn arrival(&self, index: usize) -> f32 {
         if self.calm || self.play.is_some() {

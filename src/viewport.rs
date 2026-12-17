@@ -271,7 +271,10 @@ fn transform_input(ui: &Ui, ed: &mut Editor, view: &View, response: &Response) -
                 if drag.grip == Grip::Height {
                     obj.settings.height = (drag.value * factor).clamp(0.1, 5.);
                 } else {
+                    let before = obj.scale;
                     obj.scale = (drag.value * factor).clamp(0.05, 10.);
+                    let after = obj.scale;
+                    ed.resized(before, after);
                 }
             }
         }

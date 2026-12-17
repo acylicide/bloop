@@ -1481,6 +1481,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloop"
+version = "0.4.0"
+dependencies = [
+ "base64 0.22.1",
+ "bevy",
+ "bevy_egui",
+ "flate2",
+ "gltf",
+ "hound",
+ "image",
+ "mlua",
+ "rfd",
+ "rodio",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tobj",
+ "ureq",
+ "uuid",
+]
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3010,28 +3032,6 @@ dependencies = [
  "log",
  "objc",
  "paste",
-]
-
-[[package]]
-name = "bloop"
-version = "0.4.0"
-dependencies = [
- "base64 0.22.1",
- "bevy",
- "bevy_egui",
- "flate2",
- "gltf",
- "hound",
- "image",
- "mlua",
- "rfd",
- "rodio",
- "serde",
- "serde_json",
- "tempfile",
- "tobj",
- "ureq",
- "uuid",
 ]
 
 [[package]]
