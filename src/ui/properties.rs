@@ -1,47 +1,887 @@
 //! The Properties panel: the selected object, terrain brushes, the level, its land and weather.
 use super::*;
+use crate::camp::{Crop, Fence, Roof};
+use std::{ops::RangeInclusive, path::PathBuf};
 
 /// Narrowest Properties can be dragged, so every choice keeps its icon and name.
 pub(super) const PROPERTIES_MIN: f32 = 280.;
 
-fn object_choice<T: Copy + PartialEq + std::fmt::Debug>(
+// The rings drawn around the selected object in the scene, in the colors of `viewport.rs`.
+const HIT_RING: Color32 = Color32::from_rgb(255, 139, 102);
+const HINT_RING: Color32 = Color32::from_rgb(109, 207, 255);
+const PICKUP_RING: Color32 = Color32::from_rgb(255, 222, 103);
+
+/// The space between two sections.
+fn gap(ui: &mut Ui) {
+    ui.add_space(8.);
+}
+
+/// A field with a little mark and a name (and a help icon) above a full-width control.
+fn marked_stack<R>(
+    ui: &mut Ui,
+    mark: impl FnOnce(&Painter, Pos2),
+    label: &str,
+    help: &str,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 5.;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.;
+            let (r, _) = ui.allocate_exact_size(vec2(16., 18.), Sense::hover());
+            mark(ui.painter(), r.center());
+            ui.add(
+                Label::new(RichText::new(label).color(MUTED))
+                    .wrap()
+                    .selectable(false),
+            );
+            if !help.is_empty() {
+                help_icon(ui, help);
+            }
+        });
+        add(ui)
+    })
+    .inner
+}
+
+/// [`marked_stack`] with a Lucide icon as the mark.
+fn icon_stack<R>(
+    ui: &mut Ui,
+    icon: char,
+    label: &str,
+    help: &str,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    marked_stack(ui, |p, c| lucide(p, c, icon, 15., GRAY), label, help, add)
+}
+
+/// A small ring with a dot in its middle, like the rings around the selected object.
+fn ring(p: &Painter, center: Pos2, color: Color32) {
+    p.circle_stroke(center, 6.5, Stroke::new(2_f32, color));
+    p.circle_filled(center, 2., color);
+}
+
+/// A distance around the object that the scene shows as a ring of `color`: the name beside a
+/// ring of that color, a slider, and a line saying what the distance does.
+#[allow(clippy::too_many_arguments)]
+fn ring_field(
     ui: &mut Ui,
     label: &str,
-    value: &mut T,
-    choices: &[T],
-) {
+    help: &str,
+    color: Color32,
+    value: &mut f32,
+    range: RangeInclusive<f32>,
+    about: &str,
+) -> Response {
+    marked_stack(
+        ui,
+        |p, c| ring(p, c, color),
+        label,
+        help,
+        |ui| {
+            let slider = ui.add(
+                SliderField::new(value, range)
+                    .decimals(2)
+                    .speed(0.02)
+                    .label(label),
+            );
+            caption(ui, about);
+            slider
+        },
+    )
+}
+
+/// A slider under its name, filling the width.
+fn slider_stack(ui: &mut Ui, label: &str, help: &str, slider: SliderField<'_>) -> Response {
+    field_stack(ui, label, help, |ui| ui.add(slider.label(label))).inner
+}
+
+/// A name and a box to type or drag a number into, with a unit after the number.
+fn number_row(
+    ui: &mut Ui,
+    label: &str,
+    help: &str,
+    value: &mut f32,
+    range: RangeInclusive<f32>,
+    speed: f64,
+    suffix: &str,
+) -> Response {
+    let row = field_row(ui, label, help, |ui| {
+        value_box(
+            ui,
+            vec2(ui.available_width(), BOX),
+            DragValue::new(value)
+                .speed(speed)
+                .range(range)
+                .clamp_existing_to_range(false)
+                .min_decimals(0)
+                .max_decimals(2)
+                .suffix(suffix),
+        )
+    });
+    row.response.union(row.inner)
+}
+
+/// − [number] + for a whole number, `width` wide. `fewer` and `more` name the buttons.
+fn stepper<N: emath::Numeric>(
+    ui: &mut Ui,
+    value: &mut N,
+    range: RangeInclusive<N>,
+    width: f32,
+    (fewer, more): (&str, &str),
+    tip: &str,
+) -> Response {
+    let (min, max) = (range.start().to_f64(), range.end().to_f64());
     ui.horizontal(|ui| {
-        ui.colored_label(MUTED, label);
-        right(ui, |ui| {
-            dropdown(ui, label, format!("{value:?}"), 110., |ui| {
-                for &choice in choices {
-                    ui.selectable_value(value, choice, format!("{choice:?}"));
+        ui.spacing_mut().item_spacing.x = 4.;
+        let mut changed = false;
+        if step_button(ui, fewer, false, value.to_f64() > min) {
+            *value = N::from_f64(value.to_f64() - 1.);
+            changed = true;
+        }
+        let mut field = value_box(
+            ui,
+            vec2((width - 2. * (STEP + 4.)).max(30.), BOX),
+            DragValue::new(value).range(range).speed(0.25),
+        )
+        .on_hover_text(tip);
+        if step_button(ui, more, true, value.to_f64() < max) {
+            *value = N::from_f64(value.to_f64() + 1.);
+            changed = true;
+        }
+        if changed {
+            field.mark_changed();
+        }
+        field
+    })
+    .inner
+}
+
+/// A little line drawing for a choice, painted into the given square in the given ink.
+type Picture<'a> = &'a dyn Fn(&Painter, Rect, Color32);
+
+/// Like `segments`, with a little drawing above each name instead of an icon, for choices that
+/// are easier to see than to name. Returns the choice clicked this frame.
+fn pictures(
+    ui: &mut Ui,
+    id: &str,
+    choices: &[(&str, Picture)],
+    chosen: Option<usize>,
+) -> Option<usize> {
+    let gap = 3.;
+    let n = choices.len() as f32;
+    let font = FontId::proportional(TextStyle::Body.resolve(ui.style()).size - 1.);
+    let names = choices
+        .iter()
+        .map(|&(label, _)| {
+            ui.fonts_mut(|f| f.layout_no_wrap(label.into(), font.clone(), Color32::PLACEHOLDER))
+        })
+        .collect::<Vec<_>>();
+    let text = names.first().map_or(font.size, |g| g.size().y);
+    let art = 24.;
+    let height = 3. + 7. + art + 4. + text + 7. + 3.;
+    let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.painter().rect_filled(track, 12, FIELD);
+    let inner = track.shrink(3.);
+    let width = (inner.width() - gap * (n - 1.)) / n;
+    let mut picked = None;
+    for (i, (&(label, draw), galley)) in choices.iter().zip(names).enumerate() {
+        let r = Rect::from_min_size(
+            inner.min + vec2(i as f32 * (width + gap), 0.),
+            vec2(width, inner.height()),
+        );
+        let response = ui.interact(r, ui.id().with((id, i)), Sense::click());
+        let on = chosen == Some(i);
+        let hot = response.hovered() || response.has_focus();
+        let p = ui.painter();
+        if on {
+            p.rect_filled(r, 9, WHITE);
+        } else if hot {
+            p.rect_filled(r, 9, CONTROL);
+        }
+        if response.has_focus() {
+            focus_ring(p, r, 9.);
+        }
+        let ink = if on {
+            FIELD
+        } else if hot {
+            WHITE
+        } else {
+            MUTED
+        };
+        let square = Rect::from_center_size(
+            pos2(r.center().x, r.top() + 7. + art / 2.),
+            Vec2::splat(art),
+        );
+        draw(p, square, ink);
+        let size = galley.size();
+        p.galley(
+            pos2(r.center().x - size.x / 2., square.bottom() + 4.),
+            galley,
+            ink,
+        );
+        let enabled = ui.is_enabled();
+        response.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, enabled, on, label));
+        if response.clicked() {
+            picked = Some(i);
+        }
+    }
+    picked
+}
+
+/// A choice from a short list as cards, each with an icon, a name and a line saying what it does.
+/// The response reports a change of `value`.
+fn option_cards<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    id: &str,
+    value: &mut T,
+    options: &[(T, char, &str, &str)],
+) -> Response {
+    let body = TextStyle::Body.resolve(ui.style());
+    let small = FontId::proportional(body.size - 1.);
+    let width = ui.available_width();
+    let (pad, column) = (9., 38.);
+    let text_width = (width - 6. - column - 10.).max(40.);
+    let rows = options
+        .iter()
+        .map(|&(_, _, name, about)| {
+            let name =
+                ui.painter()
+                    .layout(name.into(), body.clone(), Color32::PLACEHOLDER, text_width);
+            let about = ui.painter().layout(
+                about.into(),
+                small.clone(),
+                Color32::PLACEHOLDER,
+                text_width,
+            );
+            let height = (pad + name.size().y + 2. + about.size().y + pad).max(BOX);
+            (name, about, height)
+        })
+        .collect::<Vec<_>>();
+    let gap = 3.;
+    let total = rows.iter().map(|r| r.2).sum::<f32>() + gap * (rows.len() as f32 - 1.) + 6.;
+    let (track, mut response) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
+    ui.painter().rect_filled(track, 12, FIELD);
+    let mut top = track.top() + 3.;
+    let enabled = ui.is_enabled();
+    for (i, (&(option, icon, label, _), (name, about, height))) in
+        options.iter().zip(rows).enumerate()
+    {
+        let r = Rect::from_min_size(pos2(track.left() + 3., top), vec2(width - 6., height));
+        top += height + gap;
+        let card = ui.interact(r, ui.id().with((id, i)), Sense::click());
+        let on = *value == option;
+        let hot = enabled && (card.hovered() || card.has_focus());
+        let p = ui.painter();
+        if on {
+            p.rect_filled(r, 9, WHITE);
+        } else if hot {
+            p.rect_filled(r, 9, CONTROL);
+        }
+        if card.has_focus() {
+            focus_ring(p, r, 9.);
+        }
+        let (ink, soft) = if on {
+            (FIELD, Color32::from_gray(88))
+        } else if hot {
+            (WHITE, MUTED)
+        } else {
+            (MUTED, GRAY)
+        };
+        let line = pos2(r.left() + column, r.top() + pad);
+        lucide(
+            p,
+            pos2(r.left() + column / 2. + 1., line.y + name.size().y / 2.),
+            icon,
+            16.,
+            ink,
+        );
+        let below = line.y + name.size().y + 2.;
+        p.galley(line, name, ink);
+        p.galley(pos2(line.x, below), about, soft);
+        card.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, enabled, on, label));
+        if card.clicked() && !on {
+            *value = option;
+            response.mark_changed();
+        }
+    }
+    response
+}
+
+/// A card that opens something else: an icon, a name, a line about it and an arrow.
+fn link_card(ui: &mut Ui, icon: char, title: &str, about: &str) -> Response {
+    let width = ui.available_width();
+    let body = TextStyle::Body.resolve(ui.style());
+    let small = FontId::proportional(body.size - 1.);
+    let text_width = (width - 12. - 28. - 10. - 34.).max(40.);
+    let name = ui
+        .painter()
+        .layout(title.into(), body, Color32::PLACEHOLDER, text_width);
+    let about = ui
+        .painter()
+        .layout(about.into(), small, Color32::PLACEHOLDER, text_width);
+    let height = (12. + name.size().y + 2. + about.size().y + 12.).max(52.);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let enabled = ui.is_enabled();
+    let hot = enabled && (response.hovered() || response.has_focus());
+    let p = ui.painter();
+    p.rect_filled(rect, 14, if hot { CONTROL } else { SURFACE });
+    if response.has_focus() {
+        focus_ring(p, rect, 14.);
+    }
+    let tile = Rect::from_center_size(rect.left_center() + vec2(12. + 14., 0.), Vec2::splat(28.));
+    p.rect_filled(tile, 9, if hot { HOVER } else { CONTROL });
+    lucide(p, tile.center(), icon, 16., WHITE);
+    let top = rect.center().y - (name.size().y + 2. + about.size().y) / 2.;
+    let x = tile.right() + 10.;
+    let below = top + name.size().y + 2.;
+    p.galley(pos2(x, top), name, WHITE);
+    p.galley(pos2(x, below), about, if hot { MUTED } else { GRAY });
+    lucide(
+        p,
+        rect.right_center() - vec2(18., 0.),
+        CHEVRON_RIGHT,
+        16.,
+        if hot { WHITE } else { GRAY },
+    );
+    if hot {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, title));
+    response
+}
+
+/// Like `quiet_button`, with its icon and name in `color` until hovered.
+fn tinted_button(ui: &mut Ui, icon: char, label: &str, color: Color32) -> Response {
+    let id = ui.next_auto_id();
+    let hot = ui
+        .ctx()
+        .read_response(id)
+        .is_some_and(|r| r.enabled() && (r.hovered() || r.has_focus()));
+    let ink = if hot { WHITE } else { color };
+    let glyph = id.with("icon");
+    let button = Button::new((
+        Atom::custom(glyph, Vec2::splat(16.)),
+        RichText::new(label).color(ink),
+    ))
+    .frame_when_inactive(false)
+    .min_size(vec2(0., 30.))
+    .atom_ui(ui);
+    if let Some(rect) = button.rect(glyph) {
+        lucide(ui.painter(), rect.center(), icon, 15., ink);
+    }
+    button.response
+}
+
+// Line drawings for the choices of roof, fence, crop and pixel size.
+
+fn stroke(ink: Color32) -> Stroke {
+    Stroke::new(1.6_f32, ink)
+}
+
+fn draw_roof(p: &Painter, r: Rect, ink: Color32, roof: Roof) {
+    let (l, rr, b) = (r.left() + 3., r.right() - 3., r.bottom() - 2.);
+    let top = r.top() + 2.;
+    let points = match roof {
+        Roof::Gable => vec![
+            pos2(l, b),
+            pos2(l, top + 10.),
+            pos2(r.center().x, top),
+            pos2(rr, top + 10.),
+            pos2(rr, b),
+        ],
+        Roof::Shed => vec![
+            pos2(l, b),
+            pos2(l, top + 3.),
+            pos2(rr, top + 10.),
+            pos2(rr, b),
+        ],
+        Roof::Flat => vec![
+            pos2(l, b),
+            pos2(l, top + 7.),
+            pos2(rr, top + 7.),
+            pos2(rr, b),
+        ],
+    };
+    p.add(Shape::closed_line(points, stroke(ink)));
+    // The eaves stick out a little past the walls.
+    let eaves = match roof {
+        Roof::Gable => [
+            [pos2(l - 2., top + 12.), pos2(r.center().x, top - 1.)],
+            [pos2(r.center().x, top - 1.), pos2(rr + 2., top + 12.)],
+        ],
+        Roof::Shed => [
+            [pos2(l - 2., top + 2.4), pos2(rr + 2., top + 10.6)],
+            [pos2(rr + 2., top + 10.6), pos2(rr + 2., top + 10.6)],
+        ],
+        Roof::Flat => [
+            [pos2(l - 2., top + 7.), pos2(rr + 2., top + 7.)],
+            [pos2(rr + 2., top + 7.), pos2(rr + 2., top + 7.)],
+        ],
+    };
+    for eave in eaves {
+        p.line_segment(eave, Stroke::new(2.4_f32, ink));
+    }
+    // A door, so it reads as a little house.
+    let door = Rect::from_min_max(
+        pos2(r.center().x - 2.5, b - 7.),
+        pos2(r.center().x + 2.5, b),
+    );
+    p.rect_stroke(door, 1, Stroke::new(1.2_f32, ink), StrokeKind::Inside);
+}
+
+fn draw_fence(p: &Painter, r: Rect, ink: Color32, fence: Fence) {
+    let (l, rr, b, t) = (r.left() + 3., r.right() - 3., r.bottom() - 1., r.top() + 4.);
+    match fence {
+        Fence::Rails | Fence::Cross => {
+            for x in [l, rr] {
+                p.line_segment([pos2(x, t), pos2(x, b)], Stroke::new(2.4_f32, ink));
+            }
+            p.line_segment([pos2(l, t + 3.), pos2(rr, t + 3.)], stroke(ink));
+            if fence == Fence::Rails {
+                p.line_segment([pos2(l, t + 10.), pos2(rr, t + 10.)], stroke(ink));
+            } else {
+                p.line_segment([pos2(l, t + 3.), pos2(rr, b - 3.)], stroke(ink));
+                p.line_segment([pos2(l, b - 3.), pos2(rr, t + 3.)], stroke(ink));
+            }
+        }
+        Fence::Picket => {
+            for i in 0..4 {
+                let x = emath::lerp(l + 1.0..=rr - 1., i as f32 / 3.);
+                p.add(Shape::line(
+                    vec![
+                        pos2(x - 1.8, b),
+                        pos2(x - 1.8, t + 3.),
+                        pos2(x, t),
+                        pos2(x + 1.8, t + 3.),
+                        pos2(x + 1.8, b),
+                    ],
+                    Stroke::new(1.2_f32, ink),
+                ));
+            }
+            p.line_segment([pos2(l - 2., t + 11.), pos2(rr + 2., t + 11.)], stroke(ink));
+        }
+    }
+}
+
+fn draw_crop(p: &Painter, r: Rect, ink: Color32, crop: Crop) {
+    let c = r.center();
+    match crop {
+        Crop::Wheat => {
+            for dx in [-6., 0., 6.] {
+                let x = c.x + dx;
+                p.line_segment(
+                    [pos2(x, r.bottom() - 1.), pos2(x, r.top() + 2.)],
+                    stroke(ink),
+                );
+                for y in [r.top() + 4., r.top() + 8., r.top() + 12.] {
+                    p.line_segment([pos2(x, y + 2.5), pos2(x - 2.5, y)], stroke(ink));
+                    p.line_segment([pos2(x, y + 2.5), pos2(x + 2.5, y)], stroke(ink));
                 }
-            });
-        });
+            }
+        }
+        Crop::Cabbage => {
+            let center = c + vec2(0., 2.);
+            p.circle_stroke(center, 8.5, stroke(ink));
+            p.circle_stroke(center + vec2(1., 1.), 4.5, stroke(ink));
+            p.line_segment(
+                [center + vec2(-8., -6.), center + vec2(-3., -2.)],
+                stroke(ink),
+            );
+            p.line_segment(
+                [center + vec2(8., -6.), center + vec2(3., -2.)],
+                stroke(ink),
+            );
+        }
+        Crop::Carrot => {
+            let top = r.top() + 9.;
+            p.add(Shape::closed_line(
+                vec![
+                    pos2(c.x - 5., top),
+                    pos2(c.x + 5., top),
+                    pos2(c.x, r.bottom() - 1.),
+                ],
+                stroke(ink),
+            ));
+            for (dx, y) in [(-5., r.top() + 2.), (0., r.top()), (5., r.top() + 2.)] {
+                p.line_segment([pos2(c.x, top), pos2(c.x + dx, y)], stroke(ink));
+            }
+            p.line_segment([pos2(c.x - 3., top + 5.), pos2(c.x, top + 5.)], stroke(ink));
+        }
+    }
+}
+
+/// A checkerboard whose squares grow with the pixel size.
+fn draw_pixels(p: &Painter, r: Rect, ink: Color32, size: u32) {
+    let cell = [2., 3., 4., 6., 8.][(size.clamp(1, 5) - 1) as usize];
+    let n = (r.width() / cell) as i32;
+    let origin = r.center() - Vec2::splat(n as f32 * cell / 2.);
+    // One mesh rather than a rectangle per square: the chosen picture is drawn in the dark ink of
+    // boxes, and little dark rectangles would read as boxes to type into.
+    let mut squares = epaint::Mesh::default();
+    for y in 0..n {
+        for x in 0..n {
+            if (x + y) % 2 == 0 {
+                squares.add_colored_rect(
+                    Rect::from_min_size(
+                        origin + vec2(x as f32, y as f32) * cell,
+                        Vec2::splat(cell),
+                    ),
+                    ink,
+                );
+            }
+        }
+    }
+    p.add(squares);
+}
+
+/// Where the level is saved and its file name, to list the other levels beside it.
+struct Folder {
+    dir: PathBuf,
+    file: String,
+}
+
+impl Folder {
+    fn of(ed: &Editor) -> Option<Self> {
+        let path = ed.path.as_ref()?;
+        Some(Self {
+            dir: path.parent()?.to_path_buf(),
+            file: path.file_name()?.to_string_lossy().into_owned(),
+        })
+    }
+
+    /// The other levels in the folder, in order of name.
+    fn levels(&self) -> Vec<String> {
+        let mut names = std::fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| crate::progress::valid_name(name) && *name != self.file)
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+}
+
+fn name_row(ui: &mut Ui, obj: &mut Object, rename: bool) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(BOX);
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(36.), Sense::hover());
+        ui.painter().rect_filled(r, 10, SURFACE);
+        icon(ui.painter(), r.center(), obj.kind, 2.);
+        let mut name = text_box(
+            ui,
+            TextEdit::singleline(&mut obj.name)
+                .char_limit(110)
+                .desired_width(f32::INFINITY)
+                .hint_text(obj.kind.label()),
+        );
+        name.response = name
+            .response
+            .on_hover_text("Its name in the Objects list. Click to rename it.");
+        if rename {
+            name.response.request_focus();
+            name.response.scroll_to_me(None);
+            let all = text::CCursorRange::select_all(&name.galley);
+            name.state.cursor.set_char_range(Some(all));
+            name.state.store(ui.ctx(), name.response.id);
+        }
     });
 }
 
-fn construction(ui: &mut Ui, obj: &mut Object) {
-    use crate::camp::{Fence, Roof};
-    if obj.kind.building() {
-        number(ui, "Bay width", &mut obj.build.width, 1.5..=4., 0.05)
-            .on_hover_text("Distance between posts. Snap joins nearby ends when dragging.");
-        ui.horizontal(|ui| {
-            ui.label(format!("Span {:.2}", 2. * obj.half_span() * obj.scale));
-            right(ui, |ui| {
-                if ui.button("Turn 90\u{b0}").clicked() {
-                    obj.yaw = (obj.yaw + 90.).rem_euclid(360.);
+/// What "Extra sections" adds to objects that grow along their length without being buildings.
+fn extra_sections_help(kind: Kind) -> Option<&'static str> {
+    match kind {
+        kind if kind.is_rock() => Some("Adds more rocks in a row along its length, up to 12."),
+        Kind::Bridge => Some("Makes the bridge longer, four planks at a time, up to 12 times."),
+        Kind::Cube => Some("Makes the block one unit longer for each section, up to 12."),
+        _ => None,
+    }
+}
+
+/// Position, rotation and size. Returns the area of rotation, size and height for the tour.
+fn transform(ui: &mut Ui, obj: &mut Object) -> Rect {
+    let extra = extra_sections_help(obj.kind);
+    let tip = if extra.is_some() {
+        "Move it to the middle and reset rotation, size, height and extra sections"
+    } else {
+        "Move it to the middle and reset rotation, size and height"
+    };
+    let card = Section::new(MOVE, "Transform")
+        .help("Where it stands, which way it faces and how big it is.")
+        .action(RESET, tip)
+        .show(ui, |ui| {
+            field_stack(
+                ui,
+                "Position",
+                "Where it stands, in grid squares from the middle of the land. X moves it left and right, Z forward and back, and Y lifts it above the ground. You can also drag it in the scene.",
+                |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.;
+                        let width = (ui.available_width() - 12.) / 3.;
+                        for ((axis, tip), value) in [
+                            ("X", "Left and right"),
+                            ("Y", "Up and down, above the ground"),
+                            ("Z", "Forward and back"),
+                        ]
+                        .into_iter()
+                        .zip(&mut obj.position)
+                        {
+                            value_box(
+                                ui,
+                                vec2(width, BOX),
+                                DragValue::new(value)
+                                    .speed(0.05)
+                                    .range(-1000.0..=1000.)
+                                    .prefix(format!("{axis}  "))
+                                    .fixed_decimals(2),
+                            )
+                            .on_hover_text(tip);
+                        }
+                    });
+                },
+            );
+            let rotation = field_row(
+                ui,
+                "Rotation",
+                "Which way it faces, in degrees. You can also drag the gold ring around it in the scene.",
+                |ui| {
+                    let width = ui.available_width() - 28. - ui.spacing().item_spacing.x;
+                    value_box(
+                        ui,
+                        vec2(width, BOX),
+                        DragValue::new(&mut obj.yaw)
+                            .speed(1.)
+                            .range(-360.0..=360.)
+                            .clamp_existing_to_range(false)
+                            .min_decimals(0)
+                            .max_decimals(2)
+                            .suffix("°"),
+                    );
+                    if icon_action(ui, ROTATE_CW, "Turn 90°").clicked() {
+                        obj.yaw = (obj.yaw + 90.).rem_euclid(360.);
+                    }
+                },
+            )
+            .response;
+            let size = number_row(
+                ui,
+                "Size",
+                "How big it is. 1× is its usual size. Size also grows its hit and pickup rings. You can also drag the red or blue cube in the scene.",
+                &mut obj.scale,
+                0.05..=10.,
+                0.02,
+                "×",
+            );
+            let height = number_row(
+                ui,
+                "Height",
+                "Stretches it taller or shorter without changing its width or hit radius. You can also drag the green cube in the scene.",
+                &mut obj.settings.height,
+                0.1..=5.,
+                0.02,
+                "×",
+            );
+            if let Some(help) = extra {
+                field_row(ui, "Extra sections", help, |ui| {
+                    stepper(
+                        ui,
+                        &mut obj.extensions,
+                        0..=12,
+                        ui.available_width(),
+                        ("One section fewer", "One section more"),
+                        "Click to type a number from 0 to 12, or drag sideways",
+                    )
+                });
+            }
+            rotation.rect.union(size.rect).union(height.rect)
+        });
+    if card.clicked(RESET) {
+        obj.position = Object::new(obj.kind, bevy::math::Vec2::ZERO).position;
+        obj.yaw = 0.;
+        obj.scale = 1.;
+        obj.settings.height = 1.;
+        if extra.is_some() {
+            obj.extensions = 0;
+        }
+    }
+    card.inner.expand(4.).intersect(ui.clip_rect())
+}
+
+/// The icon and title of the section for objects built from bays, such as walls and fences.
+fn build_title(kind: Kind) -> (char, &'static str) {
+    match kind {
+        Kind::Roof => (HOME, "Roof"),
+        Kind::Fence => (GRID, "Fence"),
+        Kind::Stairs => (ARROW_UP_FROM_LINE, "Stairs"),
+        Kind::WindowBox => (FLOWER, "Window box"),
+        Kind::Bench => (RULER, "Bench"),
+        Kind::Table => (RULER, "Table"),
+        Kind::MarketStall => (PACKAGE, "Market stall"),
+        Kind::Crops => (SPROUT, "Crop bed"),
+        _ => (HOME, "Wall"),
+    }
+}
+
+/// How a wall, roof, fence or other piece built from bays is put together: its style, its sizes
+/// and its options. Returns whether Split bays was clicked.
+fn build(ui: &mut Ui, obj: &mut Object) -> bool {
+    let (icon, title) = build_title(obj.kind);
+    let mut split = false;
+    let card = Section::new(icon, title)
+        .help("How it is built. Drag a piece near another one and their ends snap together.")
+        .action(RESET, "Reset the style, sizes and options")
+        .show(ui, |ui| {
+            build_style(ui, obj);
+            build_sizes(ui, obj);
+            if obj.role == Role::Scenery && obj.kind.modular() && obj.extensions > 0 {
+                split = quiet_button(ui, SCISSORS, "Split bays")
+                    .on_hover_text(
+                        "Make each bay its own object to edit. The first keeps this object's name and script.",
+                    )
+                    .clicked();
+            }
+            build_options(ui, obj);
+        });
+    if card.clicked(RESET) {
+        obj.build = Default::default();
+        obj.extensions = 0;
+    }
+    split
+}
+
+/// The style of a roof, fence or crop bed, as little drawings.
+fn build_style(ui: &mut Ui, obj: &mut Object) {
+    let b = &mut obj.build;
+    match obj.kind {
+        Kind::Roof => {
+            field_stack(ui, "Roof style", "", |ui| {
+                let styles = [Roof::Gable, Roof::Shed, Roof::Flat];
+                let draw =
+                    |roof| move |p: &Painter, r: Rect, ink: Color32| draw_roof(p, r, ink, roof);
+                let (gable, shed, flat) = (draw(Roof::Gable), draw(Roof::Shed), draw(Roof::Flat));
+                if let Some(i) = pictures(
+                    ui,
+                    "roof",
+                    &[("Gable", &gable), ("Shed", &shed), ("Flat", &flat)],
+                    styles.iter().position(|&s| s == b.roof),
+                ) {
+                    b.roof = styles[i];
                 }
+            });
+        }
+        Kind::Fence => {
+            field_stack(ui, "Fence style", "", |ui| {
+                let styles = [Fence::Rails, Fence::Cross, Fence::Picket];
+                let draw =
+                    |fence| move |p: &Painter, r: Rect, ink: Color32| draw_fence(p, r, ink, fence);
+                let (rails, cross, picket) =
+                    (draw(Fence::Rails), draw(Fence::Cross), draw(Fence::Picket));
+                if let Some(i) = pictures(
+                    ui,
+                    "fence",
+                    &[("Rails", &rails), ("Cross", &cross), ("Picket", &picket)],
+                    styles.iter().position(|&s| s == b.fence),
+                ) {
+                    b.fence = styles[i];
+                }
+            });
+        }
+        Kind::Crops => {
+            field_stack(ui, "Crop", "", |ui| {
+                let crops = [Crop::Wheat, Crop::Cabbage, Crop::Carrot];
+                let draw =
+                    |crop| move |p: &Painter, r: Rect, ink: Color32| draw_crop(p, r, ink, crop);
+                let (wheat, cabbage, carrot) =
+                    (draw(Crop::Wheat), draw(Crop::Cabbage), draw(Crop::Carrot));
+                if let Some(i) = pictures(
+                    ui,
+                    "crop",
+                    &[
+                        ("Wheat", &wheat),
+                        ("Cabbage", &cabbage),
+                        ("Carrot", &carrot),
+                    ],
+                    crops.iter().position(|&c| c == b.crop),
+                ) {
+                    b.crop = crops[i];
+                }
+            });
+        }
+        _ => (),
+    }
+}
+
+/// Exact sizes, in grid squares, so pieces can be matched to each other.
+fn build_sizes(ui: &mut Ui, obj: &mut Object) {
+    number(ui, "Bay width", &mut obj.build.width, 1.5..=4., 0.05).on_hover_text(
+        "The distance between two posts. Give a window box the same bay width as its wall.",
+    );
+    if obj.kind.modular() {
+        ui.horizontal(|ui| {
+            ui.set_min_height(BOX);
+            ui.colored_label(MUTED, "Extra sections");
+            right(ui, |ui| {
+                ui.allocate_ui_with_layout(
+                    vec2(110., BOX),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        stepper(
+                            ui,
+                            &mut obj.extensions,
+                            0..=12,
+                            110.,
+                            ("One section fewer", "One section more"),
+                            "Repeats the bay along its length, up to 12 more times",
+                        )
+                    },
+                );
             });
         });
     }
+    let b = &mut obj.build;
+    let roof = obj.kind == Kind::Roof;
+    if roof || obj.kind == Kind::Crops {
+        number(ui, "Depth", &mut b.depth, 1.0..=12., 0.05)
+            .on_hover_text("How far it reaches back, in grid squares.");
+    }
+    if roof {
+        number(ui, "Overhang", &mut b.overhang, 0.0..=0.6, 0.01)
+            .on_hover_text("How far the roof sticks out past the walls.");
+        if b.roof != Roof::Flat {
+            number(ui, "Rise", &mut b.rise, 0.25..=4., 0.05)
+                .on_hover_text("How tall the roof is, from the eaves to the top.");
+        }
+    }
+    let length = 2. * obj.half_span() * obj.scale;
+    caption(
+        ui,
+        &if roof {
+            format!(
+                "{length:.2} long from end to end. Depth is how far it reaches back, overhang how far it sticks out past the walls and rise how tall it is."
+            )
+        } else {
+            format!("{length:.2} long from end to end, after size and extra sections.")
+        },
+    );
+}
+
+/// The options of each kind of building piece.
+fn build_options(ui: &mut Ui, obj: &mut Object) {
     let b = &mut obj.build;
     match obj.kind {
         Kind::Wall | Kind::WindowWall | Kind::Door => {
             if obj.extensions == 0 {
                 let mut door = obj.kind == Kind::Door;
-                if ui.checkbox(&mut door, "Doorway").changed() {
+                if switch(
+                    ui,
+                    &mut door,
+                    "Doorway",
+                    "Puts a door in the middle of the wall.",
+                )
+                .changed()
+                {
                     let next = if door { Kind::Door } else { Kind::Wall };
                     if obj.name == obj.kind.label() {
                         obj.name = next.label().into();
@@ -50,12 +890,16 @@ fn construction(ui: &mut Ui, obj: &mut Object) {
                 }
             }
             if obj.kind == Kind::Door {
-                ui.checkbox(&mut b.open, "Start open")
-                    .on_hover_text("In Play, E opens and closes it from nearby.");
+                switch(
+                    ui,
+                    &mut b.open,
+                    "Start open",
+                    "In Play, the player opens and closes it with E from nearby.",
+                );
                 return;
             }
             let mut windows = obj.kind == Kind::WindowWall;
-            if ui.checkbox(&mut windows, "Windows").changed() {
+            if switch(ui, &mut windows, "Windows", "Adds windows to the wall.").changed() {
                 let next = if windows {
                     Kind::WindowWall
                 } else {
@@ -68,327 +912,681 @@ fn construction(ui: &mut Ui, obj: &mut Object) {
             }
         }
         Kind::Roof => {
-            object_choice(
-                ui,
-                "Roof style",
-                &mut b.roof,
-                &[Roof::Gable, Roof::Shed, Roof::Flat],
-            );
-            number(ui, "Depth", &mut b.depth, 1.0..=12., 0.05);
-            number(ui, "Overhang", &mut b.overhang, 0.0..=0.6, 0.01);
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut b.left, "Left end");
-                ui.checkbox(&mut b.right, "Right end");
-            })
-            .response
-            .on_hover_text("Turn off the ends that touch another roof.");
             if b.roof != Roof::Flat {
-                number(ui, "Rise", &mut b.rise, 0.25..=4., 0.05);
-                ui.checkbox(&mut b.ends, "Fill roof ends");
+                switch(
+                    ui,
+                    &mut b.ends,
+                    "Fill roof ends",
+                    "Closes the gap under each end of the roof.",
+                );
             }
-        }
-        Kind::Fence => object_choice(
-            ui,
-            "Fence style",
-            &mut b.fence,
-            &[Fence::Rails, Fence::Cross, Fence::Picket],
-        ),
-        Kind::Campfire => {
-            ui.checkbox(&mut b.lit, "Lit")
-                .on_hover_text("Campfires go out in water.");
+            let ends = "Turn off the ends that touch another roof.";
+            switch(ui, &mut b.left, "Left end", ends);
+            switch(ui, &mut b.right, "Right end", ends);
         }
         Kind::StoneWall | Kind::BrickWall => {
-            ui.checkbox(&mut b.low, "Garden wall")
-                .on_hover_text("A low wall with coping and capped piers.");
+            switch(
+                ui,
+                &mut b.low,
+                "Garden wall",
+                "Makes it a waist-high wall with capped piers.",
+            );
             if !b.low {
-                ui.checkbox(&mut b.windows, "Windows").on_hover_text(
-                    "A shuttered window in every bay. Add a window box under each sill.",
+                switch(
+                    ui,
+                    &mut b.windows,
+                    "Windows",
+                    "A shuttered window in every bay. Add a Window box under each sill.",
                 );
             }
         }
         Kind::Stairs => {
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut b.left, "Left wall");
-                ui.checkbox(&mut b.right, "Right wall");
-            })
-            .response
-            .on_hover_text("Turn off the side walls where stairs meet a wall or another flight.");
+            let walls = "Turn off the side walls where stairs meet a wall or another flight.";
+            switch(ui, &mut b.left, "Left wall", walls);
+            switch(ui, &mut b.right, "Right wall", walls);
         }
         Kind::Bench => {
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut b.left, "Left arm");
-                ui.checkbox(&mut b.right, "Right arm");
-            });
+            switch(ui, &mut b.left, "Left arm", "");
+            switch(ui, &mut b.right, "Right arm", "");
         }
         Kind::Table => {
-            ui.checkbox(&mut b.dressed, "Table setting");
+            switch(
+                ui,
+                &mut b.dressed,
+                "Table setting",
+                "Lays out bread, fruit, a jug and candles.",
+            );
             if b.dressed {
-                ui.checkbox(&mut b.lit, "Candles lit");
+                switch(ui, &mut b.lit, "Candles lit", "Lights the candles.");
             }
         }
         Kind::MarketStall => {
-            ui.checkbox(&mut b.dressed, "Produce");
-        }
-        Kind::Cart => {
-            ui.checkbox(&mut b.dressed, "Cargo");
-        }
-        Kind::Crops => {
-            object_choice(
+            switch(
                 ui,
-                "Crop",
-                &mut b.crop,
-                &[
-                    crate::camp::Crop::Wheat,
-                    crate::camp::Crop::Cabbage,
-                    crate::camp::Crop::Carrot,
-                ],
+                &mut b.dressed,
+                "Produce",
+                "Fills the stall with fruit and vegetables.",
             );
-            number(ui, "Depth", &mut b.depth, 1.0..=12., 0.05);
-            if b.crop != crate::camp::Crop::Wheat {
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut b.left, "Left edge");
-                    ui.checkbox(&mut b.right, "Right edge");
-                });
-            }
         }
-        kind if kind.lights() => {
-            ui.checkbox(&mut b.lit, "Lit")
-                .on_hover_text("Lit lamps glow and warm nearby surfaces.");
+        Kind::Crops if b.crop != Crop::Wheat => {
+            let edges = "Turn off the board edging where two beds meet.";
+            switch(ui, &mut b.left, "Left edge", edges);
+            switch(ui, &mut b.right, "Right edge", edges);
         }
         _ => (),
     }
 }
 
 fn appearance(ui: &mut Ui, obj: &mut Object) {
-    let settings = &mut obj.settings;
-    ui.add_space(5.);
-    ui.horizontal(|ui| {
-        title(ui, "Appearance");
-        right(ui, |ui| {
-            if ui.button("Reset").clicked() {
-                let defaults = ObjectSettings::default();
-                settings.tint = defaults.tint;
-                settings.cast_shadow = defaults.cast_shadow;
-                settings.particle_speed = defaults.particle_speed;
-                obj.effect = Effect::default();
-            }
-        });
-    });
-    field_row(
-        ui,
-        "Tint",
-        "Tints the original colors. White keeps them unchanged.",
-        |ui| color_field(ui, &mut settings.tint, ""),
-    );
-    if let Kind::Tree(species) | Kind::DeadTree(species) = obj.kind {
-        let mut dead = matches!(obj.kind, Kind::DeadTree(_));
-        if ui
-            .checkbox(&mut dead, "Dead tree")
-            .on_hover_text("Keep the branches and remove all foliage.")
-            .changed()
-        {
-            let kind = if dead {
-                Kind::DeadTree(species)
-            } else {
-                Kind::Tree(species)
-            };
-            if obj.name == obj.kind.label() {
-                obj.name = kind.label().into();
-            }
-            obj.kind = kind;
-        }
-    }
-    if obj.kind == Kind::Particles {
-        object_choice(
-            ui,
-            "Effect",
-            &mut obj.effect,
-            &[Effect::Fireflies, Effect::Petals, Effect::Rain],
-        );
-        ui.horizontal(|ui| {
-            ui.colored_label(MUTED, "Effect speed");
-            right(ui, |ui| {
-                value_box(
-                    ui,
-                    vec2(110., BOX),
-                    DragValue::new(&mut settings.particle_speed)
-                        .range(0..=200)
-                        .suffix("%"),
-                )
-                .on_hover_text("0% pauses the effect. 200% doubles its speed.");
-            });
-        });
+    let lamp = obj.kind.lights();
+    let tip = if obj.kind == Kind::Particles {
+        "Reset the tint, effect and speed"
+    } else if lamp {
+        "Reset the tint, shadow and light"
+    } else if obj.kind == Kind::Cart {
+        "Reset the tint, shadow and cargo"
     } else {
-        ui.checkbox(&mut settings.cast_shadow, "Cast shadow");
+        "Reset the tint and shadow"
+    };
+    let card = Section::new(SWATCHES, "Appearance")
+        .help("How it looks. None of these change how it plays.")
+        .action(RESET, tip)
+        .show(ui, |ui| {
+            let settings = &mut obj.settings;
+            field_row(
+                ui,
+                "Tint",
+                "Tints the original colors. White keeps them unchanged.",
+                |ui| color_field(ui, &mut settings.tint, ""),
+            );
+            if let Kind::Tree(species) | Kind::DeadTree(species) = obj.kind {
+                let mut dead = matches!(obj.kind, Kind::DeadTree(_));
+                if switch(
+                    ui,
+                    &mut dead,
+                    "Dead tree",
+                    "Keeps the branches and removes all the leaves.",
+                )
+                .changed()
+                {
+                    let kind = if dead {
+                        Kind::DeadTree(species)
+                    } else {
+                        Kind::Tree(species)
+                    };
+                    if obj.name == obj.kind.label() {
+                        obj.name = kind.label().into();
+                    }
+                    obj.kind = kind;
+                }
+            }
+            if obj.kind == Kind::Particles {
+                field_stack(ui, "Effect", "", |ui| {
+                    let effects = [Effect::Fireflies, Effect::Petals, Effect::Rain];
+                    if let Some(i) = segments(
+                        ui,
+                        "effect",
+                        &[("Fireflies", BUG), ("Petals", FLOWER), ("Rain", RAIN)],
+                        effects.iter().position(|&e| e == obj.effect),
+                    ) {
+                        obj.effect = effects[i];
+                    }
+                });
+                slider_stack(
+                    ui,
+                    "Effect speed",
+                    "How fast the effect moves. 0% pauses it and 200% plays it twice as fast.",
+                    SliderField::new(&mut settings.particle_speed, 0..=200)
+                        .speed(1.)
+                        .suffix("%"),
+                );
+            } else {
+                switch(
+                    ui,
+                    &mut settings.cast_shadow,
+                    "Cast shadow",
+                    "Draws its shadow on the ground. Turn it off for things that float or glow.",
+                );
+            }
+            if lamp {
+                let help = if obj.kind == Kind::Campfire {
+                    "Burns with flames that warm nearby surfaces. Campfires go out in water."
+                } else {
+                    "Glows and warms nearby surfaces."
+                };
+                switch(ui, &mut obj.build.lit, "Lit", help);
+            }
+            if obj.kind == Kind::Cart {
+                switch(
+                    ui,
+                    &mut obj.build.dressed,
+                    "Cargo",
+                    "Loads the cart with goods.",
+                );
+            }
+        });
+    if card.clicked(RESET) {
+        let defaults = ObjectSettings::default();
+        let settings = &mut obj.settings;
+        settings.tint = defaults.tint;
+        settings.cast_shadow = defaults.cast_shadow;
+        settings.particle_speed = defaults.particle_speed;
+        obj.effect = Effect::default();
+        if lamp || obj.kind == Kind::Cart {
+            let build = crate::camp::Build::default();
+            obj.build.lit = build.lit;
+            obj.build.dressed = build.dressed;
+        }
     }
 }
 
-fn gameplay(ui: &mut Ui, obj: &mut Object) {
-    ui.add_space(5.);
-    ui.horizontal(|ui| {
-        title(ui, "Gameplay");
-        right(ui, |ui| {
-            if ui
-                .button("Reset")
-                .on_hover_text("Restore defaults for this role.")
-                .clicked()
-            {
-                let defaults = Object::new(obj.kind, obj.pos());
-                let settings = &mut obj.settings;
-                match obj.role {
-                    Role::Player => {
-                        settings.walk_speed = defaults.settings.walk_speed;
-                        settings.sprint_speed = defaults.settings.sprint_speed;
-                        settings.face_movement = defaults.settings.face_movement;
-                        settings.bloom_on_completion = defaults.settings.bloom_on_completion;
-                    }
-                    Role::Scenery => {
-                        obj.radius = defaults.radius;
-                        settings.message_radius = defaults.settings.message_radius;
-                        settings.interaction = Interaction::None;
-                        settings.destination.clear();
-                        settings.message.clear();
-                    }
-                    Role::Pickup => {
-                        settings.pickup_radius = defaults.settings.pickup_radius;
-                        settings.bob_height = defaults.settings.bob_height;
-                        settings.message.clear();
-                    }
-                }
-            }
-        });
-    });
-    object_choice(
-        ui,
-        "Game role",
-        &mut obj.role,
-        &[Role::Scenery, Role::Player, Role::Pickup],
-    );
-    let settings = &mut obj.settings;
-    match obj.role {
-        Role::Player => {
-            number(ui, "Walk speed", &mut settings.walk_speed, 0.1..=20., 0.05)
-                .on_hover_text("Distance traveled each second using WASD or the arrow keys.");
-            number(
-                ui,
-                "Sprint speed",
-                &mut settings.sprint_speed,
-                0.1..=20.,
-                0.05,
-            )
-            .on_hover_text("Distance traveled each second while holding Shift.");
-            ui.checkbox(&mut settings.face_movement, "Face movement direction")
-                .on_hover_text("Turn this off to keep the rotation you set. Useful for sprites.");
-            if obj.kind == Kind::Traveler {
-                ui.checkbox(&mut settings.bloom_on_completion, "Bloom after all pickups")
-                    .on_hover_text("Grow a flower when the Traveler collects every pickup.");
-            }
-            return;
+/// What a game role means, in a sentence.
+fn role_about(role: Role) -> &'static str {
+    match role {
+        Role::Scenery => "Part of the world. It can block the way, show a message and react to E.",
+        Role::Player => "The character you move in Play. A level has one player.",
+        Role::Pickup => "Something to collect. Collecting every pickup finishes the level.",
+    }
+}
+
+fn gameplay(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
+    // Waterfalls, caves and overhangs block the way with their own walls.
+    let passage = matches!(obj.kind, Kind::Waterfall | Kind::Cave | Kind::Overhang);
+    let tip = match obj.role {
+        Role::Player if obj.kind == Kind::Traveler => {
+            "Reset walk and sprint speed, facing and bloom"
         }
-        Role::Scenery => {
-            match obj.kind {
-                Kind::Waterfall => ui.colored_label(
-                    MUTED,
-                    "Rotate to aim the pool. Moving the falls restores the original terrain.",
-                ),
-                Kind::Cave | Kind::Overhang => ui.colored_label(
-                    MUTED,
-                    "The walls block movement. Leave enough headroom to walk through.",
-                ),
-                _ => number(ui, "Hit radius", &mut obj.radius, 0.0..=10., 0.02).on_hover_text(
-                    "The orange outline includes room for the player. Set to zero to walk through.",
-                ),
-            };
-            object_choice(
+        Role::Player => "Reset walk and sprint speed and facing",
+        Role::Scenery => "Reset the hit radius",
+        Role::Pickup => "Reset pickup radius, bob height and message",
+    };
+    let mut section = Section::new(GAMEPAD, "Gameplay").help("What it does when you press Play.");
+    if !(obj.role == Role::Scenery && passage) {
+        section = section.action(RESET, tip);
+    }
+    let card = section.show(ui, |ui| {
+        field_stack(ui, "Game role", "", |ui| {
+            let roles = [Role::Scenery, Role::Player, Role::Pickup];
+            if let Some(i) = segments(
                 ui,
-                "On E",
-                &mut settings.interaction,
-                &[
-                    Interaction::None,
-                    Interaction::Checkpoint,
-                    Interaction::Exit,
-                ],
-            );
-            if settings.interaction == Interaction::Exit {
-                ui.colored_label(MUTED, "Destination in this folder");
-                text_box(
+                "role",
+                &[("Scenery", TREE), ("Player", PERSON), ("Pickup", GEM)],
+                roles.iter().position(|&r| r == obj.role),
+            ) {
+                obj.role = roles[i];
+            }
+            caption(ui, role_about(obj.role));
+        });
+        let settings = &mut obj.settings;
+        match obj.role {
+            Role::Player => {
+                slider_stack(
                     ui,
-                    TextEdit::singleline(&mut settings.destination)
-                        .char_limit(255)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("cave.mini.json"),
+                    "Walk speed",
+                    "Grid squares per second while walking with WASD or the arrow keys.",
+                    SliderField::new(&mut settings.walk_speed, 0.1..=20.)
+                        .decimals(2)
+                        .speed(0.05),
                 );
-                if !crate::progress::valid_name(&settings.destination) {
-                    ui.colored_label(
-                        Color32::LIGHT_YELLOW,
-                        "Use a .mini.json filename without folders.",
+                slider_stack(
+                    ui,
+                    "Sprint speed",
+                    "Grid squares per second while holding Shift.",
+                    SliderField::new(&mut settings.sprint_speed, 0.1..=20.)
+                        .decimals(2)
+                        .speed(0.05),
+                );
+                switch(
+                    ui,
+                    &mut settings.face_movement,
+                    "Face movement direction",
+                    "Turns the player toward where they walk. Turn it off to keep the rotation you set, handy for flat sprites.",
+                );
+                if obj.kind == Kind::Traveler {
+                    switch(
+                        ui,
+                        &mut settings.bloom_on_completion,
+                        "Bloom after all pickups",
+                        "Grows a flower on the Traveler's head when the last pickup is collected.",
                     );
                 }
             }
-            ui.colored_label(MUTED, "Message when nearby");
+            Role::Scenery => match obj.kind {
+                Kind::Waterfall => {
+                    caption(
+                        ui,
+                        "Its pool blocks the way like water. Rotate it to aim the pool. Moving it brings back the land underneath.",
+                    );
+                }
+                Kind::Cave | Kind::Overhang => {
+                    caption(
+                        ui,
+                        "Its rock walls block the way. Leave enough headroom to walk through.",
+                    );
+                }
+                _ => {
+                    ring_field(
+                        ui,
+                        "Hit radius",
+                        "Measured in grid squares from the object. Size grows it too. The ring also leaves a little room for the player.",
+                        HIT_RING,
+                        &mut obj.radius,
+                        0.0..=10.,
+                        "How close the player can walk before bumping into it. 0 lets them walk through. The orange ring shows it.",
+                    );
+                }
+            },
+            Role::Pickup => {
+                ring_field(
+                    ui,
+                    "Pickup radius",
+                    "Measured in grid squares from the object. Size grows it too.",
+                    PICKUP_RING,
+                    &mut settings.pickup_radius,
+                    0.1..=10.,
+                    "How close the player must walk to collect it. The gold ring shows it.",
+                );
+                slider_stack(
+                    ui,
+                    "Bob height",
+                    "How far it floats up and down. 0 holds it still.",
+                    SliderField::new(&mut settings.bob_height, 0.0..=2.)
+                        .decimals(2)
+                        .speed(0.01),
+                );
+                field_stack(
+                    ui,
+                    "Message on pickup",
+                    "Shown on screen for two seconds after the player collects it. Leave it empty to show nothing.",
+                    |ui| {
+                        text_box(
+                            ui,
+                            TextEdit::singleline(&mut settings.message)
+                                .desired_width(f32::INFINITY)
+                                .char_limit(160)
+                                .hint_text("Try “Found a key!”"),
+                        )
+                    },
+                );
+            }
         }
-        Role::Pickup => {
-            number(
-                ui,
-                "Pickup radius",
-                &mut settings.pickup_radius,
-                0.1..=10.,
-                0.02,
-            )
-            .on_hover_text(
-                "Walk inside the gold outline to collect. Scale also changes this radius.",
-            );
-            number(ui, "Bob height", &mut settings.bob_height, 0.0..=2., 0.01).on_hover_text(
-                "How far the pickup floats up and down. Set to zero to hold it still.",
-            );
-            ui.colored_label(MUTED, "Message on pickup");
+    });
+    if card.clicked(RESET) {
+        let defaults = Object::new(obj.kind, obj.pos());
+        let settings = &mut obj.settings;
+        match obj.role {
+            Role::Player => {
+                settings.walk_speed = defaults.settings.walk_speed;
+                settings.sprint_speed = defaults.settings.sprint_speed;
+                settings.face_movement = defaults.settings.face_movement;
+                settings.bloom_on_completion = defaults.settings.bloom_on_completion;
+            }
+            Role::Scenery => obj.radius = defaults.radius,
+            Role::Pickup => {
+                settings.pickup_radius = defaults.settings.pickup_radius;
+                settings.bob_height = defaults.settings.bob_height;
+                settings.message.clear();
+            }
         }
     }
-    text_box(
-        ui,
-        TextEdit::singleline(&mut settings.message)
-            .desired_width(f32::INFINITY)
-            .char_limit(160)
-            .hint_text(if obj.role == Role::Pickup {
-                "Try “Found a key!”"
-            } else {
-                "Try “Follow the river”"
-            }),
-    )
-    .response
-    .on_hover_text("Optional. Leave blank for the default prompt on checkpoints and exits. Script messages take priority.");
-    if obj.role == Role::Scenery
-        && (!settings.message.trim().is_empty() || settings.interaction != Interaction::None)
-    {
-        number(
-            ui,
-            "Hint radius",
-            &mut settings.message_radius,
-            0.1..=10.,
-            0.05,
-        )
-        .on_hover_text("Players see this message inside the blue outline.");
-        if obj.hint_range() <= obj.blocking_range() {
-            ui.colored_label(
-                Color32::LIGHT_YELLOW,
-                "Increase the hint radius so players can reach the blue outline.",
+    if obj.role == Role::Scenery {
+        gap(ui);
+        nearby(ui, obj, folder);
+    }
+}
+
+/// What happens when the player comes close to a scenery object.
+fn nearby(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
+    let door = obj.kind == Kind::Door;
+    let card = Section::new(CHAT, "Nearby")
+        .help("What happens when the player comes close: a message on screen, and an action for the E key.")
+        .action(RESET, "Reset the E action, message and hint radius")
+        .show(ui, |ui| {
+            let settings = &mut obj.settings;
+            field_stack(
+                ui,
+                "When E is pressed",
+                "The player presses E while inside the blue ring.",
+                |ui| {
+                    option_cards(
+                        ui,
+                        "on_e",
+                        &mut settings.interaction,
+                        &[
+                            (
+                                Interaction::None,
+                                BAN,
+                                "Nothing",
+                                if door {
+                                    "E opens and closes the door."
+                                } else {
+                                    "E does nothing here. A message still shows."
+                                },
+                            ),
+                            (
+                                Interaction::Checkpoint,
+                                FLAG,
+                                "Save checkpoint",
+                                "Saves the game here. Pressing R (Retry) later brings the player back to this spot.",
+                            ),
+                            (
+                                Interaction::Exit,
+                                DOOR,
+                                "Go to another level",
+                                "Opens another level from the same folder, such as the next area.",
+                            ),
+                        ],
+                    )
+                },
             );
-        }
+            if settings.interaction == Interaction::Exit {
+                destination(ui, &mut settings.destination, folder);
+            }
+            field_stack(
+                ui,
+                "Message when nearby",
+                "Shown on screen while the player is inside the blue ring. Leave it empty to show “E  Save checkpoint” or “E  Enter next area” for those actions. Messages from scripts show first.",
+                |ui| {
+                    text_box(
+                        ui,
+                        TextEdit::singleline(&mut settings.message)
+                            .desired_width(f32::INFINITY)
+                            .char_limit(160)
+                            .hint_text("Try “Follow the river”"),
+                    )
+                },
+            );
+            if !settings.message.trim().is_empty() || settings.interaction != Interaction::None {
+                ring_field(
+                    ui,
+                    "Hint radius",
+                    "Measured in grid squares from the object. Unlike the hit radius, Size doesn't change it.",
+                    HINT_RING,
+                    &mut settings.message_radius,
+                    0.1..=10.,
+                    "How close the player must be to see the message and use E. The blue ring shows it.",
+                );
+                if obj.hint_range() <= obj.blocking_range() {
+                    warning(
+                        ui,
+                        "Make the hint radius bigger than the hit radius, or the player can't reach the blue ring.",
+                    );
+                }
+            } else {
+                caption(
+                    ui,
+                    "Write a message or pick an action for E to choose how close the player must be.",
+                );
+            }
+        });
+    if card.clicked(RESET) {
+        let defaults = ObjectSettings::default();
+        let settings = &mut obj.settings;
+        settings.message_radius = defaults.message_radius;
+        settings.interaction = Interaction::None;
+        settings.destination.clear();
+        settings.message.clear();
+    }
+}
+
+/// A line of yellow warning text with a warning sign.
+fn warning(ui: &mut Ui, text: &str) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        let (r, _) = ui.allocate_exact_size(vec2(16., 18.), Sense::hover());
+        lucide(
+            ui.painter(),
+            r.center(),
+            WARNING,
+            14.,
+            Color32::LIGHT_YELLOW,
+        );
+        ui.add(Label::new(RichText::new(text).color(Color32::LIGHT_YELLOW)).wrap());
+    });
+}
+
+/// The level that Go to another level opens: typed, or picked from the level's folder.
+fn destination(ui: &mut Ui, name: &mut String, folder: Option<&Folder>) {
+    field_stack(
+        ui,
+        "Level to open",
+        "The file name of a level saved in the same folder as this one.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                let width = ui.available_width() - 28. - 4.;
+                ui.allocate_ui(vec2(width, BOX), |ui| {
+                    text_box(
+                        ui,
+                        TextEdit::singleline(name)
+                            .char_limit(255)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("cave.mini.json"),
+                    )
+                });
+                let pick = ui
+                    .add_enabled_ui(folder.is_some(), |ui| {
+                        icon_action(
+                            ui,
+                            FOLDER_OPEN,
+                            if folder.is_some() {
+                                "Pick a level from this folder"
+                            } else {
+                                "Save this level first to pick from its folder"
+                            },
+                        )
+                    })
+                    .inner;
+                if let Some(folder) = folder {
+                    Popup::menu(&pick)
+                        .close_behavior(PopupCloseBehavior::CloseOnClick)
+                        .show(|ui| {
+                            ui.set_min_width(180.);
+                            let levels = folder.levels();
+                            if levels.is_empty() {
+                                ui.label(
+                                    RichText::new("No other levels in this folder yet").color(GRAY),
+                                );
+                            }
+                            for level in levels {
+                                let mut picked = name.clone();
+                                choice(ui, &mut picked, level.clone(), FILE_CODE, &level);
+                                if picked != *name {
+                                    *name = picked;
+                                }
+                            }
+                        });
+                }
+            });
+            if !crate::progress::valid_name(name) {
+                warning(
+                    ui,
+                    "Use a file name that ends in .mini.json, without folders.",
+                );
+            }
+        },
+    );
+}
+
+fn script_card(ui: &mut Ui, obj: &Object) -> Response {
+    let lines = obj.script.lines().filter(|l| !l.trim().is_empty()).count();
+    if obj.script.trim().is_empty() {
+        link_card(
+            ui,
+            CODE,
+            "Add object script",
+            "Lua code that makes this object move, talk or react.",
+        )
+    } else {
+        link_card(
+            ui,
+            CODE,
+            "Edit object script",
+            &format!(
+                "{lines} line{} of Lua code for this object.",
+                if lines == 1 { "" } else { "s" }
+            ),
+        )
     }
 }
 
 fn object_actions(ui: &mut Ui, ed: &mut Editor) {
     ui.horizontal(|ui| {
-        if ui.button("Duplicate").on_hover_text("Ctrl+D").clicked() {
+        ui.spacing_mut().item_spacing.x = 4.;
+        if quiet_button(ui, COPY_PLUS, "Duplicate")
+            .on_hover_text("Make a copy beside it   Ctrl+D")
+            .clicked()
+        {
             ed.duplicate();
         }
-        if ui
-            .button(RichText::new("Delete").color(Color32::LIGHT_RED))
+        if tinted_button(ui, TRASH, "Delete", Color32::LIGHT_RED)
+            .on_hover_text("Remove it from the level   Del")
             .clicked()
         {
             ed.delete();
         }
     });
+}
+
+/// The page of one selected object. Returns the area the tour points at.
+fn object_page(ui: &mut Ui, ed: &mut Editor, i: usize) -> Rect {
+    let limit = ed.level.field.limit();
+    let folder = Folder::of(ed);
+    let rename = std::mem::take(&mut ed.rename);
+    let obj = &mut ed.level.objects[i];
+    let was_player = obj.role == Role::Player;
+    name_row(ui, obj, rename);
+    ui.add_space(8.);
+    let highlight = transform(ui, obj);
+    let mut split = false;
+    if obj.kind.building() {
+        gap(ui);
+        split = build(ui, obj);
+    }
+    gap(ui);
+    appearance(ui, obj);
+    gap(ui);
+    gameplay(ui, obj, folder.as_ref());
+    gap(ui);
+    let script = script_card(ui, obj).clicked();
+    obj.position[0] = obj.position[0].clamp(-limit.x, limit.x);
+    obj.position[2] = obj.position[2].clamp(-limit.y, limit.y);
+    if split {
+        ed.split_bays(i);
+    } else if !was_player && obj.role == Role::Player {
+        ed.make_player(i);
+    }
+    if script {
+        ed.edit_object_script();
+    }
+    ui.add_space(4.);
+    object_actions(ui, ed);
+    highlight
+}
+
+/// The page of several selected objects.
+fn selection_page(ui: &mut Ui, ed: &mut Editor) {
+    let title = format!("{} objects", ed.selected.ids.len());
+    Section::new(SELECT_ALL, &title)
+        .caption("Drag them in the scene or use the arrow keys to move them together.")
+        .show(ui, |ui| {
+            let mut kinds: Vec<(Kind, usize)> = Vec::new();
+            for &i in &ed.selected.ids {
+                let kind = ed.level.objects[i].kind;
+                match kinds.iter_mut().find(|(k, _)| *k == kind) {
+                    Some((_, count)) => *count += 1,
+                    None => kinds.push((kind, 1)),
+                }
+            }
+            for &(kind, count) in kinds.iter().take(5) {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(28.);
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(28.), Sense::hover());
+                    icon(ui.painter(), r.center(), kind, 2.);
+                    ui.add(Label::new(RichText::new(kind.label()).color(MUTED)).truncate());
+                    right(ui, |ui| ui.colored_label(GRAY, format!("× {count}")));
+                });
+            }
+            if kinds.len() > 5 {
+                caption(ui, &format!("and {} more kinds", kinds.len() - 5));
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                for (icon, label, visible) in
+                    [(EYE, "Show all", true), (EYE_OFF, "Hide all", false)]
+                {
+                    if quiet_button(ui, icon, label).clicked() {
+                        for &i in &ed.selected.ids {
+                            ed.level.objects[i].visible = visible;
+                        }
+                    }
+                }
+            });
+        });
+    ui.add_space(4.);
+    object_actions(ui, ed);
+}
+
+/// The page with nothing selected: the level's name and pixel size. Returns a page to open.
+fn level_page(ui: &mut Ui, ed: &mut Editor) -> Option<Page> {
+    Section::new(GLOBE, "Level")
+        .help("Settings for the whole level.")
+        .show(ui, |ui| {
+            field_stack(
+                ui,
+                "Level name",
+                "Its title. Screens in Level UI can show it with {level}.",
+                |ui| {
+                    text_box(
+                        ui,
+                        TextEdit::singleline(&mut ed.level.name)
+                            .char_limit(110)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("Name your level"),
+                    )
+                },
+            );
+            field_stack(
+                ui,
+                "Pixel size",
+                "How many screen pixels make one pixel of the scene. Bigger pixels look chunkier. This only changes your view while editing.",
+                |ui| {
+                    let sizes = [1, 2, 3, 4, 5];
+                    let draws = sizes.map(|n| move |p: &Painter, r: Rect, ink: Color32| draw_pixels(p, r, ink, n));
+                    let names = sizes.map(|n| format!("{n}×"));
+                    let choices = names
+                        .iter()
+                        .zip(&draws)
+                        .map(|(name, draw)| (name.as_str(), draw as Picture))
+                        .collect::<Vec<_>>();
+                    if let Some(i) = pictures(
+                        ui,
+                        "pixel",
+                        &choices,
+                        sizes.iter().position(|&n| n == ed.pixel_size),
+                    ) {
+                        ed.pixel_size = sizes[i];
+                    }
+                },
+            );
+        });
+    gap(ui);
+    let mut go = None;
+    if link_card(ui, MOUNTAIN, "Land", "The ground and how big it is.").clicked() {
+        go = Some(Page::Land);
+    }
+    ui.add_space(6.);
+    if link_card(
+        ui,
+        WEATHER,
+        "Weather",
+        "Time of day, rain, snow, fog and fireflies.",
+    )
+    .clicked()
+    {
+        go = Some(Page::Weather);
+    }
+    go
 }
 
 pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
@@ -406,12 +1604,13 @@ pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> 
             ui.horizontal(|ui| {
                 title(ui, "Properties");
                 right(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.;
                     if !panels.pinned {
                         panels.properties = close_button(ui, "Properties", "Ctrl+3");
                     }
                     if (ed.brush.is_some() || !ed.selected.ids.is_empty())
-                        && ui.button("Level")
-                            .on_hover_text("Show level settings")
+                        && quiet_button(ui, GLOBE, "Level")
+                            .on_hover_text("Show the level's settings")
                             .clicked()
                     {
                         ed.selected.set(None);
@@ -421,171 +1620,46 @@ pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> 
             });
             // Split the panel into pages, so each shows only a few controls.
             let main = if ed.brush.is_some() {
-                "Brushes"
+                ("Brushes", BRUSH)
             } else if ed.selected.ids.len() > 1 {
-                "Selection"
+                ("Selection", SELECT_ALL)
             } else if ed.selected.only().is_some() {
-                "Object"
+                ("Object", OBJECT_BOX)
             } else {
-                "Level"
+                ("Level", GLOBE)
             };
-            let page = pages(
-                ui,
-                main,
-                (ed.brush.is_some(), ed.selected.only(), ed.selected.ids.len()),
-            );
-            ui.add_space(6.);
+            let context = Id::new((
+                ed.brush.is_some(),
+                ed.selected.only(),
+                ed.selected.ids.len(),
+            ));
+            let page = pages(ui, main, context);
+            ui.add_space(8.);
+            let mut go = None;
             ScrollArea::vertical()
                 .id_salt(("props", ed.selected.only(), page))
                 .auto_shrink([false, false])
-                .show(ui, |ui| match page {
-                Page::Land => {
-                    terrain_choice(ui, &mut ed.level.terrain);
-                    ui.add_space(8.);
-                    terrain_size(ui, ed);
-                }
-                Page::Weather => weather(ui, ed),
-                Page::Main => {
-                    if ed.brush.is_some() {
-                        highlight = brush_panel(ui, ed);
-                    } else if ed.selected.ids.len() > 1 {
-                        ui.heading(format!("{} objects", ed.selected.ids.len()));
-                        ui.colored_label(MUTED, "Drag or use arrow keys to move.");
-                        ui.horizontal(|ui| {
-                            for (label, visible) in [("Show all", true), ("Hide all", false)] {
-                                if ui.button(label).clicked() {
-                                    for &i in &ed.selected.ids {
-                                        ed.level.objects[i].visible = visible;
-                                    }
-                                }
-                            }
-                        });
-                        object_actions(ui, ed);
-                    } else if let Some(i) = ed.selected.only() {
-                        let limit = ed.level.field.limit();
-                        let obj = &mut ed.level.objects[i];
-                        let was_player = obj.role == Role::Player;
-                        ui.horizontal(|ui| {
-                            let (r, _) = ui.allocate_exact_size(Vec2::splat(35.), Sense::hover());
-                            ui.painter().rect_filled(r, 10, BAR);
-                            icon(ui.painter(), r.center(), obj.kind, 2.);
-                            let mut name = text_box(
-                                ui,
-                                TextEdit::singleline(&mut obj.name)
-                                    .char_limit(110)
-                                    .desired_width(f32::INFINITY),
-                            );
-                            if std::mem::take(&mut ed.rename) {
-                                name.response.request_focus();
-                                name.response.scroll_to_me(None);
-                                let all = text::CCursorRange::select_all(&name.galley);
-                                name.state.cursor.set_char_range(Some(all));
-                                name.state.store(ui.ctx(), name.response.id);
-                            }
-                        });
-                        ui.add_space(3.);
-                        ui.add_space(4.);
-                        ui.horizontal(|ui| {
-                            title(ui, "Transform");
-                            right(ui, |ui| {
-                                if ui.button("Reset").clicked() {
-                                    obj.position = Object::new(obj.kind,bevy::math::Vec2::ZERO).position;
-                                    if obj.kind.grounded() { obj.build=Default::default(); obj.extensions=0; }
-                                    obj.yaw = 0.;
-                                    obj.scale = 1.;
-                                    obj.settings.height = 1.;
-                                }
-                            });
-                        });
-                        ui.label(RichText::new("Position").color(MUTED));
-                        let width = (ui.available_width() - 16.) / 3.;
-                        ui.horizontal(|ui| {
-                            for (axis, value) in ["X", "Y", "Z"].into_iter().zip(&mut obj.position)
-                            {
-                                value_box(
-                                    ui,
-                                    vec2(width, BOX),
-                                    DragValue::new(value)
-                                        .speed(0.05)
-                                        .range(-1000.0..=1000.)
-                                        .prefix(format!("{axis}  "))
-                                        .fixed_decimals(2),
-                                );
-                            }
-                        });
-                        let rotation = number(ui, "Rotation °", &mut obj.yaw, -360.0..=360., 1.)
-                            .on_hover_text("Drag the gold ring in the scene or type an angle in degrees.");
-                        let scale = number(ui, "Scale", &mut obj.scale, 0.05..=10., 0.02)
-                            .on_hover_text("Drag the red or blue cube to resize uniformly, or type a size multiplier.");
-                        let height = number(ui, "Height ×", &mut obj.settings.height, 0.1..=5., 0.02)
-                            .on_hover_text(
-                                "Drag the green cube to stretch vertically without changing width or hit radius.",
-                            );
-                        highlight = rotation.rect.union(scale.rect).union(height.rect).expand(4.).intersect(ui.clip_rect());
-                        if obj.kind.modular() || obj.kind.is_rock() || matches!(obj.kind, Kind::Bridge | Kind::Cube) {
-                            ui.horizontal(|ui| {
-                                ui.label("Extra sections");
-                                value_box(
-                                    ui,
-                                    vec2(80., BOX),
-                                    DragValue::new(&mut obj.extensions).range(0..=12),
-                                );
-                            });
-                        }
-                        let split = obj.role == Role::Scenery && obj.kind.modular() && obj.extensions>0
-                            && ui.button("Split bays").on_hover_text("Make each bay editable. The first keeps the original script.").clicked();
-                        construction(ui, obj);
-                        appearance(ui, obj);
-                        gameplay(ui, obj);
-                        ui.add_space(5.);
-                        let script = ui
-                            .button(if obj.script.is_empty() {
-                                "Add object script"
+                .show(ui, |ui| {
+                    match page {
+                        Page::Land => land_page(ui, ed),
+                        Page::Weather => weather(ui, ed),
+                        Page::Main => {
+                            if ed.brush.is_some() {
+                                highlight = brush_panel(ui, ed);
+                            } else if ed.selected.ids.len() > 1 {
+                                selection_page(ui, ed);
+                            } else if let Some(i) = ed.selected.only() {
+                                highlight = object_page(ui, ed, i);
                             } else {
-                                "Edit object script"
-                            })
-                            .clicked();
-                        obj.position[0] =
-                            obj.position[0].clamp(-limit.x, limit.x);
-                        obj.position[2] =
-                            obj.position[2].clamp(-limit.y, limit.y);
-                        if split { ed.split_bays(i); }
-                        else if !was_player && obj.role == Role::Player {
-                            ed.make_player(i);
+                                go = level_page(ui, ed);
+                            }
                         }
-                        if script { ed.edit_object_script(); }
-                        object_actions(ui, ed);
-                    } else {
-                        ui.colored_label(MUTED, "Level name");
-                        text_box(
-                            ui,
-                            TextEdit::singleline(&mut ed.level.name)
-                                .char_limit(110)
-                                .desired_width(f32::INFINITY),
-                        );
-                        ui.add_space(8.);
-                        ui.horizontal(|ui| {
-                            ui.colored_label(MUTED, "Pixel size");
-                            right(ui, |ui| {
-                                dropdown(ui, "pixel", format!("{}×", ed.pixel_size), 110., |ui| {
-                                    for size in 1..=5 {
-                                        ui.selectable_value(
-                                            &mut ed.pixel_size,
-                                            size,
-                                            format!("{size}×"),
-                                        );
-                                    }
-                                });
-                            });
-                        });
-                        ui.add_space(8.);
-                        ui.colored_label(
-                            MUTED,
-                            "Land has the ground type and size. Weather has the sky, rain and fireflies.",
-                        );
                     }
-                }
-            });
+                    ui.add_space(8.);
+                });
+            if let Some(page) = go {
+                ui.data_mut(|d| d.insert_temp(Id::new("properties_page"), (page, context)));
+            }
         });
     highlight
 }
@@ -599,13 +1673,13 @@ enum Page {
     Weather,
 }
 
-/// Draws the page tabs. A new selection or tool goes back to the first page.
-fn pages(ui: &mut Ui, main: &str, context: impl std::hash::Hash) -> Page {
+/// Draws the page tabs, each with an icon when every name still fits beside one. A new
+/// selection or tool, given as `context`, goes back to the first page.
+fn pages(ui: &mut Ui, (main, glyph): (&str, char), context: Id) -> Page {
     let id = Id::new("properties_page");
-    let key = Id::new(context);
     let mut page = ui
         .data(|d| d.get_temp::<(Page, Id)>(id))
-        .filter(|&(_, seen)| seen == key)
+        .filter(|&(_, seen)| seen == context)
         .map_or(Page::Main, |(page, _)| page);
     let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.), Sense::hover());
     ui.painter().rect_filled(track, 13, FIELD);
@@ -613,98 +1687,176 @@ fn pages(ui: &mut Ui, main: &str, context: impl std::hash::Hash) -> Page {
     let gap = 3.;
     let width = (inner.width() - gap * 2.) / 3.;
     let font = FontId::proportional(TextStyle::Body.resolve(ui.style()).size + 1.);
-    for (i, (label, choice)) in [
-        (main, Page::Main),
-        ("Land", Page::Land),
-        ("Weather", Page::Weather),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let tabs = [
+        (main, glyph, Page::Main),
+        ("Land", MOUNTAIN, Page::Land),
+        ("Weather", WEATHER, Page::Weather),
+    ];
+    let names = tabs.map(|(label, _, _)| {
+        ui.fonts_mut(|f| f.layout_no_wrap(label.into(), font.clone(), Color32::PLACEHOLDER))
+    });
+    let (glyph_size, space) = (15., 6.);
+    let with_icons = names
+        .iter()
+        .all(|g| glyph_size + space + g.size().x + 14. <= width);
+    for (i, ((label, glyph, choice), galley)) in tabs.into_iter().zip(names).enumerate() {
         let r = Rect::from_min_size(
             inner.min + vec2(i as f32 * (width + gap), 0.),
             vec2(width, inner.height()),
         );
         let response = ui.interact(r, id.with(i), Sense::click());
         let on = page == choice;
+        let hot = response.hovered() || response.has_focus();
         let p = ui.painter();
         if on {
             p.rect_filled(r, 10, WHITE);
-        } else if response.hovered() {
+        } else if hot {
             p.rect_filled(r, 10, CONTROL);
         }
-        p.text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            label,
-            font.clone(),
-            if on {
-                FIELD
-            } else if response.hovered() {
-                WHITE
-            } else {
-                MUTED
-            },
+        if response.has_focus() {
+            focus_ring(p, r, 10.);
+        }
+        let ink = if on {
+            FIELD
+        } else if hot {
+            WHITE
+        } else {
+            MUTED
+        };
+        let size = galley.size();
+        let total = if with_icons {
+            glyph_size + space + size.x
+        } else {
+            size.x
+        };
+        let left = r.center().x - total / 2.;
+        if with_icons {
+            lucide(
+                p,
+                pos2(left + glyph_size / 2., r.center().y),
+                glyph,
+                glyph_size,
+                ink,
+            );
+        }
+        p.galley(
+            pos2(left + total - size.x, r.center().y - size.y / 2.),
+            galley,
+            ink,
         );
         response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, label));
         if response.clicked() {
             page = choice;
         }
     }
-    ui.data_mut(|d| d.insert_temp(id, (page, key)));
+    ui.data_mut(|d| d.insert_temp(id, (page, context)));
     page
 }
 
-/// Light, weather and fireflies.
-fn weather(ui: &mut Ui, ed: &mut Editor) {
-    ui.colored_label(MUTED, "Time of day");
-    let lights = [Light::Day, Light::Sunset, Light::Night];
-    if let Some(i) = segments(
-        ui,
-        "light",
-        &[("Day", SUN), ("Sunset", SUNSET), ("Night", MOON)],
-        lights.iter().position(|&l| ed.level.light == l),
-    ) {
-        ed.level.light = lights[i];
-    }
-    ui.add_space(8.);
-    for (name, value, tip) in [
-        ("Sun rays", &mut ed.level.beams, ""),
-        ("Wind", &mut ed.level.wind, ""),
-        ("Rain", &mut ed.level.rain, ""),
-        ("Snowfall", &mut ed.level.snowfall, ""),
-        (
-            "Storm",
-            &mut ed.level.storm,
-            "Adds storm clouds, gusts and heavier rain.",
-        ),
-        (
-            "Lightning",
-            &mut ed.level.lightning,
-            "Flash strength during storms. Set to zero to disable flashes.",
-        ),
-        ("Fog", &mut ed.level.fog, ""),
-        ("Haze", &mut ed.level.haze, ""),
-    ] {
-        // Keep loaded precision until the user actually edits a value.
-        let row = slider_row(ui, name, value, 0.0..=2., 0.01, 1, "");
-        if !tip.is_empty() {
-            row.on_hover_text(tip);
-        }
-    }
-    ui.add_space(8.);
-    ui.checkbox(&mut ed.level.fireflies, "Fireflies");
-    ui.add_enabled_ui(ed.level.fireflies, |ui| {
-        slider_row(
-            ui,
-            "Amount",
-            &mut ed.level.firefly_amount,
-            0..=200,
-            1.,
-            0,
-            "%",
-        );
+/// A weather amount from 0 to 2, shown as 0% to 200% under an icon and a name.
+fn amount(ui: &mut Ui, icon: char, label: &str, help: &str, value: &mut f32) {
+    // Kept as loaded until the person actually moves it.
+    let mut percent = *value * 100.;
+    let slider = icon_stack(ui, icon, label, help, |ui| {
+        ui.add(
+            SliderField::new(&mut percent, 0.0..=200.)
+                .decimals(0)
+                .speed(1.)
+                .suffix("%")
+                .label(label),
+        )
     });
+    if slider.changed() {
+        *value = percent / 100.;
+    }
+}
+
+/// Time of day, weather and fireflies.
+fn weather(ui: &mut Ui, ed: &mut Editor) {
+    let lights = [Light::Day, Light::Sunset, Light::Night];
+    Section::new(SUN_MOON, "Time of day")
+        .help("The light over the whole level.")
+        .show(ui, |ui| {
+            if let Some(i) = segments(
+                ui,
+                "light",
+                &[("Day", SUN), ("Sunset", SUNSET), ("Night", MOON)],
+                lights.iter().position(|&l| ed.level.light == l),
+            ) {
+                ed.level.light = lights[i];
+            }
+            caption(
+                ui,
+                match ed.level.light {
+                    Light::Day => "Bright daylight with crisp shadows.",
+                    Light::Sunset => "Warm, golden light low in the sky.",
+                    Light::Night => "A dark sky where lit lamps and campfires glow.",
+                },
+            );
+        });
+    gap(ui);
+    let level = &mut ed.level;
+    Section::new(CLOUD, "Sky")
+        .help("Light and air. 100% is the usual amount and 0% turns it off.")
+        .show(ui, |ui| {
+            amount(
+                ui,
+                SUN_DIM,
+                "Sun rays",
+                "Soft beams of sunlight through the air.",
+                &mut level.beams,
+            );
+            amount(ui, FOG, "Fog", "A mist over the land.", &mut level.fog);
+            amount(
+                ui,
+                HAZE,
+                "Haze",
+                "A light haze that softens the colors.",
+                &mut level.haze,
+            );
+        });
+    gap(ui);
+    Section::new(RAIN, "Rain and snow")
+        .help("What falls from the sky and how windy it is. 0% turns it off.")
+        .show(ui, |ui| {
+            amount(ui, RAIN, "Rain", "How hard it rains.", &mut level.rain);
+            amount(
+                ui,
+                SNOWFLAKE,
+                "Snowfall",
+                "How much snow falls. Snowflakes also dust the tops of things.",
+                &mut level.snowfall,
+            );
+            amount(
+                ui,
+                WIND,
+                "Wind",
+                "Blows rain, snowflakes and mist sideways.",
+                &mut level.wind,
+            );
+            amount(
+                ui,
+                LIGHTNING,
+                "Storm",
+                "Adds storm clouds, gusts and heavier rain.",
+                &mut level.storm,
+            );
+            amount(
+                ui,
+                ZAP,
+                "Lightning",
+                "How bright the flashes are during a storm. 0% turns them off.",
+                &mut level.lightning,
+            );
+        });
+    gap(ui);
+    Section::new(BUG, "Fireflies")
+        .help("Little glowing bugs that drift around the level.")
+        .switch(&mut level.fireflies)
+        .show(ui, |ui| {
+            slider_row(ui, "Amount", &mut level.firefly_amount, 0..=200, 1., 0, "%")
+                .on_hover_text("How many fireflies there are. 100% is the usual amount.");
+        });
 }
 
 /// Plain words and a picture for each terrain.
@@ -767,6 +1919,15 @@ pub(super) fn terrain_choice(ui: &mut Ui, terrain: &mut Terrain) {
                     Stroke::new(1_f32, CONTROL)
                 };
                 p.rect_stroke(picture, 9, ring, StrokeKind::Inside);
+                if on {
+                    lucide(
+                        p,
+                        pos2(r.right() - 10., r.bottom() - 10.),
+                        CIRCLE_CHECK,
+                        14.,
+                        WHITE,
+                    );
+                }
                 p.text(
                     pos2(r.left() + 2., r.bottom() - 10.),
                     Align2::LEFT_CENTER,
@@ -782,26 +1943,11 @@ pub(super) fn terrain_choice(ui: &mut Ui, terrain: &mut Terrain) {
             }
         });
     }
-    ui.add(Label::new(RichText::new(terrain_info(*terrain).0).color(MUTED)).wrap());
+    caption(ui, terrain_info(*terrain).0);
 }
 
 pub(super) fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
     let current = ed.level.field.size();
-    ui.horizontal(|ui| {
-        ui.colored_label(MUTED, "Terrain size");
-        right(ui, |ui| {
-            if ui
-                .button("Fit")
-                .on_hover_text("Center and fit the terrain in the viewport")
-                .clicked()
-            {
-                ed.focus = bevy::math::Vec2::ZERO;
-                ed.zoom = ed.fit_zoom();
-            }
-            ui.label(format!("{} × {}", current[0], current[1]));
-        });
-    });
-    ui.add_space(2.);
     ui.horizontal(|ui| {
         let gap = 10.;
         ui.spacing_mut().item_spacing.x = gap;
@@ -811,145 +1957,179 @@ pub(super) fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing = vec2(4., 4.);
                 ui.colored_label(MUTED, label);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.;
-                    let value = &mut ed.terrain_size[i];
-                    let (min, max) = (MIN_SIZE[i], MAX_SIZE[i]);
-                    if step_button(
-                        ui,
-                        &format!("Smaller {}", label.to_lowercase()),
-                        false,
-                        *value > min,
-                    ) {
-                        *value -= 1;
-                    }
-                    value_box(
-                        ui,
-                        vec2((w - 2. * (STEP + 4.)).max(30.), BOX),
-                        DragValue::new(value).range(min..=max).speed(0.25),
-                    )
-                    .on_hover_text(format!(
-                        "Click to type a {} from {min} to {max}, or drag sideways",
-                        label.to_lowercase()
-                    ));
-                    if step_button(
-                        ui,
-                        &format!("Larger {}", label.to_lowercase()),
-                        true,
-                        *value < max,
-                    ) {
-                        *value += 1;
-                    }
-                });
+                let (min, max) = (MIN_SIZE[i], MAX_SIZE[i]);
+                let name = label.to_lowercase();
+                stepper(
+                    ui,
+                    &mut ed.terrain_size[i],
+                    min..=max,
+                    w,
+                    (&format!("Smaller {name}"), &format!("Larger {name}")),
+                    &format!("Click to type a {name} from {min} to {max}, or drag sideways"),
+                );
             });
         }
     });
     if current != ed.terrain_size {
         if (0..2).any(|i| ed.terrain_size[i] < current[i]) {
-            ui.colored_label(
-                Color32::LIGHT_YELLOW,
-                "Shrinking crops terrain outside the new edges.",
-            );
+            warning(ui, "Shrinking crops the land outside the new edges.");
         }
         ui.horizontal(|ui| {
-            if ui
-                .add(Button::new(RichText::new("Resize terrain").color(FIELD).strong()).fill(WHITE))
-                .clicked()
-            {
+            if primary_button(ui, "Resize terrain").clicked() {
                 ed.resize_terrain();
             }
-            if ui.button("Cancel").clicked() {
+            if quiet_button(ui, CLOSE, "Cancel").clicked() {
                 ed.terrain_size = current;
             }
         });
     } else {
-        ui.colored_label(MUTED, "Click a number to type a new size, or use − and +.");
+        caption(ui, "Click a number to type a new size, or use − and +.");
+    }
+}
+
+/// The ground and its size.
+fn land_page(ui: &mut Ui, ed: &mut Editor) {
+    Section::new(MOUNTAIN, "Ground")
+        .help("The kind of land the level is built on. You can still paint and sculpt it.")
+        .show(ui, |ui| terrain_choice(ui, &mut ed.level.terrain));
+    gap(ui);
+    let current = ed.level.field.size();
+    let now = format!(
+        "Now {} × {} grid squares, wide by deep.",
+        current[0], current[1]
+    );
+    let card = Section::new(RULER, "Terrain size")
+        .caption(&now)
+        .action(MAXIMIZE, "Center the land and fit all of it in the view")
+        .show(ui, |ui| terrain_size(ui, ed));
+    if card.clicked(MAXIMIZE) {
+        ed.focus = bevy::math::Vec2::ZERO;
+        ed.zoom = ed.fit_zoom();
     }
 }
 
 fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
-    title(ui, "Sculpt");
-    let sculpt = [Brush::Raise, Brush::Lower, Brush::Flatten];
-    if let Some(i) = segments(
-        ui,
-        "sculpt",
-        &[("Raise", RAISE), ("Lower", LOWER), ("Flatten", FLATTEN)],
-        sculpt.iter().position(|&b| ed.brush == Some(b)),
-    ) {
-        ed.brush = Some(sculpt[i]);
-    }
-    let top = ui.next_widget_position();
-    title(ui, "Paint");
-    ui.columns(2, |cols| {
-        for (i, (surface, color)) in [
-            (Surface::Ground, 0xb6ce60),
-            (Surface::Grass, 0x68a13e),
-            (Surface::Dirt, 0xac7047),
-            (Surface::Sand, 0xf5c481),
-            (Surface::Snow, 0xe4f6ff),
-            (Surface::Ice, 0x84dcdc),
-            (Surface::Water, 0x56cadd),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let ui = &mut cols[i % 2];
-            let selected = ed.brush == Some(Brush::Paint(surface));
-            let (r, response) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::click());
-            let p = ui.painter();
-            p.rect_filled(
-                r,
-                10,
-                if selected {
-                    WHITE
-                } else if response.hovered() {
-                    HOVER
-                } else {
-                    FIELD
-                },
+    Section::new(SHOVEL, "Sculpt")
+        .help("Raise or lower the ground by dragging in the scene. Flatten brings it back to its starting height.")
+        .show(ui, |ui| {
+            let sculpt = [Brush::Raise, Brush::Lower, Brush::Flatten];
+            if let Some(i) = segments(
+                ui,
+                "sculpt",
+                &[("Raise", RAISE), ("Lower", LOWER), ("Flatten", FLATTEN)],
+                sculpt.iter().position(|&b| ed.brush == Some(b)),
+            ) {
+                ed.brush = Some(sculpt[i]);
+            }
+        });
+    gap(ui);
+    let paint = Section::new(BRUSH, "Paint")
+        .help("Paint the ground by dragging in the scene. Ground erases paint.")
+        .show(ui, |ui| {
+            ui.columns(2, |cols| {
+                for (i, (surface, color)) in [
+                    (Surface::Ground, 0xb6ce60),
+                    (Surface::Grass, 0x68a13e),
+                    (Surface::Dirt, 0xac7047),
+                    (Surface::Sand, 0xf5c481),
+                    (Surface::Snow, 0xe4f6ff),
+                    (Surface::Ice, 0x84dcdc),
+                    (Surface::Water, 0x56cadd),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let ui = &mut cols[i % 2];
+                    let selected = ed.brush == Some(Brush::Paint(surface));
+                    let (r, response) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), BOX), Sense::click());
+                    let hot = response.hovered() || response.has_focus();
+                    let p = ui.painter();
+                    p.rect_filled(
+                        r,
+                        10,
+                        if selected {
+                            WHITE
+                        } else if hot {
+                            HOVER
+                        } else {
+                            FIELD
+                        },
+                    );
+                    if response.has_focus() {
+                        focus_ring(p, r, 10.);
+                    }
+                    p.rect(
+                        Rect::from_center_size(r.left_center() + vec2(16., 0.), Vec2::splat(14.)),
+                        4,
+                        Color32::from_rgb((color >> 16) as u8, (color >> 8) as u8, color as u8),
+                        Stroke::new(1_f32, Color32::from_black_alpha(60)),
+                        StrokeKind::Inside,
+                    );
+                    let name = format!("{surface:?}");
+                    p.text(
+                        r.left_center() + vec2(31., 0.),
+                        Align2::LEFT_CENTER,
+                        &name,
+                        TextStyle::Body.resolve(ui.style()),
+                        if selected { FIELD } else { WHITE },
+                    );
+                    response.widget_info(|| {
+                        WidgetInfo::selected(WidgetType::RadioButton, true, selected, &name)
+                    });
+                    if response.clicked() {
+                        ed.brush = Some(Brush::Paint(surface));
+                    }
+                }
+            });
+        });
+    let palette = paint.response.rect;
+    gap(ui);
+    Section::new(CIRCLE_DASHED, "Brush")
+        .help("The size and strength of each stroke.")
+        .show(ui, |ui| {
+            slider_stack(
+                ui,
+                "Brush size",
+                "How far each stroke reaches from the pointer, in grid squares.",
+                SliderField::new(&mut ed.radius, 0.2..=4.).decimals(2).speed(0.025),
             );
-            p.rect_filled(
-                Rect::from_center_size(r.left_center() + vec2(16., 0.), Vec2::splat(13.)),
-                3,
-                Color32::from_rgb((color >> 16) as u8, (color >> 8) as u8, color as u8),
-            );
-            p.text(
-                r.left_center() + vec2(30., 0.),
-                Align2::LEFT_CENTER,
-                format!("{surface:?}"),
-                TextStyle::Body.resolve(ui.style()),
-                if selected { FIELD } else { WHITE },
-            );
-            if response.clicked() {
-                ed.brush = Some(Brush::Paint(surface));
+            if matches!(ed.brush, Some(Brush::Raise | Brush::Lower)) {
+                slider_stack(
+                    ui,
+                    "Height per stroke",
+                    "How much each stroke raises or lowers the ground.",
+                    SliderField::new(&mut ed.strength, 0.05..=1.).decimals(2).speed(0.01),
+                );
             }
-        }
-    });
-    let palette = Rect::from_min_max(top, ui.min_rect().right_bottom());
-    ui.add_space(3.);
-    number(ui, "Brush radius", &mut ed.radius, 0.2..=4., 0.025);
-    if matches!(ed.brush, Some(Brush::Raise | Brush::Lower)) {
-        number(ui, "Height per stroke", &mut ed.strength, 0.05..=1., 0.01);
-    }
-    ui.colored_label(
-        MUTED,
-        match ed.brush {
-            Some(Brush::Paint(Surface::Water)) => {
-                "Water levels the ground and blocks movement. Place a bridge to cross."
-            }
-            Some(Brush::Flatten) => "Return the land to its starting height.",
-            Some(Brush::Paint(Surface::Snow)) => {
-                "Lay raised snow. Walk across it in Play to leave footprints."
-            }
-            Some(Brush::Paint(Surface::Dirt)) => "Paint a brown dirt path that follows the slopes.",
-            Some(Brush::Paint(Surface::Ice)) => {
-                "Paint solid ice over water to make a walkable crossing."
-            }
-            Some(Brush::Paint(Surface::Ground)) => "Erase surface paint and restore bare ground.",
-            _ => "Drag in the scene to brush. Ctrl+Z undoes a stroke.",
-        },
-    );
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.;
+                let (r, _) = ui.allocate_exact_size(vec2(16., 18.), Sense::hover());
+                lucide(ui.painter(), r.center(), LIGHTBULB, 14., GRAY);
+                caption(
+                    ui,
+                    match ed.brush {
+                        Some(Brush::Paint(Surface::Water)) => {
+                            "Water levels the ground and blocks the way. Place a bridge to cross it."
+                        }
+                        Some(Brush::Flatten) => "Brings the land back to its starting height.",
+                        Some(Brush::Paint(Surface::Snow)) => {
+                            "Lays raised snow. Walk across it in Play to leave footprints."
+                        }
+                        Some(Brush::Paint(Surface::Dirt)) => {
+                            "Paints a brown dirt path that follows the slopes."
+                        }
+                        Some(Brush::Paint(Surface::Ice)) => {
+                            "Paints solid ice over water to make a crossing you can walk on."
+                        }
+                        Some(Brush::Paint(Surface::Ground)) => {
+                            "Erases surface paint and brings back the bare ground."
+                        }
+                        _ => "Drag in the scene to brush. Ctrl+Z undoes a stroke.",
+                    },
+                );
+            });
+        });
     palette.expand(4.).intersect(ui.clip_rect())
 }
 
@@ -974,7 +2154,7 @@ mod tests {
             let frame = |ed: &mut Editor| {
                 ctx.run(
                     RawInput {
-                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000., 1200.))),
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000., 2400.))),
                         ..Default::default()
                     },
                     |ctx| {
@@ -990,12 +2170,12 @@ mod tests {
                     .iter()
                     .any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == label))
             };
-            assert!(has("Tint") && has("Height ×"));
+            assert!(has("Tint") && has("Height"));
             assert_eq!(has("Cast shadow"), kind != Kind::Particles);
             assert_eq!(has("Effect speed"), kind == Kind::Particles);
             assert_eq!(has("Walk speed"), role == Role::Player);
             assert_eq!(has("Hit radius"), role == Role::Scenery);
-            assert_eq!(has("On E"), role == Role::Scenery);
+            assert_eq!(has("When E is pressed"), role == Role::Scenery);
             assert_eq!(has("Hint radius"), role == Role::Scenery);
             assert_eq!(has("Pickup radius"), role == Role::Pickup);
         }
@@ -1175,7 +2355,8 @@ mod tests {
             assert_eq!(ed.brush, Some(Brush::Paint(surface)));
         }
         click(&mut ed, "Land");
-        click(&mut ed, "Fit");
+        // Fit is the icon action in the header of Terrain size.
+        click(&mut ed, &MAXIMIZE.to_string());
         let span = ed.level.field.extent() * bevy::math::vec2(2., 1.2) * ed.density();
         assert!(span.cmplt(ed.resolution().as_vec2()).all());
         click(&mut ed, "Trees");
