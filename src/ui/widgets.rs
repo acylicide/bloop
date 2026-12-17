@@ -44,16 +44,16 @@
 //!   changes in whole steps.
 //! - [`text_box`] for a line of text, [`text_area`] for a few lines, [`search_box`] for
 //!   filtering a list.
-//! - [`segments`] for 2 to 4 choices, with an icon and a name each. [`dropdown`] for longer
-//!   lists, or [`icon_dropdown`] with a [`choice`] per entry for lists that have icons.
+//! - [`segments`] for 2 to 4 choices, with an icon and a name each. [`icon_dropdown`] with a
+//!   [`choice`] per entry for longer lists.
 //! - [`color_field`] for a color: a swatch, its hex code and a friendly picker.
 //! - [`list_row`] for the rows of a list that can be selected, such as screen layers or sound
 //!   clips, drawn like the rows of Objects, with small icon actions on the right.
 //! - [`switch`] for an on/off setting with its name, [`toggle`] for the bare switch.
-//! - [`icon_action`] and [`reset_button`] for small secondary actions: an icon with a tooltip and
-//!   no background until hovered. [`quiet_button`] is the same with a short name beside the icon.
+//! - [`icon_action`] for small secondary actions, such as a section's Reset: an icon with a
+//!   tooltip and no background until hovered. [`quiet_button`] is the same with a short name beside the icon.
 //! - [`primary_button`] for the one main action of a dialog or a section.
-//! - [`title`], [`tab`] and [`icon_tab`] for panel titles and tabs.
+//! - [`title`] and [`tab`] for panel titles and tabs.
 //! - For a control of your own, [`input_style`] gives it the look of a box to type into,
 //!   [`paint_switch`] draws a switch and [`focus_ring`] shows that it has the keyboard. Respect
 //!   reduced motion (`cute::calm`) in any animation.
@@ -114,26 +114,6 @@ pub(super) fn tab(ui: &mut Ui, text: &str, on: bool) -> bool {
         Button::new(text)
     };
     ui.add(button).clicked()
-}
-
-/// Like `tab`, with an icon before the name.
-pub(super) fn icon_tab(ui: &mut Ui, text: &str, glyph: char, on: bool) -> bool {
-    let id = ui.id().with(("icon_tab", text));
-    let color = if on { FIELD } else { WHITE };
-    let mut button = Button::new((
-        Atom::custom(id, Vec2::splat(16.)),
-        RichText::new(text).color(color),
-    ));
-    if on {
-        button = button.fill(WHITE);
-    }
-    let button = button.atom_ui(ui);
-    if let Some(rect) = button.rect(id) {
-        lucide(ui.painter(), rect.center(), glyph, 15., color);
-    }
-    let response = button.response;
-    response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, text));
-    response.clicked()
 }
 
 /// A name on the left and a 110 px number box on the right, with two decimals. The returned
@@ -419,24 +399,8 @@ pub(super) fn search_box(ui: &mut Ui, text: &mut String, hint: &str) -> Response
     response
 }
 
-/// A roomy dropdown for choosing from a longer list. `width` is the closed box's width at
-/// least. Fill the list with `ui.selectable_value(…)` or [`choice`].
-/// For 2 to 4 options, use [`segments`] instead.
-pub(super) fn dropdown<R>(
-    ui: &mut Ui,
-    id: impl std::hash::Hash,
-    selected: impl Into<WidgetText>,
-    width: f32,
-    menu: impl FnOnce(&mut Ui) -> R,
-) -> InnerResponse<Option<R>> {
-    let selected = selected.into();
-    combo(ui, id, |_| selected, width, menu)
-}
-
-/// A [`dropdown`] that shows an icon before the chosen name, for lists whose entries are
+/// A roomy dropdown that shows an icon before the chosen name, for lists whose entries are
 /// [`choice`]s with icons.
-// Kept for the panels, which add these as they move to sections.
-#[allow(dead_code)]
 pub(super) fn icon_dropdown<R>(
     ui: &mut Ui,
     id: impl std::hash::Hash,
@@ -509,8 +473,6 @@ fn combo<R>(
 
 /// One entry of a dropdown list or menu: an icon and a name, highlighted and checked while chosen.
 /// Clicking it sets `value` to `option`. Add `.on_hover_text(…)` to explain what it does.
-// Kept for the panels, which add these as they move to sections.
-#[allow(dead_code)]
 pub(super) fn choice<T: PartialEq>(
     ui: &mut Ui,
     value: &mut T,
@@ -617,14 +579,6 @@ impl<'a> SliderField<'a> {
         self
     }
 
-    /// Snap the track and the arrow keys to multiples of `step` from the start of the range.
-    // Kept for the panels, which add these as they move to sections.
-    #[allow(dead_code)]
-    pub(super) fn step(mut self, step: f64) -> Self {
-        self.step = Some(step);
-        self
-    }
-
     /// A unit after the number, such as `"%"`, `"°"` or `" pt"`.
     pub(super) fn suffix(mut self, suffix: impl ToString) -> Self {
         self.suffix = suffix.to_string();
@@ -634,14 +588,6 @@ impl<'a> SliderField<'a> {
     /// The name screen readers announce. Use the visible label beside it.
     pub(super) fn label(mut self, label: impl ToString) -> Self {
         self.label = label.to_string();
-        self
-    }
-
-    /// The value box's width. By default it fits the widest value in the range.
-    // Kept for the panels, which add these as they move to sections.
-    #[allow(dead_code)]
-    pub(super) fn box_width(mut self, width: f32) -> Self {
-        self.box_width = Some(width);
         self
     }
 }
@@ -1079,7 +1025,6 @@ pub(super) struct Section<'a> {
 }
 
 /// What [`Section::show`] returns: the body's value and the header action clicked, if any.
-#[allow(dead_code)]
 pub(super) struct SectionOutput<R> {
     pub inner: R,
     /// The icon of the header action clicked this frame.
@@ -1087,7 +1032,6 @@ pub(super) struct SectionOutput<R> {
     pub response: Response,
 }
 
-#[allow(dead_code)]
 impl<R> SectionOutput<R> {
     /// Whether the header action with this icon was clicked this frame.
     pub(super) fn clicked(&self, icon: char) -> bool {
@@ -1108,16 +1052,12 @@ impl<'a> Section<'a> {
     }
 
     /// A help icon after the title that explains the whole section in a tooltip.
-    // Kept for the panels, which add these as they move to sections.
-    #[allow(dead_code)]
     pub(super) fn help(mut self, text: &'a str) -> Self {
         self.help = text;
         self
     }
 
     /// A muted line under the header, for a section that needs a sentence of introduction.
-    // Kept for the panels, which add these as they move to sections.
-    #[allow(dead_code)]
     pub(super) fn caption(mut self, text: &'a str) -> Self {
         self.caption = text;
         self
@@ -1125,16 +1065,12 @@ impl<'a> Section<'a> {
 
     /// An icon-only action on the right of the header, such as `RESET`, with a tooltip that
     /// says what it does. Actions read left to right in the order they are added.
-    // Kept for the panels, which add these as they move to sections.
-    #[allow(dead_code)]
     pub(super) fn action(mut self, icon: char, tip: &'a str) -> Self {
         self.actions.push((icon, tip));
         self
     }
 
     /// An on/off switch on the right of the header. While it is off, the body is grayed out.
-    // Kept for the panels, which add these as they move to sections.
-    #[allow(dead_code)]
     pub(super) fn switch(mut self, on: &'a mut bool) -> Self {
         self.switch = Some(on);
         self
@@ -1338,13 +1274,6 @@ pub(super) fn icon_action(ui: &mut Ui, icon: char, tip: &str) -> Response {
     paint_icon_action(ui, response, icon, tip, 16.)
 }
 
-/// The circular-arrow Reset action for a section header. `tip` says what goes back to its
-/// default, for example "Reset position, rotation and size".
-#[allow(dead_code)]
-pub(super) fn reset_button(ui: &mut Ui, tip: &str) -> bool {
-    icon_action(ui, RESET, tip).clicked()
-}
-
 /// A secondary action: an icon and a short name, with no background until hovered.
 pub(super) fn quiet_button(ui: &mut Ui, icon: char, label: &str) -> Response {
     let id = ui.next_auto_id();
@@ -1403,8 +1332,6 @@ pub(super) fn primary_button(ui: &mut Ui, label: &str) -> Response {
 /// if row.clicked() { selected = i; }
 /// if action == Some(TRASH) { … }
 /// ```
-// Kept for the panels, which add these as they move to sections.
-#[allow(dead_code)]
 pub(super) fn list_row(
     ui: &mut Ui,
     icon: char,

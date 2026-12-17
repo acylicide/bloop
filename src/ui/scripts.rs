@@ -53,10 +53,6 @@ impl View {
     }
 }
 
-// The choice of script used `icon_tab` before it became `segments`, and nothing else uses it.
-// This keeps it free of an unused warning until the final review decides whether to keep it.
-const _: fn(&mut Ui, &str, char, bool) -> bool = icon_tab;
-
 /// The code editor of the level script (`None`) or of an object's script.
 fn editor_id(target: Option<usize>) -> Id {
     Id::new(("lua", target))
