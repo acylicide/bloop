@@ -53,10 +53,14 @@ const BUILT_IN: [(char, f32, &str); 4] = [
 pub(super) fn sound(ctx: &Context, ed: &mut Editor) {
     let mut open = ed.audio_open;
     let mut import = false;
-    // Keep the window below the top bar, so it never hides File, Play or Save.
+    // Keep the window below the top bar, so it never hides File, Play or Save,
     let mut room = ctx.content_rect();
     if let Some(top) = containers::panel::PanelState::load(ctx, Id::new("main")) {
         room.min.y = room.min.y.max(top.rect.bottom());
+    }
+    // And above the status bar, where Imported and Removed messages show.
+    if let Some(status) = containers::panel::PanelState::load(ctx, Id::new("status")) {
+        room.max.y = room.max.y.min(status.rect.top());
     }
     // As tall as the sections, or as the room allows; then it scrolls. Both heights are measured
     // the frame before: the sections, and the title bar and margins around them.
@@ -273,7 +277,7 @@ fn volume(ui: &mut Ui, bank: &mut Sound, player: &mut Player) {
     );
     if player.state.from.is_some() {
         // Only while a sound plays, left of Mute so Mute stays in place.
-        card = card.action(STOP, "Stop all sounds");
+        card = card.action(CIRCLE_STOP, "Stop all sounds");
     }
     let card = card.action(switch, tip).show(ui, |ui| {
         ui.add(
@@ -285,7 +289,7 @@ fn volume(ui: &mut Ui, bank: &mut Sound, player: &mut Player) {
             caption(ui, "Muted. The level plays no sound until you turn it up.");
         }
     });
-    if card.clicked(STOP) {
+    if card.clicked(CIRCLE_STOP) {
         player.stop();
     }
     if card.clicked(switch) {
@@ -432,16 +436,23 @@ fn play_button(ui: &mut Ui, playing: bool, enabled: bool, tip: &str) -> Response
         if response.has_focus() {
             focus_ring(p, rect, 10.);
         }
-        let (icon, ink) = if playing {
-            (CIRCLE_STOP, FIELD)
-        } else if !enabled {
-            (CIRCLE_PLAY, GRAY.gamma_multiply(0.6))
-        } else if hot {
-            (CIRCLE_PLAY, WHITE)
+        if playing {
+            // A solid square, the sign for stop that everyone knows.
+            p.rect_filled(
+                Rect::from_center_size(rect.center(), Vec2::splat(11.)),
+                2,
+                FIELD,
+            );
         } else {
-            (CIRCLE_PLAY, MUTED)
-        };
-        lucide(p, rect.center(), icon, 19., ink);
+            let ink = if !enabled {
+                GRAY.gamma_multiply(0.6)
+            } else if hot {
+                WHITE
+            } else {
+                MUTED
+            };
+            lucide(p, rect.center(), CIRCLE_PLAY, 19., ink);
+        }
         response.on_hover_text(tip).on_disabled_hover_text(tip)
     })
     .inner
@@ -466,8 +477,9 @@ fn library(ui: &mut Ui, bank: &mut Sound, player: &mut Player, status: &mut Stri
     let mut import = false;
     Section::new(LIST_MUSIC, "Sound library")
         .help(
-            "Every sound this level can use. Click one to listen. Scripts can play them by name \
-             too, for example game.play(\"Chime\") and game.stop(\"Chime\").",
+            "Every sound this level can use. Click one to listen. You can add your own 16-bit WAV \
+             files, up to 32 of 8 MiB each. Scripts can play sounds by name too, for example \
+             game.play(\"Chime\") and game.stop(\"Chime\").",
         )
         .show(ui, |ui| {
             group_heading(ui, "Built in", "");
@@ -492,16 +504,14 @@ fn library(ui: &mut Ui, bank: &mut Sound, player: &mut Player, status: &mut Stri
             });
             let count = format!("{} of {MAX_CLIPS}", bank.clips.len());
             group_heading(ui, "Your sounds", &count);
-            let empty = bank.clips.is_empty();
-            if empty {
-                // The Traveler says what to import, so no note is needed under the button.
-                cute::mascot_says(ui, "No sounds of your own yet", FORMATS, false);
-            } else {
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.;
-                    own_sounds(ui, bank, player, status);
-                });
+            if bank.clips.is_empty() {
+                import = first_import(ui);
+                return;
             }
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                own_sounds(ui, bank, player, status);
+            });
             let full = bank.clips.len() >= MAX_CLIPS;
             import = ui
                 .add_enabled_ui(!full, import_button)
@@ -509,16 +519,62 @@ fn library(ui: &mut Ui, bank: &mut Sound, player: &mut Player, status: &mut Stri
                 .on_hover_text(FORMATS)
                 .on_disabled_hover_text("The library is full")
                 .clicked();
-            if full {
-                caption(
-                    ui,
-                    "A level holds up to 32 sounds of its own. Remove one to import another.",
-                );
-            } else if !empty {
-                caption(ui, FORMATS);
-            }
+            caption(
+                ui,
+                if full {
+                    "A level holds up to 32 sounds of its own. Remove one to import another."
+                } else {
+                    FORMATS
+                },
+            );
         });
     import
+}
+
+/// The library with no sounds of the level's own: the Traveler says how to add one, beside the
+/// Import button. Says whether Import was clicked.
+fn first_import(ui: &mut Ui) -> bool {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.;
+        let me = cute::mascot(ui);
+        ui.vertical(|ui| {
+            let bubble = Frame::new()
+                .fill(CONTROL)
+                .corner_radius(12)
+                .inner_margin(Margin::symmetric(11, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 3.;
+                    let heading = RichText::new("No sounds of your own yet").color(WHITE);
+                    ui.add(Label::new(heading.strong()).wrap().selectable(false));
+                    let body = "Import a WAV file, or drag one onto the editor window.";
+                    ui.add(
+                        Label::new(RichText::new(body).color(MUTED))
+                            .wrap()
+                            .selectable(false),
+                    );
+                })
+                .response
+                .rect;
+            // A little tail toward the Traveler.
+            let y = me
+                .center()
+                .y
+                .clamp(bubble.top() + 12., bubble.bottom() - 12.);
+            ui.painter().add(Shape::convex_polygon(
+                vec![
+                    pos2(bubble.left() + 1., y - 7.),
+                    pos2(bubble.left() + 1., y + 7.),
+                    pos2(bubble.left() - 7., y + 1.),
+                ],
+                CONTROL,
+                Stroke::NONE,
+            ));
+            import_button(ui).on_hover_text(FORMATS).clicked()
+        })
+        .inner
+    })
+    .inner
 }
 
 /// The play or stop action of a library row and its tooltip.
@@ -532,15 +588,18 @@ fn play_action(playing: bool, name: &str) -> (char, String) {
 
 /// A small muted heading over a group of rows, with an optional note on the right.
 fn group_heading(ui: &mut Ui, text: &str, note: &str) {
-    ui.horizontal(|ui| {
-        let size = TextStyle::Body.resolve(ui.style()).size - 1.;
-        ui.add(Label::new(RichText::new(text).color(MUTED).size(size).strong()).selectable(false));
-        if !note.is_empty() {
-            right(ui, |ui| {
-                ui.add(Label::new(RichText::new(note).color(GRAY).size(size)).selectable(false))
-            });
-        }
-    });
+    let size = TextStyle::Body.resolve(ui.style()).size - 1.;
+    let heading = RichText::new(text).color(MUTED).size(size).strong();
+    let row = ui.add(Label::new(heading).selectable(false)).rect;
+    if !note.is_empty() {
+        let p = ui.painter();
+        let galley = p.layout_no_wrap(note.into(), FontId::proportional(size), GRAY);
+        let at = pos2(
+            ui.max_rect().right() - galley.size().x,
+            row.center().y - galley.size().y / 2.,
+        );
+        p.galley(at, galley, GRAY);
+    }
 }
 
 /// The rows of the level's imported sounds, each with a ⋯ menu to rename or remove it.
@@ -676,7 +735,9 @@ fn rename_row(ui: &mut Ui, bank: &Sound, edit: &mut Rename) -> Option<bool> {
     ui.horizontal(|ui| {
         ui.set_min_height(ROW);
         ui.spacing_mut().item_spacing.x = 2.;
-        let room = ui.available_width() - 2. * 30.;
+        // Room for the gap and the save and cancel buttons, with the spaces between them; any
+        // more and the window would grow wider every frame.
+        let room = ui.available_width() - (4. + 2. * 28. + 3. * 2.);
         let id = Id::new("sound_rename_box");
         let mut output = ui
             .allocate_ui(vec2(room, BOX), |ui| {
@@ -847,9 +908,12 @@ mod tests {
                 ..Default::default()
             },
             |ctx| {
-                // The top bar, which the window stays below.
+                // The top bar and the status bar, which the window stays between.
                 TopBottomPanel::top("main")
                     .exact_height(56.)
+                    .show(ctx, |_| {});
+                TopBottomPanel::bottom("status")
+                    .exact_height(29.)
                     .show(ctx, |_| {});
                 sound(ctx, ed)
             },
@@ -982,20 +1046,39 @@ mod tests {
         let output = open(&ctx, &mut ed);
         let row = find(&output, "Music loop", |_| true);
         // Nothing plays yet, so the volume has no stop button.
-        assert!(!texts(&output).iter().any(|(t, ..)| *t == icon(STOP)));
+        let stop_all = |output: &FullOutput| {
+            texts(output)
+                .into_iter()
+                .find(|(t, r, _)| *t == icon(CIRCLE_STOP) && r.top() < row.top())
+                .map(|(_, r, _)| r)
+        };
+        assert_eq!(stop_all(&output), None);
         let play = find(&output, &icon(CIRCLE_PLAY), beside(row));
         let output = click(&ctx, &mut ed, play.center());
         assert_eq!(
             ed.preview,
             [Request::Reset, Request::Play("Meadow".into(), true)]
         );
-        // While the music plays, its button stops it, and so does Stop all.
-        let stop = find(&output, &icon(CIRCLE_STOP), beside(row));
-        find(&output, &icon(STOP), |r| r.top() < row.top());
+        // While the music plays, its button turns into a stop button, and Stop all shows.
+        let playing = |output: &FullOutput| {
+            !texts(output)
+                .iter()
+                .any(|(t, r, _)| *t == icon(CIRCLE_PLAY) && beside(row)(*r))
+        };
+        assert!(playing(&output));
+        assert!(stop_all(&output).is_some());
         ed.preview.clear();
-        let output = click(&ctx, &mut ed, stop.center());
+        let output = click(&ctx, &mut ed, play.center());
         assert_eq!(ed.preview, [Request::Reset]);
-        find(&output, &icon(CIRCLE_PLAY), beside(row));
+        assert!(!playing(&output) && stop_all(&output).is_none());
+
+        // Stop all silences the music too.
+        let output = click(&ctx, &mut ed, play.center());
+        assert!(playing(&output));
+        ed.preview.clear();
+        let output = click(&ctx, &mut ed, stop_all(&output).unwrap().center());
+        assert_eq!(ed.preview, [Request::Reset]);
+        assert!(!playing(&output) && stop_all(&output).is_none());
 
         // A built-in sound in the library plays when its row is clicked.
         ed.preview.clear();
@@ -1072,6 +1155,8 @@ mod tests {
         let more = find(&output, &icon(MORE), beside(door));
         let output = click(&ctx, &mut ed, more.center());
         let rename = find(&output, "Rename", |_| true);
+        let width = || ctx.memory(|m| m.area_rect(Id::new("Sound")).unwrap().width());
+        let before = width();
         click(&ctx, &mut ed, rename.center());
         // The name box starts with the whole name chosen, so typing replaces it.
         frame(
@@ -1080,6 +1165,8 @@ mod tests {
             SCREEN,
             vec![Event::Text("Creaky door".into())],
         );
+        // The box fits its row, so the window keeps its width.
+        assert_eq!(width(), before);
         frame(&ctx, &mut ed, SCREEN, vec![press(Key::Enter)]);
         assert!(ed.level.sound.clips.contains_key("Creaky door"));
         assert!(!ed.level.sound.clips.contains_key("Door"));
@@ -1214,8 +1301,18 @@ mod tests {
                     }
                     let output = frame(&ctx, ed, screen, vec![]);
                     let window = ctx.memory(|m| m.area_rect(Id::new("Sound"))).unwrap();
+                    // No row is wider than its room, or the window would grow every frame.
+                    for _ in 0..3 {
+                        frame(&ctx, ed, screen, vec![]);
+                    }
+                    assert_eq!(
+                        ctx.memory(|m| m.area_rect(Id::new("Sound"))),
+                        Some(window),
+                        "{font} pt {screen:?}"
+                    );
                     assert!(
-                        Rect::from_min_size(Pos2::ZERO, screen).contains_rect(window),
+                        Rect::from_min_size(Pos2::ZERO, screen - vec2(0., 29.))
+                            .contains_rect(window),
                         "{window:?} at {screen:?}, {font} pt"
                     );
                     assert!(window.top() >= 56., "{window:?} hides the top bar");
@@ -1224,7 +1321,10 @@ mod tests {
                         ctx.data(|d| d.get_temp(Id::new("sound_height"))).unwrap();
                     if screen == SCREEN && font < 16. {
                         // On a large screen every section shows without scrolling.
-                        assert!(content + chrome <= screen.y - 56., "{content} at {font} pt");
+                        assert!(
+                            content + chrome <= screen.y - 56. - 29.,
+                            "{content} at {font} pt"
+                        );
                         let shown = output.shapes.iter().any(|s| match &s.shape {
                             Shape::Text(t) if t.galley.text() == "Import a WAV file" => s
                                 .clip_rect
