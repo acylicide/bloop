@@ -1278,7 +1278,7 @@ fn nearby(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
                                     Interaction::None,
                                     BAN,
                                     "Nothing",
-                                    "E does nothing. Handy for signs that only show a message.",
+                                    "E does nothing. A message still shows if you write one.",
                                 )
                             },
                             (
@@ -1449,16 +1449,27 @@ fn script_card(ui: &mut Ui, obj: &Object) -> Response {
 }
 
 fn object_actions(ui: &mut Ui, ed: &mut Editor) {
+    let (copy, remove) = if ed.selected.ids.len() > 1 {
+        (
+            "Make a copy of each beside it   Ctrl+D",
+            "Remove them all from the level   Del",
+        )
+    } else {
+        (
+            "Make a copy beside it   Ctrl+D",
+            "Remove it from the level   Del",
+        )
+    };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.;
         if quiet_button(ui, COPY_PLUS, "Duplicate")
-            .on_hover_text("Make a copy beside it   Ctrl+D")
+            .on_hover_text(copy)
             .clicked()
         {
             ed.duplicate();
         }
         if tinted_button(ui, TRASH, "Delete", Color32::LIGHT_RED)
-            .on_hover_text("Remove it from the level   Del")
+            .on_hover_text(remove)
             .clicked()
         {
             ed.delete();
@@ -1834,7 +1845,7 @@ fn weather(ui: &mut Ui, ed: &mut Editor) {
             );
         });
     gap(ui);
-    Section::new(RAIN, "Rain and snow")
+    Section::new(RAIN, "Rain, snow and wind")
         .help("What falls from the sky and how windy it is. 0% turns it off.")
         .show(ui, |ui| {
             amount(ui, RAIN, "Rain", "How hard it rains.", &mut level.rain);
