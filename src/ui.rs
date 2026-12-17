@@ -38,8 +38,8 @@ use widgets::*;
 // How to use each color is described at the top of `ui/widgets.rs`.
 // A near-black base where depth comes from hairline edges, not from lighter gray fills.
 const PANEL: Color32 = Color32::from_rgb(8, 8, 9);
-/// The cards that group a section's controls: barely lighter than `PANEL`, with a `LINE` edge.
-const SURFACE: Color32 = Color32::from_rgb(14, 14, 15);
+/// The cards that group a section's controls: a step lighter than `PANEL`, with no edge.
+const SURFACE: Color32 = Color32::from_rgb(17, 17, 19);
 const BAR: Color32 = Color32::from_rgb(0, 0, 0);
 const FIELD: Color32 = Color32::from_rgb(4, 4, 5);
 /// The hairline around cards, buttons and boxes.
