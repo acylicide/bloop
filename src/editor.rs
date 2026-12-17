@@ -53,6 +53,7 @@ pub enum Shelf {
     Build,
     Village,
     Landmarks,
+    Waterside,
     Imported,
 }
 
@@ -525,11 +526,24 @@ impl Editor {
             p.pos - vec2(0., 1.4 + p.floor * (0.8 / 0.6))
         })
     }
-    pub fn resolution(&self) -> UVec2 {
-        let factor = self
+    /// How many screen pixels make one pixel of the scene: the chosen pixel size, or bigger
+    /// when the view is too large to draw at that size.
+    pub fn pixel_factor(&self) -> u32 {
+        // The scene renders at twice the grid in each direction, so keep each side within the
+        // usual 8192 texture limit and the whole grid within a 1440p screen's worth of pixels.
+        const MOST_PIXELS: u32 = 2560 * 1440;
+        const LONGEST_SIDE: u32 = 4096;
+        let mut factor = self
             .pixel_size
-            .max(self.viewport.x.div_ceil(1024))
-            .max(self.viewport.y.div_ceil(720));
+            .max(1)
+            .max(self.viewport.max_element().div_ceil(LONGEST_SIDE));
+        while self.viewport.x.div_ceil(factor) * self.viewport.y.div_ceil(factor) > MOST_PIXELS {
+            factor += 1;
+        }
+        factor
+    }
+    pub fn resolution(&self) -> UVec2 {
+        let factor = self.pixel_factor();
         (self.viewport + UVec2::splat(factor - 1)) / factor
     }
     pub fn fit_zoom(&self) -> f32 {

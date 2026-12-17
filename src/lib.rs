@@ -9,6 +9,7 @@ mod icons;
 mod import;
 mod land;
 mod level;
+mod park;
 mod progress;
 mod props;
 mod recovery;
@@ -23,6 +24,7 @@ mod tests;
 mod ui;
 mod viewport;
 mod village;
+mod waterside;
 
 use bevy::{
     prelude::*,

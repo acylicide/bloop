@@ -1732,6 +1732,7 @@ fn village_and_garden_kits_sit_on_one_shelf_and_fit_their_bounds() {
             kind.is_camp(),
             kind.is_village(),
             kind.is_landmark(),
+            kind.is_waterside(),
         ];
         let count = shelves.iter().filter(|&&s| s).count();
         assert!(count <= 1, "{kind:?}");
@@ -1881,4 +1882,274 @@ fn village_options_lamps_and_painted_surfaces_change_the_model() {
             "{kind:?} keeps no snow"
         );
     }
+}
+
+const WATERSIDE_KIT: [Kind; 8] = [
+    Kind::Swing,
+    Kind::PicnicCloth,
+    Kind::Fountain,
+    Kind::Lighthouse,
+    Kind::Boat,
+    Kind::Dock,
+    Kind::Pier,
+    Kind::PondBridge,
+];
+
+const SPANS: [camp::Span; 3] = [camp::Span::Arched, camp::Span::Stone, camp::Span::Plank];
+
+fn colors(mesh: &Mesh) -> &[[f32; 4]] {
+    let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+    else {
+        panic!()
+    };
+    colors
+}
+
+#[test]
+fn park_and_waterside_kits_sit_on_one_shelf_and_fit_their_bounds() {
+    let mut scene = Level::empty();
+    for kind in WATERSIDE_KIT {
+        let shelves = [
+            kind.is_tree(),
+            kind.is_plant(),
+            kind.is_rock(),
+            kind.is_camp(),
+            kind.is_village(),
+            kind.is_landmark(),
+            kind.is_waterside(),
+        ];
+        assert_eq!(shelves.iter().filter(|&&s| s).count(), 1, "{kind:?}");
+        assert!(PALETTE.contains(&kind) && kind.grounded() && !kind.label().is_empty());
+        let mesh = props::mesh(kind, Effect::default(), 0);
+        let p = mesh_positions(&mesh);
+        assert!(p.len() > 24 && p.iter().flatten().all(|v| v.is_finite()));
+        let size = p
+            .iter()
+            .map(|&[x, y, z]| vec3(x.abs(), y, z.abs()))
+            .fold(Vec3::ZERO, Vec3::max);
+        let bounds = kind.bounds(&scene);
+        // Picking boxes hug the model: nothing pokes out and little is empty.
+        assert!(size.cmple(bounds + 0.02).all(), "{kind:?} {size} {bounds}");
+        assert!(size.cmpge(bounds * 0.75).all(), "{kind:?} {size} {bounds}");
+        let mut o = Object::new(kind, Vec2::ZERO);
+        o.build.span = camp::Span::Stone;
+        o.build.dressed = kind != Kind::Boat;
+        o.build.lit = kind != Kind::Dock;
+        o.build.right = kind != Kind::Pier;
+        if kind.modular() {
+            o.extensions = 2;
+        }
+        scene.objects.push(o);
+    }
+    // Every bridge style stays inside the picking box of the default one.
+    let bounds = Kind::PondBridge.bounds(&scene);
+    for span in SPANS {
+        let b = camp::Build {
+            span,
+            ..Default::default()
+        };
+        let mut m = geometry::Batch::default();
+        waterside::assemble(&mut m, Kind::PondBridge, &[-1., 1.], b);
+        for &[x, y, z] in mesh_positions(&m.finish()) {
+            assert!(
+                vec3(x.abs(), y, z.abs()).cmple(bounds + 0.02).all(),
+                "{span:?}"
+            );
+        }
+    }
+    scene.validate().unwrap();
+    let decoded: Level = serde_json::from_slice(&serde_json::to_vec(&scene).unwrap()).unwrap();
+    assert_eq!(decoded, scene);
+}
+
+/// A flat level with a round pond of `radius` at the middle.
+fn pond(radius: f32) -> Level {
+    use terrain::{Brush, Stroke, Surface};
+    let mut level = Level::empty();
+    Stroke::new(&level.field, Vec2::ZERO).apply(
+        &mut level.field,
+        Vec2::ZERO,
+        Brush::Paint(Surface::Water),
+        radius,
+        0.,
+    );
+    level
+}
+
+#[test]
+fn docks_piers_and_pond_bridges_carry_the_player_over_water() {
+    let mut level = pond(1.6);
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, vec2(-3., 0.)));
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, Vec2::X * 6.);
+    assert!(game.pos.x < -1.3, "the pond should stop the player");
+    // A pier with one extra bay spans the pond, a step up from the bank.
+    let mut pier = Object::new(Kind::Pier, Vec2::ZERO);
+    pier.extensions = 1;
+    level.objects.push(pier);
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, Vec2::X * 2.5);
+    assert!(
+        (game.floor - waterside::DECK).abs() < 1e-4,
+        "{}",
+        game.floor
+    );
+    // Water still lines both sides of the walkway.
+    let side = game.pos;
+    game.walk(&level, Vec2::Y * 2.);
+    assert!(game.pos.y < waterside::PIER + 0.01 && game.pos.x == side.x);
+    game.walk(&level, Vec2::X * 3.5 - Vec2::Y * game.pos.y);
+    assert!(game.pos.x > 2.9 && game.floor == 0.);
+    // A dock reaching from the bank holds the player out over the water.
+    level.objects[1] = Object::new(Kind::Dock, vec2(0., 1.2));
+    level.objects[0].position = [0., 0., 3.5];
+    let mut game = Play::start(&level).unwrap();
+    game.walk(&level, -Vec2::Y * 5.);
+    assert!((game.floor - waterside::DECK).abs() < 1e-4);
+    assert!(
+        (game.pos.y - (1.2 - waterside::DOCK.y)).abs() < 0.1,
+        "{}",
+        game.pos.y
+    );
+    // Each bridge style crosses at its own height and returns to the far bank.
+    level.objects[0].position = [-3., 0., 0.];
+    for span in SPANS {
+        let mut bridge = Object::new(Kind::PondBridge, Vec2::ZERO);
+        bridge.build.width = 4.;
+        bridge.build.span = span;
+        let half = bridge.half_span();
+        level.objects[1] = bridge;
+        let mut game = Play::start(&level).unwrap();
+        let mut peak = 0f32;
+        for _ in 0..24 {
+            game.walk(&level, Vec2::X * 0.25);
+            peak = peak.max(game.floor);
+        }
+        let top = waterside::span_height(span, 0., half);
+        assert!((peak - top).abs() < 0.03, "{span:?} {peak} {top}");
+        assert!(
+            game.pos.x > 2.9 && game.floor == 0.,
+            "{span:?} {}",
+            game.pos.x
+        );
+    }
+}
+
+#[test]
+fn boats_float_fountains_flow_and_waterside_options_change_the_model() {
+    use terrain::{Brush, Stroke, Surface};
+    let fit = |o: &Object, level: &Level| {
+        camp::Placement::from(o)
+            .fitted(Some(&level.field), level.terrain)
+            .unwrap_or_else(|| camp::mesh(o.kind, o.extensions))
+    };
+    let dry = Level::empty();
+    // Bridge styles, oars, the picnic and the railings each change the model.
+    let mut bridge = Object::new(Kind::PondBridge, Vec2::ZERO);
+    let counts: Vec<usize> = SPANS
+        .iter()
+        .map(|&span| {
+            bridge.build.span = span;
+            mesh_positions(&fit(&bridge, &dry)).len()
+        })
+        .collect();
+    assert!(counts[0] != counts[1] && counts[1] != counts[2] && counts[0] != counts[2]);
+    for kind in [Kind::Boat, Kind::PicnicCloth, Kind::Pier] {
+        let mut o = Object::new(kind, Vec2::ZERO);
+        let full = mesh_positions(&fit(&o, &dry)).len();
+        o.build.dressed = false;
+        o.build.right = false;
+        assert!(mesh_positions(&fit(&o, &dry)).len() < full, "{kind:?}");
+    }
+    // On a pond the boat rides at the waterline. Only its wet bottom darkens.
+    let water = pond(3.);
+    let boat = Object::new(Kind::Boat, Vec2::ZERO);
+    let afloat = fit(&boat, &water);
+    let plain = camp::mesh(Kind::Boat, 0);
+    let line = -0.215;
+    let heights: Vec<f32> = mesh_positions(&afloat).iter().map(|p| p[1]).collect();
+    assert!(heights.iter().any(|&y| y < line) && heights.iter().any(|&y| y > line + 0.4));
+    for ((y, wet), dry) in heights.iter().zip(colors(&afloat)).zip(colors(&plain)) {
+        if *y > line + 0.05 {
+            assert_eq!(wet, dry);
+        }
+    }
+    assert!(
+        colors(&afloat)
+            .iter()
+            .zip(colors(&plain))
+            .any(|(a, b)| a[0] < b[0])
+    );
+    // A dock over the water keeps its deck at the bank's height, as walking does,
+    // while its piles reach down past the waterline.
+    let dock = Object::new(Kind::Dock, Vec2::ZERO);
+    let (wet, plain) = (fit(&dock, &water), camp::mesh(Kind::Dock, 0));
+    for (a, b) in mesh_positions(&wet).iter().zip(mesh_positions(&plain)) {
+        if b[1] < 0.02 {
+            assert!(a[1] < b[1]);
+        } else {
+            assert_eq!(a, b);
+        }
+    }
+    // Fountain water keeps flowing in the snow while its stone takes a dusting.
+    let mut snow = Level::empty();
+    Stroke::new(&snow.field, Vec2::ZERO).apply(
+        &mut snow.field,
+        Vec2::ZERO,
+        Brush::Paint(Surface::Snow),
+        4.,
+        0.,
+    );
+    let fountain = Object::new(Kind::Fountain, Vec2::ZERO);
+    let wintry = fit(&fountain, &snow);
+    let still = camp::mesh(Kind::Fountain, 0);
+    let flows = |mesh: &Mesh| {
+        shading(mesh)
+            .iter()
+            .filter(|[k, _]| *k == geometry::WATER || *k == geometry::CASCADE)
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    assert!(flows(&still).iter().any(|[k, _]| *k == geometry::CASCADE));
+    assert!(flows(&still).iter().any(|[k, _]| *k == geometry::WATER));
+    assert_eq!(flows(&wintry), flows(&still));
+    for kind in WATERSIDE_KIT {
+        let mesh = fit(&Object::new(kind, Vec2::ZERO), &snow);
+        assert!(
+            shading(&mesh)
+                .iter()
+                .any(|&[k, v]| k <= geometry::WOOD && v == 1.),
+            "{kind:?} keeps no snow"
+        );
+    }
+    // The cascade's flow stays clear of the shader's plunge-pool range.
+    assert!(flows(&still).iter().all(|[_, f]| *f < 4.4));
+}
+
+#[test]
+fn every_pixel_size_changes_the_view() {
+    let mut ed = Editor::default();
+    // The default window and a maximized 1440p window, where 1× and 2× used to look alike.
+    for viewport in [uvec2(1130, 605), uvec2(2250, 1105)] {
+        ed.viewport = viewport;
+        let grids = (1..=5)
+            .map(|n| {
+                ed.pixel_size = n;
+                assert_eq!(ed.pixel_factor(), n);
+                ed.resolution()
+            })
+            .collect::<Vec<_>>();
+        assert!(grids.windows(2).all(|w| w[0].x > w[1].x && w[0].y > w[1].y));
+        assert_eq!(grids[0], viewport);
+    }
+    // A view too big to draw finely falls back to bigger pixels within the texture limits.
+    ed.viewport = uvec2(7680, 4320);
+    ed.pixel_size = 1;
+    assert!(ed.pixel_factor() > 1);
+    let grid = ed.resolution();
+    assert!(grid.x * grid.y <= 2560 * 1440 && grid.max_element() * 2 <= 8192);
+    ed.pixel_size = 5;
+    assert_eq!(ed.pixel_factor(), 5);
 }
