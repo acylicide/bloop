@@ -747,12 +747,33 @@ fn click_choice(ui: &mut Ui, l: &mut Layer, phase: Phase) {
         caption(ui, click_about(l.click, phase));
     }
     if l.click == Click::Script {
-        let first = l.text.lines().next().unwrap_or_default();
-        caption(
-            ui,
-            &format!("In your script: if game.button == \"{first}\" then … end"),
-        );
+        ui.add_space(2.);
+        caption(ui, "For example, in your script (Script in the top bar):");
+        script_example(ui, &l.text);
     }
+}
+
+/// A few lines of Lua that react to a click on a button with these words, in a code box.
+fn script_example(ui: &mut Ui, words: &str) {
+    // Debug formatting quotes the words the way Lua reads them, with \" and \n.
+    let code = format!("if game.button == {words:?} then\n  -- what happens\nend");
+    Frame::new()
+        .fill(FIELD)
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(8, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // Small enough that the first line of a short button's example fits on one line.
+            let size = (TextStyle::Body.resolve(ui.style()).size - 2.5).max(10.5);
+            ui.add(
+                Label::new(
+                    RichText::new(code)
+                        .font(FontId::monospace(size))
+                        .color(WHITE),
+                )
+                .wrap(),
+            );
+        });
 }
 
 /// A column of choices drawn like [`segments`]: the chosen one white, the others lit under the
@@ -1611,7 +1632,7 @@ mod tests {
         let at = find(&output, "Send to Lua", inspector).unwrap().center();
         let output = click(&ctx, &mut ed, at);
         assert_eq!(ed.level.screens.0[1].layers[3].click, Click::Script);
-        let hint = "In your script: if game.button == \"Finish\" then … end";
+        let hint = "if game.button == \"Finish\" then\n  -- what happens\nend";
         assert!(find(&output, hint, inspector).is_some());
 
         ed.designer.phase = Phase::End;
