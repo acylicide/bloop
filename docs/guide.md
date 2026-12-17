@@ -22,13 +22,13 @@ On first launch, the Traveler hosts a quick tour. Follow the highlighted control
 
 ## Editor settings
 
-Open **File > Settings** or press **Ctrl+,** while editing. Preview the editor and Lua font sizes, adjust spacing, or hide the status bar. **Show frame rate and pixel size** adds FPS and the scene's size in pixels to the status bar. Under **Motion and sound**, turn off **Sound effects** to silence the bloop when you add an object, or turn on **Reduce motion** to stop pops, bounces, sparkles and swaying pictures. **Apply** saves these preferences locally for all levels. **Reset defaults** restores the original values in the panel. **Cancel** or **Esc** discards pending changes.
+Open **File > Settings** or press **Ctrl+,** while editing. Under **Appearance**, drag **Editor text** and **Script text** to preview the font sizes, and use the switches for **Compact spacing**, the **Status bar**, and **Frame rate and pixel size**, which adds FPS and the scene's size in pixels to the status bar. Every slider can be dragged, clicked, moved with the arrow keys or set by typing in the box beside it. Under **Motion and sound**, turn off **Sound effects** to silence the bloop when you add an object, or turn on **Reduce motion** to stop pops, bounces, sparkles and swaying pictures. **Apply** saves these preferences locally for all levels. **Reset defaults** (the circular arrow) restores the original values in the panel. **Cancel** or **Esc** discards pending changes.
 
 ## Hide panels
 
 Open **View** in the top bar to show or hide **Objects**, **Add objects**, **Properties**, the toolbar and the status bar. The same menu has quick switches for **Sound effects**, **Reduce motion** and the frame rate. You can also click the **×** on a panel. **Hide all panels** (**Ctrl+H**) leaves only the scene and the top bar, and pressing it again restores your layout. bloop remembers the layout for all levels. Clicking **Terrain** shows **Properties** because the brushes live there. The quick tour temporarily shows every panel.
 
-After you finish or skip the quick tour, bloop asks whether to share usage data. **No thanks** or **Esc** keeps telemetry off. To change your choice later, toggle **Telemetry** under **Privacy** and click **Apply**. Resetting appearance defaults preserves your privacy choice.
+After you finish or skip the quick tour, bloop asks whether to share usage data. **No thanks** or **Esc** keeps telemetry off. To change your choice later, switch **Share usage data** under **Privacy** and click **Apply**. Resetting appearance defaults preserves your privacy choice.
 
 If you opt in, bloop sends PostHog an editor launch event and one event the first time you playtest in that session. Events include the app version and a random ID that changes each session. They exclude level content, scripts and file paths. Standalone games and launches with `--open`, `--play`, `--capture` or `--benchmark` skip telemetry and the prompt.
 
@@ -51,13 +51,13 @@ Copy the received code and choose **File → Paste level code**. The design open
 ## Edit terrain
 
 1. Open a level or pick a starting place. For an open map, choose **File → New level…**, pick **Empty meadow** and choose the **Flat** picture on the **Land** tab of **Properties**.
-2. Select **Terrain** above the scene. **Properties** opens on its **Brushes** tab. Drag **Raise** or **Lower** to shape hills and valleys. Adjust **Brush radius** and **Height per stroke**. Repeated strokes build up to three units above or below the starting height. **Flatten** returns the brush area to zero.
+2. Select **Terrain** above the scene. **Properties** opens on its **Brushes** tab. Drag **Raise** or **Lower** to shape hills and valleys. Adjust **Brush size** and **Height per stroke**. Repeated strokes build up to three units above or below the starting height. **Flatten** returns the brush area to zero.
 3. Paint **Grass**, **Dirt**, **Sand**, **Snow**, **Ice** or **Water**. **Ground** removes a surface. Water levels its banks at zero and blocks movement. To cross, place a bridge or paint a strip of **Ice** from bank to bank. **Undo** reverts a whole stroke.
 4. Choose **Select** to work with objects. Their Y values are offsets from the ground. Add **Particles** from the library, then choose **Fireflies**, **Petals** or **Rain** under **Effect**. Move and scale the emitter like any other object.
 
 Grass grows in varied tufts with wildflower patches. Sand picks up small stones. Dirt makes brown, speckled paths. Ice has pale cracks and streaks of reflected sky. Both follow the terrain and allow normal walking. Wider streams and ponds gain reeds, rocks and lily pads. These details come from the brush strokes, so you can repaint or erase them without managing extra objects. Scenery bridges keep the crossing clear.
 
-Use **Terrain size** on the **Land** tab of **Properties** to set **Width** (12–64 units along X) and **Depth** (12–48 units along Z). Click **Resize terrain** to apply both values. Choose **Fit** to center the map and see the full extent. The default 28 × 19 grid has quarter-unit cells and playable limits of ±13.6 on X and ±9.3 on Z. Each edge keeps a small margin. Growing the map adds space around the center without moving objects or stretching brush strokes. Shrinking crops the outside of the canvas and is blocked if an object would be left outside. **Undo** restores the previous size and paint.
+Use **Terrain size** on the **Land** tab of **Properties** to set **Width** (12–64 units along X) and **Depth** (12–48 units along Z). Click a number to type it, or use **−** and **+**. Click **Resize terrain** to apply both values. Choose **Fit** to center the map and see the full extent. The default 28 × 19 grid has quarter-unit cells and playable limits of ±13.6 on X and ±9.3 on Z. Each edge keeps a small margin. Growing the map adds space around the center without moving objects or stretching brush strokes. Shrinking crops the outside of the canvas and is blocked if an object would be left outside. **Undo** restores the previous size and paint.
 
 **Terrain** edits the current preset in place. Choose **Flat**, **Creek**, **Meadow** or **Studio** on the **Land** tab. Switching presets keeps your brush strokes and placed objects. To fill in part of the creek, paint **Ground** over the water before sculpting there.
 
@@ -75,7 +75,7 @@ Choose **Rocks** for six shapes in the same stone gray. The shelf includes a bou
 
 Open [Cedar Camp](../levels/cedar-camp.mini.json) for a playable example. Select **Build** on the shelf to add a wooden wall, window wall, door, wooden roof, fence, tent, campfire, camp log or firewood pile.
 
-1. Turn on **Snap** and drag a wall, door or fence near another end post. Roof corners also snap to posts. Use **Turn 90°** for corners or type any yaw in **Rotation**.
+1. Turn on **Snap** and drag a wall, door or fence near another end post. Roof corners also snap to posts. Use the **90°** button beside **Rotation** for corners or type any angle.
 2. **Bay width** sets the distance between posts. **Extra sections** repeats a bay up to 13 times along local X. The inspector shows the total span after scaling. Choose **Split bays** to edit pieces independently. The first bay keeps the original script.
 3. Switch **Windows** on or off. Turn a single bay into a **Doorway** and choose **Start open** if needed. In play, **E** opens a nearby door. The door stays open while you stand in the opening. Fences have **Rails**, **Cross** and **Picket** styles.
 4. For a six-by-four cabin, use three two-unit bays across the front and back and two along each side. Give the roof two extra sections and a **Depth** of 4. Roof Y starts at 2.5 to meet standard walls. For taller walls, set roof Y to wall Y plus 2.5 times the wall scale and height multiplier.
@@ -99,7 +99,7 @@ Stone and brick walls follow the ground post by post and fill the gap under thei
 
 ## Weather, waterfalls and crossings
 
-Use the **Weather** tab of **Properties** to pick the time of day and mix rain, snowfall and fog. Wind changes the drift of rain, flakes and mist. Storm increases rainfall and gusts. **Lightning** controls storm flash strength. Set it to zero to disable flashes. Snowfall dusts surfaces visually. The **Snow** brush adds depth and records the last 32 footfalls during play.
+Use the **Weather** tab of **Properties** to pick the **Time of day** (**Day**, **Sunset** or **Night**) and mix rain, snowfall and fog. Wind changes the drift of rain, flakes and mist. Storm increases rainfall and gusts. **Lightning** controls storm flash strength. Set it to zero to disable flashes. Snowfall dusts surfaces visually. The **Snow** brush adds depth and records the last 32 footfalls during play.
 
 Place a **Waterfall** as scenery at Y = 0. Its pool forms in front of the cliff and joins nearby water that overlaps the basin. Rotate and scale the object to aim the flow. Move, hide or remove it to reveal the original brush strokes. The pool blocks movement like painted water.
 
@@ -108,7 +108,7 @@ At default size, walk up a **High path** from either end along X, or walk under 
 ## Make a playable level
 
 1. Click a library tile to place it at the center of the view. Start with a Traveler, or give any visible object the **Player** role. Assigning a new player turns the previous one into scenery.
-2. Select one object in the scene or the **Objects** list. Drag the object to move it. Drag the gold ring around its base to rotate it. The white pointer shows which way it faces. Drag either the red or blue cube outward or inward to resize uniformly. Drag the green cube up or down to change height only. **Snap** moves in half-unit steps and rotates in 15° steps. For exact values, type in **Position**, **Rotation** or **Scale** under **Properties**. Right-click an object in the scene or the list to rename, duplicate, center, hide, script or delete it. **Select all like this** picks every object of the same kind.
+2. Select one object in the scene or the **Objects** list. Drag the object to move it. Drag the gold ring around its base to rotate it. The white pointer shows which way it faces. Drag either the red or blue cube outward or inward to resize uniformly. Drag the green cube up or down to change height only. **Snap** moves in half-unit steps and rotates in 15° steps. For exact values, type in **Position**, **Rotation** or **Size** under **Properties**. Right-click an object in the scene or the list, or click **⋯** on its row in the list, to rename, duplicate, center, hide, script or delete it. **Select all like this** picks every object of the same kind.
 3. Assign **Pickup** to collectibles. Set **Hit radius** on scenery to make a circular obstacle in the XZ plane. A radius of zero allows passage. Water crossings follow the position, rotation, and scale of each visible scenery bridge.
 4. Click **Play** to try the level. Play stays gray, with "Please assign a player before continuing" at the top of the view, until the level has a visible player: add the Traveler or set a visible object's game role to Player. Click **Stop** to return to the editor with the original placements and pickups intact. Movement and standalone controls are listed under [Shortcuts](#shortcuts).
 5. Choose **Save** to keep a portable level. To play without the editor, pass the starting level after `--play`. Give the player the compiled executable and all linked level files.
@@ -126,7 +126,7 @@ cargo run --release --locked -- --play levels/cedar-trail.mini.json
 Press **E** at the campfire, collect a spark and press **R** to return to the fire. Follow both sparks east to the sign. Press **E** to enter Cedar Camp. Exit with **Esc** and run the same command again to resume there.
 
 1. Save each area as a separate `.mini.json` file in the same folder. Give each a visible Player at its entrance. Keep the filenames when sharing. A level code contains only one area.
-2. Select a scenery object. Under **Gameplay → On E**, choose **Checkpoint** to save at the player's position or **Exit** to link to another area. For an exit, enter just the filename, such as `cedar-camp.mini.json`. Folder paths are unsupported.
+2. Select a scenery object. In its **Nearby** section, under **When E is pressed**, choose **Save checkpoint** to save at the player's position or **Go to another level** to link to another area. For another level, type just the filename in **Level to open**, such as `cedar-camp.mini.json`, or pick one of the levels in the same folder from the list. Folder paths are unsupported.
 3. Set **Hint radius** beyond the object's hit radius. Leave the nearby message blank for a default prompt or write your own, including the E key. A custom HUD needs a `{message}` layer for prompts. The nearest hint wins. On a door, the action replaces normal opening.
 4. Test with **Play**. **Stop** returns to the original design, including unsaved edits, and clears test progress. Use `--play` for saves that survive closing the game.
 
@@ -155,11 +155,11 @@ Checkpoints restore the player, collected pickups, door states and movement, tin
 
 ## Customize an object without scripting
 
-Select one object and open **Properties**. Its first tab shows the object, and **Land** and **Weather** hold the level's ground and sky. With nothing selected, the first tab is **Level**, with the level name and pixel size. Drag a number to adjust it or click to type. Hover over a control for a tip. **Reset** affects only its section, and **Undo** reverts an edit.
+Select one object and open **Properties**. Its first tab shows the object, and **Land** and **Weather** hold the level's ground and sky. With nothing selected, the first tab is **Level**, with the level name and pixel size. Each group is a card with a **?** that explains it, and most fields have their own **?** or a line underneath saying what they do. Drag a number to adjust it or click to type. The circular arrow on a card resets only that card, and **Undo** reverts an edit. Walls, roofs, fences and the other building pieces get a card named after the kind, with their style, **Bay width**, **Extra sections**, **Depth**, **Overhang**, **Rise** and options.
 
-- **Transform** has a **Height ×** multiplier. Try 2 on a block to make it twice as tall while keeping the same footprint. A bridge's walking surface follows its new height.
-- **Appearance** lets you tint built-in objects, imported models and sprites. White restores the original colors. Turn off **Cast shadow** for objects such as floating markers. Particles never cast shadows. Set **Effect speed** to 0% to pause them or 200% to double their speed.
-- **Gameplay** changes with the role. Switch roles to see the relevant controls.
+- **Transform** has a **Height** multiplier. Try 2 on a block to make it twice as tall while keeping the same footprint. A bridge's walking surface follows its new height.
+- **Appearance** lets you tint built-in objects, imported models and sprites. Click the **Tint** swatch to pick from ready-made colors, a shade square and a rainbow, or type a hex code. White restores the original colors. Turn off **Cast shadow** for objects such as floating markers. Particles never cast shadows. Set **Effect speed** to 0% to pause them or 200% to double their speed.
+- **Gameplay** changes with the role. Pick **Scenery**, **Player** or **Pickup** to see the relevant controls. Scenery also gets a **Nearby** card for **When E is pressed** and **Message when nearby**. Each radius shows the same colored ring the scene draws around the object.
 
 | Role | Try this |
 |---|---|
@@ -169,21 +169,22 @@ Select one object and open **Properties**. Its first tab shows the object, and *
 
 For a Traveler with the Player role, enable **Bloom after all pickups** to grow a flower when the level's last pickup is collected.
 
-Scale changes hit and pickup radii. Hint radius uses world units. The orange outline includes clearance for the player. If several hints overlap, the nearest one appears. A pickup message takes priority over hints, and a Lua message takes priority over both. Lua's `game.speed` multiplies the chosen walk or sprint speed.
+Size changes hit and pickup radii. Hint radius uses world units. The orange outline includes clearance for the player. If several hints overlap, the nearest one appears. A pickup message takes priority over hints, and a Lua message takes priority over both. Lua's `game.speed` multiplies the chosen walk or sprint speed.
 
 ## Design a level screen
 
 Open **Level UI** and choose **Start**, **HUD** or **End**. Each has a template. Turn on **Show in game** for the screens you want. Older levels keep the original HUD until you enable a custom one. Open [Lantern Grove](../levels/lantern-grove.mini.json) to try all three screens, sound cues and a moving pickup.
 
-- Add text, panels and buttons. Drag a layer to move it or drag its lower right handle to resize it. The inspector uses percentages of the viewport for position and size. Use **Forward** or **Back** to reorder overlapping layers.
-- Set the font size, colors, opacity and scene dimming. Text can include `{level}`, `{score}`, `{total}` and `{message}`. Add a message layer if you want hints or Lua messages to appear in a custom HUD.
+- Add a **Text**, **Box** or **Button** from the tiles under **Add to this screen**. Drag a layer to move it; it snaps to the middle of the screen. Drag any corner to resize it. The inspector uses percentages of the viewport for position and size, and **Line up** moves a layer to an edge or the centre. Each layer's **⋯** menu has **Bring forward**, **Send backward**, **Duplicate** and **Delete**. The eye hides a layer from players without deleting it.
+- The circular arrow on a screen's card restores its ready-made layout. **Show in game** can also be switched from the pill above the preview.
+- Set the text size, colors, opacity and **Darken the game**. Text can include `{level}`, `{score}`, `{total}` and `{message}`, which the **Add a live value** buttons insert for you. Add a message layer if you want hints or Lua messages to appear in a custom HUD.
 - **Start** waits for a button or Enter before running updates. **End** appears after collecting all pickups or setting `game.finish = true`. Enter or the default End button restarts gameplay. **Return to start** starts a fresh session with the opening screen.
 - Set a HUD button to **Send to Lua** to read its original label as `game.button` for one update. For example, `if game.button == "Hint" then game.message = "Look east" end` displays a one-frame message. Store a timer in a local variable for a longer hint.
 - Click **Play** to see your screens in action. The layouts and sound settings participate in undo, save and level sharing.
 
 ## Add sound
 
-Open **Sound** to preview clips, set volume, and assign Start, Pickup, Finish or looping Music. Choose **Off** to clear a slot. The four built-in sounds are Chime, Spark, Fanfare and Meadow. Import or drop a mono or stereo 16-bit PCM WAV file (8–96 kHz, up to 8 MiB each, 32 clips per level). Use a unique filename. The level embeds the audio and uses the filename without its extension in Lua.
+Open **Sound**. **Volume** sets how loud the game is, and the speaker button mutes it. Under **Game sounds**, pick the sound for **Start**, **Pickup**, **Finish** and **Music loop**; choosing one plays it once, the round button beside it previews or stops it, and **No sound** clears it. **Sound library** lists the built-in sounds and your own; click one to listen. Use **⋯** on your own sounds to rename or remove them, and **Ctrl+Z** brings a removed sound back. Scripts that use a sound's old name need updating after a rename. The four built-in sounds are Chime, Spark, Fanfare and Meadow. Import or drop a mono or stereo 16-bit PCM WAV file (8–96 kHz, up to 8 MiB each, 32 clips per level). Use a unique filename. The level embeds the audio and uses the filename without its extension in Lua.
 
 Call `game.play("Chime")` for a single cue, `game.play("Meadow", true)` to loop or `game.stop("Meadow")` to stop that clip. Trigger these on events, since bloop calls update every frame. Up to 16 sounds can play together. Restarting or stopping play clears the mixer.
 
@@ -197,7 +198,7 @@ Lua errors pause play. The report shows the script, nearby source lines when ava
 
 ![The Lua script window in Firefly Crossing, with the bridge selected](firefly-crossing.png)
 
-Open **Script** in the header. **Insert example** fills an empty script. **Check all** runs the setup code and, when there is a visible player, one test frame. **Play** starts a fresh session. Script errors appear in play and in the editor when you stop. The script is saved inside the level.
+Open **Script** in the header. Choose **Level** or the selected object under **Script for**. **Insert example** fills an empty script, and **Guide** opens a scripting guide by topic beside the code, whose examples can be inserted at the text cursor or copied. **Check all** runs the setup code and, when there is a visible player, one test frame. A problem shows in the window with its script and line, a plain explanation, and **Go to line** or **Open script**. The meter at the bottom shows how much of the 64 KiB per script is used. **Play** starts a fresh session. Script errors appear in play and in the editor when you stop. The script is saved inside the level.
 
 Select a pickup or any other object and choose **Add object script**. Each script has its own globals and persistent locals. The level runs first, then object scripts run in scene order with the same game table. Later writes win. Hidden and collected objects keep running. A script error stops all scripts for that session.
 
@@ -209,7 +210,7 @@ function update(dt, game, this)
 end
 ```
 
-Select a bridge, rock or block and adjust **Extra sections** from 0 to 12. Each step adds four planks and another rail span, another connected rock, or one unit of block length. Growth follows local X in both directions. Scale still controls the entire object. Walking surfaces and collision areas extend with it.
+Select a bridge, rock or block and adjust **Extra sections** from 0 to 12. Each step adds four planks and another rail span, another connected rock, or one unit of block length. Growth follows local X in both directions. Size still controls the entire object. Walking surfaces and collision areas extend with it.
 
 For example, name a visible scenery block `Gate` and place a pickup in front of it. This script opens the gate after the first pickup and shows a hint until then.
 

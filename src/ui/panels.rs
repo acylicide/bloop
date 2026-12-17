@@ -72,7 +72,8 @@ pub(super) fn menu(ui: &mut Ui, settings: &mut Settings, enabled: bool) {
         let (response, _) = MenuButton::new("View")
             .config(MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside))
             .ui(ui, |ui| {
-                ui.set_min_width(210.);
+                // A fixed width keeps the right-aligned shortcuts from stretching the menu.
+                ui.set_width(MENU_WIDTH);
                 let prefs = &mut settings.current;
                 let panels = &mut prefs.panels;
                 for (open, label, shortcut) in [
@@ -102,9 +103,8 @@ pub(super) fn menu(ui: &mut Ui, settings: &mut Settings, enabled: bool) {
                 } else {
                     "Hide all panels"
                 };
-                if ui.add(Button::new(label).shortcut_text("Ctrl+H")).clicked() {
+                if menu_item(ui, label, "Ctrl+H") {
                     panels.toggle_all(&mut settings.hidden);
-                    ui.close();
                 }
             });
         response.on_disabled_hover_text("Available when editing the scene, after the quick tour");
@@ -250,6 +250,13 @@ mod tests {
         assert!(view.right() < play.left());
         click(&ctx, &mut ed, &mut settings, view.center());
         frame(&ctx, &mut ed, &mut settings, vec![], Modifiers::NONE);
+        // Shortcuts line up at the menu's edge without stretching it.
+        let output = frame(&ctx, &mut ed, &mut settings, vec![], Modifiers::NONE).0;
+        let (hide, key) = (
+            find(&output, "Hide all panels").unwrap(),
+            find(&output, "Ctrl+H").unwrap(),
+        );
+        assert!(key.right() - hide.left() <= MENU_WIDTH, "{hide:?} {key:?}");
         // The menu stays open so several panels can be toggled in a row.
         for label in ["Objects", "Add objects", "Properties", "Status bar"] {
             let output = frame(&ctx, &mut ed, &mut settings, vec![], Modifiers::NONE).0;

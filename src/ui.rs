@@ -1,13 +1,17 @@
+mod audio;
 pub(crate) mod context;
 mod cute;
 mod debug;
 mod panels;
+mod properties;
+mod scripts;
 mod settings;
 mod studio;
 mod support;
 mod telemetry;
 mod tour;
 mod welcome;
+mod widgets;
 use crate::{
     editor::{Editor, Shelf},
     files::Action,
@@ -29,16 +33,28 @@ use settings::Settings;
 pub(crate) use settings::config_dir;
 pub use tour::Tour;
 use welcome::Welcome;
+use widgets::*;
 
-const PANEL: Color32 = Color32::from_rgb(20, 20, 22);
-const BAR: Color32 = Color32::from_rgb(14, 14, 16);
-const FIELD: Color32 = Color32::from_rgb(9, 9, 11);
-const CONTROL: Color32 = Color32::from_rgb(47, 47, 51);
-const HOVER: Color32 = Color32::from_rgb(60, 60, 65);
-const ACTIVE: Color32 = Color32::from_rgb(76, 76, 82);
-pub const WHITE: Color32 = Color32::from_rgb(249, 249, 250);
-const MUTED: Color32 = Color32::from_rgb(193, 193, 199);
-const GRAY: Color32 = Color32::from_rgb(150, 150, 157);
+// How to use each color is described at the top of `ui/widgets.rs`.
+// A near-black base where depth comes from hairline edges, not from lighter gray fills.
+const PANEL: Color32 = Color32::from_rgb(8, 8, 9);
+/// The cards that group a section's controls: barely lighter than `PANEL`, with a `LINE` edge.
+const SURFACE: Color32 = Color32::from_rgb(14, 14, 15);
+const BAR: Color32 = Color32::from_rgb(0, 0, 0);
+const FIELD: Color32 = Color32::from_rgb(4, 4, 5);
+/// The hairline around cards, buttons and boxes.
+const LINE: Color32 = Color32::from_rgb(38, 38, 41);
+const CONTROL: Color32 = Color32::from_rgb(25, 25, 27);
+const HOVER: Color32 = Color32::from_rgb(36, 36, 39);
+const ACTIVE: Color32 = Color32::from_rgb(48, 48, 52);
+/// The chosen tab, tool, row or option: a soft lift with white words, never a white block.
+const SELECTED: Color32 = Color32::from_rgb(40, 40, 44);
+pub const WHITE: Color32 = Color32::from_rgb(244, 244, 245);
+const MUTED: Color32 = Color32::from_rgb(178, 178, 184);
+const GRAY: Color32 = Color32::from_rgb(132, 132, 139);
+/// The one friendly color, a fresh leaf green, kept for live values: the filled part of a
+/// slider, a switch that is on and the edge of the box being typed in.
+const ACCENT: Color32 = Color32::from_rgb(134, 214, 118);
 
 fn style(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
@@ -84,7 +100,9 @@ fn style(ctx: &Context) {
         v.window_fill = PANEL;
         v.extreme_bg_color = FIELD;
         v.faint_bg_color = BAR;
-        v.window_stroke = Stroke::new(1., CONTROL);
+        v.window_stroke = Stroke::new(1_f32, LINE);
+        // No lighter title bar on the window in front: windows stay one calm near-black.
+        v.window_highlight_topmost = false;
         v.window_corner_radius = CornerRadius::same(16);
         v.menu_corner_radius = CornerRadius::same(12);
         for widget in [
@@ -95,9 +113,11 @@ fn style(ctx: &Context) {
             &mut v.widgets.open,
         ] {
             widget.corner_radius = CornerRadius::same(9);
-            widget.bg_stroke = Stroke::NONE;
+            widget.bg_stroke = Stroke::new(1_f32, LINE);
             widget.fg_stroke.color = WHITE;
         }
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, LINE);
+        v.widgets.hovered.bg_stroke = Stroke::new(1_f32, Color32::from_rgb(58, 58, 62));
         v.widgets.inactive.weak_bg_fill = CONTROL;
         v.widgets.inactive.bg_fill = CONTROL;
         v.widgets.hovered.weak_bg_fill = HOVER;
@@ -109,29 +129,10 @@ fn style(ctx: &Context) {
         v.selection.bg_fill = ACTIVE;
         v.selection.stroke = Stroke::new(1., WHITE);
         v.slider_trailing_fill = true;
-    });
-}
-fn title(ui: &mut Ui, label: &str) {
-    let icon = match label {
-        "Objects" => LAYERS,
-        "Add objects" => SHAPES,
-        "Properties" => SLIDERS,
-        "Appearance" => SWATCHES,
-        "Gameplay" => GAMEPAD,
-        "Environment" => WEATHER,
-        "Sculpt" => SHOVEL,
-        "Paint" => BRUSH,
-        _ => AXES,
-    };
-    ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(24.), Sense::hover());
-        lucide(ui.painter(), r.center(), icon, 18., WHITE);
-        ui.label(
-            RichText::new(label)
-                .color(WHITE)
-                .size(TextStyle::Body.resolve(ui.style()).size + 2.)
-                .strong(),
-        );
+        // Every box to type into is dark, with a thick accent caret that is easy to find.
+        // Their size and edges come from `text_box`, `value_box` and the other input helpers.
+        v.text_edit_bg_color = Some(FIELD);
+        v.text_cursor.stroke = Stroke::new(2_f32, ACCENT);
     });
 }
 fn bar(color: Color32, x: i8, y: i8) -> Frame {
@@ -139,8 +140,10 @@ fn bar(color: Color32, x: i8, y: i8) -> Frame {
         .fill(color)
         .inner_margin(Margin::symmetric(x, y))
 }
-fn right(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
-    ui.with_layout(Layout::right_to_left(Align::Center), draw);
+/// Lays out `draw` from the right edge leftwards, centered vertically, and returns its value.
+fn right<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.with_layout(Layout::right_to_left(Align::Center), draw)
+        .inner
 }
 /// A low-key action that still reads as clickable, with an underline and a hand cursor.
 fn link(ui: &mut Ui, text: &str) -> Response {
@@ -151,14 +154,6 @@ fn link(ui: &mut Ui, text: &str) -> Response {
         .is_some_and(|r| r.hovered() || r.has_focus());
     let color = if hot { WHITE } else { GRAY };
     ui.add(Button::new(RichText::new(text).color(color).underline()).frame(false))
-}
-fn tab(ui: &mut Ui, text: &str, on: bool) -> bool {
-    let button = if on {
-        Button::new(RichText::new(text).color(FIELD)).fill(WHITE)
-    } else {
-        Button::new(text)
-    };
-    ui.add(button).clicked()
 }
 
 /// Egui ignores its own `interact_cursor` setting, so give every click target a hand cursor here.
@@ -315,6 +310,20 @@ fn no_player_hint(ui: &Ui) {
     );
 }
 
+/// Width of the File and View menus.
+const MENU_WIDTH: f32 = 230.;
+
+/// A menu entry with its shortcut lined up on the right. Closes the menu when clicked.
+fn menu_item(ui: &mut Ui, label: &str, shortcut: &str) -> bool {
+    let clicked = ui
+        .add(Button::new(label).shortcut_text(RichText::new(shortcut).color(MUTED)))
+        .clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
 fn icon_button(ui: &mut Ui, label: &str, icon: char) -> Response {
     let id = Id::new(label);
     let button = Button::new((Atom::custom(id, Vec2::splat(20.)), label)).atom_ui(ui);
@@ -337,33 +346,30 @@ fn header(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut Settin
                 let playing = ed.play.is_some();
                 if !playing {
                     ui.menu_button("File", |ui| {
-                        if ui.button("New level…     Ctrl+N").clicked() {
+                        ui.set_width(MENU_WIDTH);
+                        if menu_item(ui, "New level…", "Ctrl+N") {
                             settings.start_screen = true;
-                            ui.close();
                         }
-                        for (label, action) in [
-                            ("Open…           Ctrl+O", Action::Open(None)),
-                            ("Save                Ctrl+S", Action::Save(false)),
-                            ("Save as…", Action::Save(true)),
-                            ("Recover draft…", Action::FindDraft),
-                            ("Copy level code", Action::CopyCode),
-                            ("Paste level code", Action::PasteCode),
-                            ("Import asset…", Action::Import(None)),
-                            ("Load demo", Action::Demo),
+                        for (label, shortcut, action) in [
+                            ("Open…", "Ctrl+O", Action::Open(None)),
+                            ("Save", "Ctrl+S", Action::Save(false)),
+                            ("Save as…", "", Action::Save(true)),
+                            ("Recover draft…", "", Action::FindDraft),
+                            ("Copy level code", "", Action::CopyCode),
+                            ("Paste level code", "", Action::PasteCode),
+                            ("Import asset…", "", Action::Import(None)),
+                            ("Load demo", "", Action::Demo),
                         ] {
-                            if ui.button(label).clicked() {
+                            if menu_item(ui, label, shortcut) {
                                 ed.action(action);
-                                ui.close();
                             }
                         }
                         ui.separator();
-                        if ui.button("Settings     Ctrl+,").clicked() {
+                        if menu_item(ui, "Settings", "Ctrl+,") {
                             settings.open = true;
-                            ui.close();
                         }
-                        if ui.button("Exit").clicked() {
+                        if menu_item(ui, "Exit", "") {
                             ed.action(Action::Exit);
-                            ui.close();
                         }
                     });
                     let enabled = !settings.pinned && !ed.designer.open;
@@ -741,6 +747,14 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
 
 /// Height of a row in the Objects list.
 const ROW: f32 = 36.;
+/// Narrowest the Objects list can be dragged, so names stay readable beside ⋯ and the eye.
+const OBJECTS_MIN: f32 = 224.;
+
+/// Grows a panel width designed for 14 pt text to fit a larger editor font.
+fn roomy(ctx: &Context, width: f32) -> f32 {
+    let body = ctx.style().text_styles[&TextStyle::Body].size;
+    (width * body / 14.).max(width).round()
+}
 
 fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
     if !panels.objects {
@@ -748,8 +762,8 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
     }
     SidePanel::left("scene")
         .resizable(true)
-        .default_width(223.)
-        .width_range(186.0..=340.)
+        .default_width(roomy(ctx, OBJECTS_MIN))
+        .width_range(roomy(ctx, OBJECTS_MIN)..=380.)
         .frame(bar(PANEL, 12, 12))
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -761,12 +775,7 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                     ui.colored_label(MUTED, ed.level.objects.len().to_string());
                 });
             });
-            ui.add(
-                TextEdit::singleline(&mut ed.search)
-                    .hint_text("Search objects…")
-                    .margin(Margin::symmetric(10, 7))
-                    .desired_width(f32::INFINITY),
-            );
+            search_box(ui, &mut ed.search, "Search objects…");
             let search = ed.search.to_lowercase();
             ui.add_space(2.);
             if ed.level.objects.is_empty() {
@@ -805,8 +814,9 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                             r.right_center() - vec2(14., 0.),
                             Vec2::splat(25.),
                         );
+                        let dots = eye.translate(vec2(-27., 0.));
                         let hit = ui.interact(
-                            Rect::from_min_max(r.min, pos2(eye.left(), r.bottom())),
+                            Rect::from_min_max(r.min, pos2(dots.left(), r.bottom())),
                             ui.id().with(("select", i)),
                             Sense::click(),
                         );
@@ -819,7 +829,22 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                         let toggle = ui
                             .interact(eye, ui.id().with(("eye", i)), Sense::click())
                             .on_hover_text("Toggle visibility");
-                        if hit.secondary_clicked() || toggle.secondary_clicked() {
+                        let more = ui
+                            .interact(dots, ui.id().with(("more", i)), Sense::click())
+                            .on_hover_text("More options");
+                        let name = &ed.level.objects[i].name;
+                        more.widget_info(|| {
+                            WidgetInfo::labeled(
+                                WidgetType::Button,
+                                true,
+                                format!("More options for {name}"),
+                            )
+                        });
+                        if hit.secondary_clicked()
+                            || toggle.secondary_clicked()
+                            || more.secondary_clicked()
+                            || more.clicked()
+                        {
                             context::target(ed, Some(i));
                         }
                         let obj = &mut ed.level.objects[i];
@@ -832,18 +857,12 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                         let p = ui.painter();
                         let selected = ed.selected.ids.contains(&i);
                         if selected || hit.hovered() {
-                            p.rect_filled(r, 10, if selected { WHITE } else { HOVER });
+                            p.rect_filled(r, 10, if selected { SELECTED } else { HOVER });
                         }
                         icon(p, r.left_center() + vec2(22., 0.), obj.kind, 2.);
-                        let detail = if selected { HOVER } else { MUTED };
-                        let color = if !obj.visible {
-                            detail
-                        } else if selected {
-                            FIELD
-                        } else {
-                            WHITE
-                        };
-                        let clip = Rect::from_min_max(r.min, pos2(eye.left(), r.bottom()))
+                        let detail = MUTED;
+                        let color = if obj.visible { WHITE } else { detail };
+                        let clip = Rect::from_min_max(r.min, pos2(dots.left(), r.bottom()))
                             .intersect(ui.clip_rect());
                         p.with_clip_rect(clip).text(
                             r.left_center() + vec2(44., 0.),
@@ -866,791 +885,38 @@ fn outliner(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                                 Stroke::new(1.4, detail),
                             );
                         }
-                        rows.push(hit.union(toggle));
+                        // Three dots say the row has a menu, the same one as right-click.
+                        let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&more));
+                        if more.hovered() || open {
+                            p.rect_filled(
+                                dots.shrink(1.),
+                                7,
+                                if selected {
+                                    Color32::from_gray(222)
+                                } else {
+                                    ACTIVE
+                                },
+                            );
+                        }
+                        let ink = if more.hovered() || open {
+                            WHITE
+                        } else {
+                            detail
+                        };
+                        for x in [-4.5, 0., 4.5] {
+                            p.circle_filled(dots.center() + vec2(x, 0.), 1.6, ink);
+                        }
+                        rows.push((hit.union(toggle).union(more.clone()), more));
                     }
                     // The menu can remove objects, so wait until every row is drawn.
-                    for row in rows {
+                    for (row, more) in rows {
                         row.context_menu(|ui| context::menu(ui, ed));
+                        Popup::menu(&more)
+                            .align(RectAlign::BOTTOM_END)
+                            .show(|ui| context::menu(ui, ed));
                     }
                 });
         });
-}
-fn number(
-    ui: &mut Ui,
-    label: &str,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
-    speed: f32,
-) -> Response {
-    ui.horizontal(|ui| {
-        ui.colored_label(MUTED, label);
-        right(ui, |ui| {
-            value_box(
-                ui,
-                vec2(110., BOX),
-                DragValue::new(value)
-                    .speed(speed)
-                    .range(range)
-                    .fixed_decimals(2),
-            );
-        });
-    })
-    .response
-}
-
-fn object_choice<T: Copy + PartialEq + std::fmt::Debug>(
-    ui: &mut Ui,
-    label: &str,
-    value: &mut T,
-    choices: &[T],
-) {
-    ui.horizontal(|ui| {
-        ui.colored_label(MUTED, label);
-        right(ui, |ui| {
-            ComboBox::from_id_salt(label)
-                .width(98.)
-                .selected_text(format!("{value:?}"))
-                .show_ui(ui, |ui| {
-                    for &choice in choices {
-                        ui.selectable_value(value, choice, format!("{choice:?}"));
-                    }
-                });
-        });
-    });
-}
-
-fn construction(ui: &mut Ui, obj: &mut Object) {
-    use crate::camp::{Fence, Roof};
-    if obj.kind.building() {
-        number(ui, "Bay width", &mut obj.build.width, 1.5..=4., 0.05)
-            .on_hover_text("Distance between posts. Snap joins nearby ends when dragging.");
-        ui.horizontal(|ui| {
-            ui.label(format!("Span {:.2}", 2. * obj.half_span() * obj.scale));
-            right(ui, |ui| {
-                if ui.button("Turn 90\u{b0}").clicked() {
-                    obj.yaw = (obj.yaw + 90.).rem_euclid(360.);
-                }
-            });
-        });
-    }
-    let b = &mut obj.build;
-    match obj.kind {
-        Kind::Wall | Kind::WindowWall | Kind::Door => {
-            if obj.extensions == 0 {
-                let mut door = obj.kind == Kind::Door;
-                if ui.checkbox(&mut door, "Doorway").changed() {
-                    let next = if door { Kind::Door } else { Kind::Wall };
-                    if obj.name == obj.kind.label() {
-                        obj.name = next.label().into();
-                    }
-                    obj.kind = next;
-                }
-            }
-            if obj.kind == Kind::Door {
-                ui.checkbox(&mut b.open, "Start open")
-                    .on_hover_text("In Play, E opens and closes it from nearby.");
-                return;
-            }
-            let mut windows = obj.kind == Kind::WindowWall;
-            if ui.checkbox(&mut windows, "Windows").changed() {
-                let next = if windows {
-                    Kind::WindowWall
-                } else {
-                    Kind::Wall
-                };
-                if obj.name == obj.kind.label() {
-                    obj.name = next.label().into();
-                }
-                obj.kind = next;
-            }
-        }
-        Kind::Roof => {
-            object_choice(
-                ui,
-                "Roof style",
-                &mut b.roof,
-                &[Roof::Gable, Roof::Shed, Roof::Flat],
-            );
-            number(ui, "Depth", &mut b.depth, 1.0..=12., 0.05);
-            number(ui, "Overhang", &mut b.overhang, 0.0..=0.6, 0.01);
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut b.left, "Left end");
-                ui.checkbox(&mut b.right, "Right end");
-            })
-            .response
-            .on_hover_text("Turn off the ends that touch another roof.");
-            if b.roof != Roof::Flat {
-                number(ui, "Rise", &mut b.rise, 0.25..=4., 0.05);
-                ui.checkbox(&mut b.ends, "Fill roof ends");
-            }
-        }
-        Kind::Fence => object_choice(
-            ui,
-            "Fence style",
-            &mut b.fence,
-            &[Fence::Rails, Fence::Cross, Fence::Picket],
-        ),
-        Kind::Campfire => {
-            ui.checkbox(&mut b.lit, "Lit")
-                .on_hover_text("Campfires go out in water.");
-        }
-        Kind::StoneWall | Kind::BrickWall => {
-            ui.checkbox(&mut b.low, "Garden wall")
-                .on_hover_text("A low wall with coping and capped piers.");
-            if !b.low {
-                ui.checkbox(&mut b.windows, "Windows").on_hover_text(
-                    "A shuttered window in every bay. Add a window box under each sill.",
-                );
-            }
-        }
-        Kind::Stairs => {
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut b.left, "Left wall");
-                ui.checkbox(&mut b.right, "Right wall");
-            })
-            .response
-            .on_hover_text("Turn off the side walls where stairs meet a wall or another flight.");
-        }
-        Kind::Bench => {
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut b.left, "Left arm");
-                ui.checkbox(&mut b.right, "Right arm");
-            });
-        }
-        Kind::Table => {
-            ui.checkbox(&mut b.dressed, "Table setting");
-            if b.dressed {
-                ui.checkbox(&mut b.lit, "Candles lit");
-            }
-        }
-        Kind::MarketStall => {
-            ui.checkbox(&mut b.dressed, "Produce");
-        }
-        Kind::Cart => {
-            ui.checkbox(&mut b.dressed, "Cargo");
-        }
-        Kind::Crops => {
-            object_choice(
-                ui,
-                "Crop",
-                &mut b.crop,
-                &[
-                    crate::camp::Crop::Wheat,
-                    crate::camp::Crop::Cabbage,
-                    crate::camp::Crop::Carrot,
-                ],
-            );
-            number(ui, "Depth", &mut b.depth, 1.0..=12., 0.05);
-            if b.crop != crate::camp::Crop::Wheat {
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut b.left, "Left edge");
-                    ui.checkbox(&mut b.right, "Right edge");
-                });
-            }
-        }
-        kind if kind.lights() => {
-            ui.checkbox(&mut b.lit, "Lit")
-                .on_hover_text("Lit lamps glow and warm nearby surfaces.");
-        }
-        _ => (),
-    }
-}
-
-fn appearance(ui: &mut Ui, obj: &mut Object) {
-    let settings = &mut obj.settings;
-    ui.add_space(5.);
-    ui.horizontal(|ui| {
-        title(ui, "Appearance");
-        right(ui, |ui| {
-            if ui.button("Reset").clicked() {
-                let defaults = ObjectSettings::default();
-                settings.tint = defaults.tint;
-                settings.cast_shadow = defaults.cast_shadow;
-                settings.particle_speed = defaults.particle_speed;
-                obj.effect = Effect::default();
-            }
-        });
-    });
-    ui.horizontal(|ui| {
-        ui.colored_label(MUTED, "Tint");
-        right(ui, |ui| {
-            ui.spacing_mut().interact_size.x = 98.;
-            ui.color_edit_button_srgb(&mut settings.tint)
-                .on_hover_text("Click to tint the original colors. White keeps them unchanged.");
-        });
-    });
-    if let Kind::Tree(species) | Kind::DeadTree(species) = obj.kind {
-        let mut dead = matches!(obj.kind, Kind::DeadTree(_));
-        if ui
-            .checkbox(&mut dead, "Dead tree")
-            .on_hover_text("Keep the branches and remove all foliage.")
-            .changed()
-        {
-            let kind = if dead {
-                Kind::DeadTree(species)
-            } else {
-                Kind::Tree(species)
-            };
-            if obj.name == obj.kind.label() {
-                obj.name = kind.label().into();
-            }
-            obj.kind = kind;
-        }
-    }
-    if obj.kind == Kind::Particles {
-        object_choice(
-            ui,
-            "Effect",
-            &mut obj.effect,
-            &[Effect::Fireflies, Effect::Petals, Effect::Rain],
-        );
-        ui.horizontal(|ui| {
-            ui.colored_label(MUTED, "Effect speed");
-            right(ui, |ui| {
-                ui.add_sized(
-                    [98., 26.],
-                    DragValue::new(&mut settings.particle_speed)
-                        .range(0..=200)
-                        .suffix("%"),
-                )
-                .on_hover_text("0% pauses the effect. 200% doubles its speed.");
-            });
-        });
-    } else {
-        ui.checkbox(&mut settings.cast_shadow, "Cast shadow");
-    }
-}
-
-fn gameplay(ui: &mut Ui, obj: &mut Object) {
-    ui.add_space(5.);
-    ui.horizontal(|ui| {
-        title(ui, "Gameplay");
-        right(ui, |ui| {
-            if ui
-                .button("Reset")
-                .on_hover_text("Restore defaults for this role.")
-                .clicked()
-            {
-                let defaults = Object::new(obj.kind, obj.pos());
-                let settings = &mut obj.settings;
-                match obj.role {
-                    Role::Player => {
-                        settings.walk_speed = defaults.settings.walk_speed;
-                        settings.sprint_speed = defaults.settings.sprint_speed;
-                        settings.face_movement = defaults.settings.face_movement;
-                        settings.bloom_on_completion = defaults.settings.bloom_on_completion;
-                    }
-                    Role::Scenery => {
-                        obj.radius = defaults.radius;
-                        settings.message_radius = defaults.settings.message_radius;
-                        settings.interaction = Interaction::None;
-                        settings.destination.clear();
-                        settings.message.clear();
-                    }
-                    Role::Pickup => {
-                        settings.pickup_radius = defaults.settings.pickup_radius;
-                        settings.bob_height = defaults.settings.bob_height;
-                        settings.message.clear();
-                    }
-                }
-            }
-        });
-    });
-    object_choice(
-        ui,
-        "Game role",
-        &mut obj.role,
-        &[Role::Scenery, Role::Player, Role::Pickup],
-    );
-    let settings = &mut obj.settings;
-    match obj.role {
-        Role::Player => {
-            number(ui, "Walk speed", &mut settings.walk_speed, 0.1..=20., 0.05)
-                .on_hover_text("Distance traveled each second using WASD or the arrow keys.");
-            number(
-                ui,
-                "Sprint speed",
-                &mut settings.sprint_speed,
-                0.1..=20.,
-                0.05,
-            )
-            .on_hover_text("Distance traveled each second while holding Shift.");
-            ui.checkbox(&mut settings.face_movement, "Face movement direction")
-                .on_hover_text("Turn this off to keep the rotation you set. Useful for sprites.");
-            if obj.kind == Kind::Traveler {
-                ui.checkbox(&mut settings.bloom_on_completion, "Bloom after all pickups")
-                    .on_hover_text("Grow a flower when the Traveler collects every pickup.");
-            }
-            return;
-        }
-        Role::Scenery => {
-            match obj.kind {
-                Kind::Waterfall => ui.colored_label(
-                    MUTED,
-                    "Rotate to aim the pool. Moving the falls restores the original terrain.",
-                ),
-                Kind::Cave | Kind::Overhang => ui.colored_label(
-                    MUTED,
-                    "The walls block movement. Leave enough headroom to walk through.",
-                ),
-                _ => number(ui, "Hit radius", &mut obj.radius, 0.0..=10., 0.02).on_hover_text(
-                    "The orange outline includes room for the player. Set to zero to walk through.",
-                ),
-            };
-            object_choice(
-                ui,
-                "On E",
-                &mut settings.interaction,
-                &[
-                    Interaction::None,
-                    Interaction::Checkpoint,
-                    Interaction::Exit,
-                ],
-            );
-            if settings.interaction == Interaction::Exit {
-                ui.colored_label(MUTED, "Destination in this folder");
-                ui.add(
-                    TextEdit::singleline(&mut settings.destination)
-                        .char_limit(255)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("cave.mini.json"),
-                );
-                if !crate::progress::valid_name(&settings.destination) {
-                    ui.colored_label(
-                        Color32::LIGHT_YELLOW,
-                        "Use a .mini.json filename without folders.",
-                    );
-                }
-            }
-            ui.colored_label(MUTED, "Message when nearby");
-        }
-        Role::Pickup => {
-            number(
-                ui,
-                "Pickup radius",
-                &mut settings.pickup_radius,
-                0.1..=10.,
-                0.02,
-            )
-            .on_hover_text(
-                "Walk inside the gold outline to collect. Scale also changes this radius.",
-            );
-            number(ui, "Bob height", &mut settings.bob_height, 0.0..=2., 0.01).on_hover_text(
-                "How far the pickup floats up and down. Set to zero to hold it still.",
-            );
-            ui.colored_label(MUTED, "Message on pickup");
-        }
-    }
-    ui.add(
-        TextEdit::singleline(&mut settings.message)
-            .desired_width(f32::INFINITY)
-            .char_limit(160)
-            .hint_text(if obj.role == Role::Pickup {
-                "Try “Found a key!”"
-            } else {
-                "Try “Follow the river”"
-            }),
-    )
-    .on_hover_text("Optional. Leave blank for the default prompt on checkpoints and exits. Script messages take priority.");
-    if obj.role == Role::Scenery
-        && (!settings.message.trim().is_empty() || settings.interaction != Interaction::None)
-    {
-        number(
-            ui,
-            "Hint radius",
-            &mut settings.message_radius,
-            0.1..=10.,
-            0.05,
-        )
-        .on_hover_text("Players see this message inside the blue outline.");
-        if obj.hint_range() <= obj.blocking_range() {
-            ui.colored_label(
-                Color32::LIGHT_YELLOW,
-                "Increase the hint radius so players can reach the blue outline.",
-            );
-        }
-    }
-}
-
-fn object_actions(ui: &mut Ui, ed: &mut Editor) {
-    ui.horizontal(|ui| {
-        if ui.button("Duplicate").on_hover_text("Ctrl+D").clicked() {
-            ed.duplicate();
-        }
-        if ui
-            .button(RichText::new("Delete").color(Color32::LIGHT_RED))
-            .clicked()
-        {
-            ed.delete();
-        }
-    });
-}
-
-fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
-    let mut highlight = Rect::NOTHING;
-    if !panels.properties {
-        return highlight;
-    }
-    SidePanel::right("details")
-        .resizable(true)
-        .default_width(260.)
-        .width_range(246.0..=355.)
-        .frame(bar(PANEL, 15, 12))
-        .show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 5.;
-            ui.horizontal(|ui| {
-                title(ui, "Properties");
-                right(ui, |ui| {
-                    if !panels.pinned {
-                        panels.properties = close_button(ui, "Properties", "Ctrl+3");
-                    }
-                    if (ed.brush.is_some() || !ed.selected.ids.is_empty())
-                        && ui.button("Level")
-                            .on_hover_text("Show level settings")
-                            .clicked()
-                    {
-                        ed.selected.set(None);
-                        ed.brush = None;
-                    }
-                });
-            });
-            // Split the panel into pages, so each shows only a few controls.
-            let main = if ed.brush.is_some() {
-                "Brushes"
-            } else if ed.selected.ids.len() > 1 {
-                "Selection"
-            } else if ed.selected.only().is_some() {
-                "Object"
-            } else {
-                "Level"
-            };
-            let page = pages(
-                ui,
-                main,
-                (ed.brush.is_some(), ed.selected.only(), ed.selected.ids.len()),
-            );
-            ui.add_space(6.);
-            ScrollArea::vertical()
-                .id_salt(("props", ed.selected.only(), page))
-                .auto_shrink([false, false])
-                .show(ui, |ui| match page {
-                Page::Land => {
-                    terrain_choice(ui, &mut ed.level.terrain);
-                    ui.add_space(8.);
-                    terrain_size(ui, ed);
-                }
-                Page::Weather => weather(ui, ed),
-                Page::Main => {
-                    if ed.brush.is_some() {
-                        highlight = brush_panel(ui, ed);
-                    } else if ed.selected.ids.len() > 1 {
-                        ui.heading(format!("{} objects", ed.selected.ids.len()));
-                        ui.colored_label(MUTED, "Drag or use arrow keys to move.");
-                        ui.horizontal(|ui| {
-                            for (label, visible) in [("Show all", true), ("Hide all", false)] {
-                                if ui.button(label).clicked() {
-                                    for &i in &ed.selected.ids {
-                                        ed.level.objects[i].visible = visible;
-                                    }
-                                }
-                            }
-                        });
-                        object_actions(ui, ed);
-                    } else if let Some(i) = ed.selected.only() {
-                        let limit = ed.level.field.limit();
-                        let obj = &mut ed.level.objects[i];
-                        let was_player = obj.role == Role::Player;
-                        ui.horizontal(|ui| {
-                            let (r, _) = ui.allocate_exact_size(Vec2::splat(35.), Sense::hover());
-                            ui.painter().rect_filled(r, 10, BAR);
-                            icon(ui.painter(), r.center(), obj.kind, 2.);
-                            let mut name = TextEdit::singleline(&mut obj.name)
-                                .char_limit(110)
-                                .font(FontId::proportional(
-                                    TextStyle::Body.resolve(ui.style()).size + 1.,
-                                ))
-                                .margin(Margin::symmetric(10, 8))
-                                .desired_width(f32::INFINITY)
-                                .show(ui);
-                            if std::mem::take(&mut ed.rename) {
-                                name.response.request_focus();
-                                name.response.scroll_to_me(None);
-                                let all = text::CCursorRange::select_all(&name.galley);
-                                name.state.cursor.set_char_range(Some(all));
-                                name.state.store(ui.ctx(), name.response.id);
-                            }
-                        });
-                        ui.add_space(3.);
-                        ui.add_space(4.);
-                        ui.horizontal(|ui| {
-                            title(ui, "Transform");
-                            right(ui, |ui| {
-                                if ui.button("Reset").clicked() {
-                                    obj.position = Object::new(obj.kind,bevy::math::Vec2::ZERO).position;
-                                    if obj.kind.grounded() { obj.build=Default::default(); obj.extensions=0; }
-                                    obj.yaw = 0.;
-                                    obj.scale = 1.;
-                                    obj.settings.height = 1.;
-                                }
-                            });
-                        });
-                        ui.label(RichText::new("Position").color(MUTED));
-                        let width = (ui.available_width() - 16.) / 3.;
-                        ui.horizontal(|ui| {
-                            for (axis, value) in ["X", "Y", "Z"].into_iter().zip(&mut obj.position)
-                            {
-                                value_box(
-                                    ui,
-                                    vec2(width, BOX),
-                                    DragValue::new(value)
-                                        .speed(0.05)
-                                        .range(-1000.0..=1000.)
-                                        .prefix(format!("{axis}  "))
-                                        .fixed_decimals(2),
-                                );
-                            }
-                        });
-                        let rotation = number(ui, "Rotation °", &mut obj.yaw, -360.0..=360., 1.)
-                            .on_hover_text("Drag the gold ring in the scene or type an angle in degrees.");
-                        let scale = number(ui, "Scale", &mut obj.scale, 0.05..=10., 0.02)
-                            .on_hover_text("Drag the red or blue cube to resize uniformly, or type a size multiplier.");
-                        let height = number(ui, "Height ×", &mut obj.settings.height, 0.1..=5., 0.02)
-                            .on_hover_text(
-                                "Drag the green cube to stretch vertically without changing width or hit radius.",
-                            );
-                        highlight = rotation.rect.union(scale.rect).union(height.rect).expand(4.).intersect(ui.clip_rect());
-                        if obj.kind.modular() || obj.kind.is_rock() || matches!(obj.kind, Kind::Bridge | Kind::Cube) {
-                            ui.horizontal(|ui| {
-                                ui.label("Extra sections");
-                                ui.add(DragValue::new(&mut obj.extensions).range(0..=12));
-                            });
-                        }
-                        let split = obj.role == Role::Scenery && obj.kind.modular() && obj.extensions>0
-                            && ui.button("Split bays").on_hover_text("Make each bay editable. The first keeps the original script.").clicked();
-                        construction(ui, obj);
-                        appearance(ui, obj);
-                        gameplay(ui, obj);
-                        ui.add_space(5.);
-                        let script = ui
-                            .button(if obj.script.is_empty() {
-                                "Add object script"
-                            } else {
-                                "Edit object script"
-                            })
-                            .clicked();
-                        obj.position[0] =
-                            obj.position[0].clamp(-limit.x, limit.x);
-                        obj.position[2] =
-                            obj.position[2].clamp(-limit.y, limit.y);
-                        if split { ed.split_bays(i); }
-                        else if !was_player && obj.role == Role::Player {
-                            ed.make_player(i);
-                        }
-                        if script { ed.edit_object_script(); }
-                        object_actions(ui, ed);
-                    } else {
-                        ui.colored_label(MUTED, "Level name");
-                        ui.add(
-                            TextEdit::singleline(&mut ed.level.name)
-                                .char_limit(110)
-                                .font(FontId::proportional(
-                                    TextStyle::Body.resolve(ui.style()).size + 1.,
-                                ))
-                                .margin(Margin::symmetric(10, 8))
-                                .desired_width(f32::INFINITY),
-                        );
-                        ui.add_space(8.);
-                        ui.horizontal(|ui| {
-                            ui.colored_label(MUTED, "Pixel size");
-                            right(ui, |ui| {
-                                ComboBox::from_id_salt("pixel")
-                                    .width(110.)
-                                    .selected_text(format!("{}×", ed.pixel_size))
-                                    .show_ui(ui, |ui| {
-                                        for size in 1..=5 {
-                                            ui.selectable_value(
-                                                &mut ed.pixel_size,
-                                                size,
-                                                format!("{size}×"),
-                                            );
-                                        }
-                                    });
-                            });
-                        });
-                        ui.add_space(8.);
-                        ui.colored_label(
-                            MUTED,
-                            "Land has the ground type and size. Weather has the sky, rain and fireflies.",
-                        );
-                    }
-                }
-            });
-        });
-    highlight
-}
-
-/// The Properties pages: the selection, brushes or level first, then land and weather.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-enum Page {
-    #[default]
-    Main,
-    Land,
-    Weather,
-}
-
-/// Draws the page tabs. A new selection or tool goes back to the first page.
-fn pages(ui: &mut Ui, main: &str, context: impl std::hash::Hash) -> Page {
-    let id = Id::new("properties_page");
-    let key = Id::new(context);
-    let mut page = ui
-        .data(|d| d.get_temp::<(Page, Id)>(id))
-        .filter(|&(_, seen)| seen == key)
-        .map_or(Page::Main, |(page, _)| page);
-    let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.), Sense::hover());
-    ui.painter().rect_filled(track, 13, FIELD);
-    let inner = track.shrink(3.);
-    let gap = 3.;
-    let width = (inner.width() - gap * 2.) / 3.;
-    let font = FontId::proportional(TextStyle::Body.resolve(ui.style()).size + 1.);
-    for (i, (label, choice)) in [
-        (main, Page::Main),
-        ("Land", Page::Land),
-        ("Weather", Page::Weather),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let r = Rect::from_min_size(
-            inner.min + vec2(i as f32 * (width + gap), 0.),
-            vec2(width, inner.height()),
-        );
-        let response = ui.interact(r, id.with(i), Sense::click());
-        let on = page == choice;
-        let p = ui.painter();
-        if on {
-            p.rect_filled(r, 10, WHITE);
-        } else if response.hovered() {
-            p.rect_filled(r, 10, CONTROL);
-        }
-        p.text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            label,
-            font.clone(),
-            if on {
-                FIELD
-            } else if response.hovered() {
-                WHITE
-            } else {
-                MUTED
-            },
-        );
-        response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, label));
-        if response.clicked() {
-            page = choice;
-        }
-    }
-    ui.data_mut(|d| d.insert_temp(id, (page, key)));
-    page
-}
-
-/// Light, weather and fireflies.
-fn weather(ui: &mut Ui, ed: &mut Editor) {
-    ui.colored_label(MUTED, "Time of day");
-    ui.horizontal(|ui| {
-        for t in [Light::Day, Light::Sunset, Light::Night] {
-            if tab(ui, &format!("{t:?}"), ed.level.light == t) {
-                ed.level.light = t;
-            }
-        }
-    });
-    ui.add_space(8.);
-    for (name, value, tip) in [
-        ("Sun rays", &mut ed.level.beams, ""),
-        ("Wind", &mut ed.level.wind, ""),
-        ("Rain", &mut ed.level.rain, ""),
-        ("Snowfall", &mut ed.level.snowfall, ""),
-        (
-            "Storm",
-            &mut ed.level.storm,
-            "Adds storm clouds, gusts and heavier rain.",
-        ),
-        (
-            "Lightning",
-            &mut ed.level.lightning,
-            "Flash strength during storms. Set to zero to disable flashes.",
-        ),
-        ("Fog", &mut ed.level.fog, ""),
-        ("Haze", &mut ed.level.haze, ""),
-    ] {
-        // Keep loaded precision until the user actually edits a value.
-        let row = slider_row(ui, name, value, 0.0..=2., 0.01, 1, "");
-        if !tip.is_empty() {
-            row.on_hover_text(tip);
-        }
-    }
-    ui.add_space(8.);
-    ui.checkbox(&mut ed.level.fireflies, "Fireflies");
-    ui.add_enabled_ui(ed.level.fireflies, |ui| {
-        slider_row(
-            ui,
-            "Amount",
-            &mut ed.level.firefly_amount,
-            0..=200,
-            1.,
-            0,
-            "%",
-        );
-    });
-}
-
-/// A labelled slider with a roomy number box beside it.
-fn slider_row<N: emath::Numeric>(
-    ui: &mut Ui,
-    label: &str,
-    value: &mut N,
-    range: std::ops::RangeInclusive<N>,
-    speed: f64,
-    decimals: usize,
-    suffix: &str,
-) -> Response {
-    ui.horizontal(|ui| {
-        let gap = ui.spacing().item_spacing.x;
-        ui.allocate_ui_with_layout(vec2(76., BOX), Layout::left_to_right(Align::Center), |ui| {
-            ui.set_min_width(76.);
-            ui.colored_label(MUTED, label);
-        });
-        ui.spacing_mut().slider_width = (ui.available_width() - 66. - gap * 2.).max(40.);
-        ui.add(
-            Slider::new(value, range.clone())
-                .show_value(false)
-                .clamping(SliderClamping::Edits),
-        );
-        value_box(
-            ui,
-            vec2(66., BOX),
-            DragValue::new(value)
-                .range(range)
-                .clamp_existing_to_range(false)
-                .speed(speed)
-                .fixed_decimals(decimals)
-                .suffix(suffix),
-        );
-    })
-    .response
-}
-
-/// Height of the number and text boxes in Properties.
-const BOX: f32 = 32.;
-
-/// A number or text box at the given size, with slightly larger text.
-fn value_box(ui: &mut Ui, size: Vec2, widget: impl Widget) -> Response {
-    ui.scope(|ui| {
-        let body = TextStyle::Body.resolve(ui.style()).size;
-        ui.style_mut().override_font_id = Some(FontId::proportional(body + 1.));
-        ui.add_sized(size, widget)
-    })
-    .inner
 }
 
 fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
@@ -1770,14 +1036,14 @@ fn shortcuts(ctx: &Context, ed: &mut Editor, settings: &mut Settings) {
 
 fn section_tab(ui: &mut Ui, label: &str, icon: char, active: bool) -> Response {
     let id = Id::new(label);
-    let color = if active { FIELD } else { WHITE };
+    let color = WHITE;
     let text = RichText::new(label)
         .size(TextStyle::Body.resolve(ui.style()).size + 2.)
         .strong()
         .color(color);
     let button = Button::new((Atom::custom(id, Vec2::splat(24.)), text))
         .selected(active)
-        .fill(if active { WHITE } else { CONTROL })
+        .fill(if active { SELECTED } else { CONTROL })
         .atom_ui(ui);
     if let Some(rect) = button.rect(id) {
         lucide(ui.painter(), rect.center(), icon, 18., color);
@@ -1803,10 +1069,8 @@ fn tool_option(ui: &mut Ui, label: &str, icon: char, enabled: &mut bool) -> Resp
         lucide(ui.painter(), rect.center(), icon, 16., color);
     }
     if let Some(rect) = button.rect(switch) {
-        let p = ui.painter();
-        p.rect_filled(rect, 7., if *enabled { WHITE } else { ACTIVE });
-        let knob = rect.center() + vec2(if *enabled { 5. } else { -5. }, 0.);
-        p.circle_filled(knob, 5., if *enabled { FIELD } else { MUTED });
+        // The button lights up under the pointer, so the switch keeps its own colors.
+        paint_switch(ui, rect, *enabled, button.response.id, false);
     }
     button.response
 }
@@ -1872,22 +1136,24 @@ fn toolbar(ctx: &Context, ed: &mut Editor, tour: &mut Tour) {
 
 fn camera_controls(ui: &mut Ui, ed: &mut Editor) {
     right(ui, |ui| {
-        if ui
-            .button(if ui.available_width() < 220. {
-                "Home"
-            } else {
-                "Reset view"
-            })
+        ui.spacing_mut().item_spacing.x = 2.;
+        let label = if ui.available_width() < 240. {
+            "Home"
+        } else {
+            "Reset view"
+        };
+        if quiet_button(ui, LOCATE, label)
             .on_hover_text("Reset camera position and zoom")
             .clicked()
         {
             ed.reset_view();
         }
-        if ui.button("+").clicked() {
+        ui.add_space(4.);
+        if icon_action(ui, ZOOM_IN, "Zoom in").clicked() {
             ed.zoom = (ed.zoom * 1.1).min(4.);
         }
         ui.label(RichText::new(format!("{:.0}%", ed.zoom * 100.)).color(MUTED));
-        if ui.button("−").clicked() {
+        if icon_action(ui, ZOOM_OUT, "Zoom out").clicked() {
             ed.zoom = (ed.zoom / 1.1).max(ed.fit_zoom().min(0.55));
         }
     });
@@ -1899,7 +1165,7 @@ fn scene_panels(ctx: &Context, ed: &mut Editor, tour: &mut Tour, settings: &mut 
     panels.properties |= ed.rename;
     shelf(ctx, ed, &mut panels);
     outliner(ctx, ed, &mut panels);
-    tour.properties = inspector(ctx, ed, &mut panels);
+    tour.properties = properties::inspector(ctx, ed, &mut panels);
     if panels.toolbar {
         let painting = ed.brush.is_some();
         toolbar(ctx, ed, tour);
@@ -2024,10 +1290,10 @@ pub fn draw(
             }
         });
         if ed.play.is_none() && ed.audio_open {
-            studio::sound(ctx, ed);
+            audio::sound(ctx, ed);
         }
         if ed.play.is_none() && ed.scripting {
-            script_window(ctx, ed, settings.current.script_size as f32);
+            scripts::script_window(ctx, ed, settings.current.script_size as f32);
         }
     }
     debug::show(ctx, ed);
@@ -2104,7 +1370,9 @@ pub(crate) fn draft_prompt(
                 else { format!("Saved {minutes} min ago") });
         }
         ui.horizontal(|ui| {
-            if ui.button("Recover draft").clicked() {
+            // The same height as the main action.
+            ui.spacing_mut().interact_size.y = BOX;
+            if primary_button(ui, "Recover draft").clicked() {
                 recovery.prompting = false;
                 ed.action(Action::Recover(path));
             }
@@ -2121,326 +1389,6 @@ pub(crate) fn draft_prompt(
     if response.should_close() {
         recovery.prompting = false;
     }
-}
-
-/// Plain words and a picture for each terrain.
-fn terrain_info(terrain: Terrain) -> (&'static str, &'static [u8]) {
-    match terrain {
-        Terrain::Flat => (
-            "Open, even grass. Paint and sculpt it any way you like.",
-            include_bytes!("../assets/pictures/flat.png"),
-        ),
-        Terrain::Creek => (
-            "A stream with sandy paths. Add a bridge to cross it.",
-            include_bytes!("../assets/pictures/creek.png"),
-        ),
-        Terrain::Meadow => (
-            "Wildflowers and tall grass, with woods all around.",
-            include_bytes!("../assets/pictures/meadow.png"),
-        ),
-        Terrain::Studio => (
-            "A plain grid floor, handy for building and testing.",
-            include_bytes!("../assets/pictures/studio.png"),
-        ),
-    }
-}
-
-/// Terrain as four picture tiles instead of a list of names.
-fn terrain_choice(ui: &mut Ui, terrain: &mut Terrain) {
-    let gap = 6.;
-    let width = ((ui.available_width() - gap) * 0.5).floor();
-    let height = 54.;
-    let label = FontId::proportional(TextStyle::Body.resolve(ui.style()).size - 1.);
-    for row in [
-        [Terrain::Flat, Terrain::Creek],
-        [Terrain::Meadow, Terrain::Studio],
-    ] {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for choice in row {
-                let name = format!("{choice:?}");
-                let (r, response) =
-                    ui.allocate_exact_size(vec2(width, height + 24.), Sense::click());
-                let on = *terrain == choice;
-                let lift = (cute::bounce(ui.ctx(), response.id, response.hovered()) * 3.).round();
-                let picture = Rect::from_min_size(r.min - vec2(0., lift), vec2(width, height));
-                let (info, bytes) = terrain_info(choice);
-                let texture = cute::picture(ui.ctx(), &name, bytes);
-                // Show the middle of the picture at its own size, so every pixel stays square.
-                let size = texture.size_vec2();
-                let crop = vec2((width / size.x).min(1.), (height / size.y).min(1.));
-                let uv = Rect::from_center_size(pos2(0.5, 0.5), crop);
-                let p = ui.painter();
-                p.add(
-                    epaint::RectShape::filled(picture, 9, Color32::WHITE)
-                        .with_texture(texture.id(), uv),
-                );
-                let ring = if on {
-                    Stroke::new(2_f32, WHITE)
-                } else if response.hovered() {
-                    Stroke::new(1_f32, MUTED)
-                } else {
-                    Stroke::new(1_f32, CONTROL)
-                };
-                p.rect_stroke(picture, 9, ring, StrokeKind::Inside);
-                p.text(
-                    pos2(r.left() + 2., r.bottom() - 10.),
-                    Align2::LEFT_CENTER,
-                    &name,
-                    label.clone(),
-                    if on { WHITE } else { MUTED },
-                );
-                response
-                    .widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, &name));
-                if response.on_hover_text(info).clicked() {
-                    *terrain = choice;
-                }
-            }
-        });
-    }
-    ui.add(Label::new(RichText::new(terrain_info(*terrain).0).color(MUTED)).wrap());
-}
-
-fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
-    let current = ed.level.field.size();
-    ui.horizontal(|ui| {
-        ui.colored_label(MUTED, "Terrain size");
-        right(ui, |ui| {
-            if ui
-                .button("Fit")
-                .on_hover_text("Center and fit the terrain in the viewport")
-                .clicked()
-            {
-                ed.focus = bevy::math::Vec2::ZERO;
-                ed.zoom = ed.fit_zoom();
-            }
-            ui.label(format!("{} × {}", current[0], current[1]));
-        });
-    });
-    ui.horizontal(|ui| {
-        let w = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
-        for (i, label) in ["Width", "Depth"].into_iter().enumerate() {
-            value_box(
-                ui,
-                vec2(w, BOX),
-                DragValue::new(&mut ed.terrain_size[i])
-                    .range(MIN_SIZE[i]..=MAX_SIZE[i])
-                    .speed(0.25)
-                    .prefix(format!("{label}  ")),
-            )
-            .on_hover_text(format!("{} to {} world units", MIN_SIZE[i], MAX_SIZE[i]));
-        }
-    });
-    if current != ed.terrain_size {
-        if (0..2).any(|i| ed.terrain_size[i] < current[i]) {
-            ui.colored_label(
-                Color32::LIGHT_YELLOW,
-                "Shrinking crops terrain outside the new edges.",
-            );
-        }
-        ui.horizontal(|ui| {
-            if ui.button("Resize terrain").clicked() {
-                ed.resize_terrain();
-            }
-            if ui.button("Cancel").clicked() {
-                ed.terrain_size = current;
-            }
-        });
-    }
-}
-
-fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
-    title(ui, "Sculpt");
-    ui.horizontal_wrapped(|ui| {
-        for (name, brush) in [
-            ("Raise", Brush::Raise),
-            ("Lower", Brush::Lower),
-            ("Flatten", Brush::Flatten),
-        ] {
-            if tab(ui, name, ed.brush == Some(brush)) {
-                ed.brush = Some(brush);
-            }
-        }
-    });
-    let top = ui.next_widget_position();
-    title(ui, "Paint");
-    ui.columns(2, |cols| {
-        for (i, (surface, color)) in [
-            (Surface::Ground, 0xb6ce60),
-            (Surface::Grass, 0x68a13e),
-            (Surface::Dirt, 0xac7047),
-            (Surface::Sand, 0xf5c481),
-            (Surface::Snow, 0xe4f6ff),
-            (Surface::Ice, 0x84dcdc),
-            (Surface::Water, 0x56cadd),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let ui = &mut cols[i % 2];
-            let selected = ed.brush == Some(Brush::Paint(surface));
-            let (r, response) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::click());
-            let p = ui.painter();
-            p.rect_filled(
-                r,
-                10,
-                if selected {
-                    WHITE
-                } else if response.hovered() {
-                    HOVER
-                } else {
-                    FIELD
-                },
-            );
-            p.rect_filled(
-                Rect::from_center_size(r.left_center() + vec2(16., 0.), Vec2::splat(13.)),
-                3,
-                Color32::from_rgb((color >> 16) as u8, (color >> 8) as u8, color as u8),
-            );
-            p.text(
-                r.left_center() + vec2(30., 0.),
-                Align2::LEFT_CENTER,
-                format!("{surface:?}"),
-                TextStyle::Body.resolve(ui.style()),
-                if selected { FIELD } else { WHITE },
-            );
-            if response.clicked() {
-                ed.brush = Some(Brush::Paint(surface));
-            }
-        }
-    });
-    let palette = Rect::from_min_max(top, ui.min_rect().right_bottom());
-    ui.add_space(3.);
-    number(ui, "Brush radius", &mut ed.radius, 0.2..=4., 0.025);
-    if matches!(ed.brush, Some(Brush::Raise | Brush::Lower)) {
-        number(ui, "Height per stroke", &mut ed.strength, 0.05..=1., 0.01);
-    }
-    ui.colored_label(
-        MUTED,
-        match ed.brush {
-            Some(Brush::Paint(Surface::Water)) => {
-                "Water levels the ground and blocks movement. Place a bridge to cross."
-            }
-            Some(Brush::Flatten) => "Return the land to its starting height.",
-            Some(Brush::Paint(Surface::Snow)) => {
-                "Lay raised snow. Walk across it in Play to leave footprints."
-            }
-            Some(Brush::Paint(Surface::Dirt)) => "Paint a brown dirt path that follows the slopes.",
-            Some(Brush::Paint(Surface::Ice)) => {
-                "Paint solid ice over water to make a walkable crossing."
-            }
-            Some(Brush::Paint(Surface::Ground)) => "Erase surface paint and restore bare ground.",
-            _ => "Drag in the scene to brush. Ctrl+Z undoes a stroke.",
-        },
-    );
-    palette.expand(4.).intersect(ui.clip_rect())
-}
-
-fn script_window(ctx: &Context, ed: &mut Editor, font_size: f32) {
-    let selected = ed.selected.only();
-    if selected.is_none() {
-        ed.object_script = false;
-    }
-    Window::new("Scripts · Lua")
-        .open(&mut ed.scripting)
-        .default_size([580., 410.])
-        .min_width(380.)
-        .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if tab(ui, "Level", !ed.object_script) {
-                    ed.object_script = false;
-                }
-                if let Some(i) = selected {
-                    let label = format!("#{} {}", i + 1, ed.level.objects[i].name);
-                    if tab(ui, &label, ed.object_script) {
-                        ed.object_script = true;
-                    }
-                }
-            });
-            let target = selected.filter(|_| ed.object_script);
-            ui.horizontal(|ui| {
-                if ui.button("Check all").on_hover_text("Load scripts and test one frame").clicked() {
-                    let report=script::check(&ed.level);
-                    if report.starts_with("Error") {
-                        ed.object_script=false;
-                        if let Some(i)=script::error_object(&report).filter(|&i| i<ed.level.objects.len()) {
-                            ed.selected.set(Some(i));
-                            ed.object_script=true;
-                        }
-                    }
-                    ed.diagnostic = Some(report);
-                }
-                let source = match target {
-                    Some(i) => &mut ed.level.objects[i].script,
-                    None => &mut ed.level.script,
-                };
-                let empty = source.trim().is_empty();
-                if ui.add_enabled(empty, Button::new("Insert example"))
-                    .on_disabled_hover_text("Clear the script to insert an example")
-                    .clicked()
-                {
-                    *source = if target.is_some() {
-                        script::OBJECT_EXAMPLE.into()
-                    } else {
-                        script::EXAMPLE.into()
-                    };
-                    ed.diagnostic = None;
-                }
-
-                right(ui, |ui| {
-                    let bytes = source.len();
-                    ui.colored_label(if bytes > script::MAX_BYTES { Color32::LIGHT_RED } else { MUTED },
-                        format!("{:.1} / 64 KiB", bytes as f32 / 1024.));
-                });
-            });
-            ui.collapsing("Scripting reference", |ui| {
-                ui.label("Object scripts run after the level in scene order. Use update(dt, game, this) with this.id, name, x, z, taken, hidden and extensions.");
-                ui.monospace("this.x = this.x + dt\nthis.tint = {255, 180, 90}\ngame.move('Gate', x, y, z)\ngame.tint('Gate', 255, 80, 40)\nlocal orb = game.create('Spark', 'Orb', 2, 0, 3)\ngame.play('Chime')   game.stop('Meadow')\ngame.finish = true   print(game.score)");
-                ui.label("Create objects once per unique name. The Debug tab opens the console during play.");
-                ui.label("bloop calls update(dt, game) before movement each frame. dt is seconds. Locals outside the function persist during play.");
-                ui.monospace("game.dx, dz, sprint, space, interact (E), button\ngame.surface, score, total, objects");
-                ui.label("Set game.speed (0–8), x, z, lift or message. Look up objects by name. Give scripted objects unique names.");
-                ui.monospace("local gate = game.objects['Gate']\ngame.hidden[gate.id] = game.score > 0");
-                ui.label("Use these on events. Playtests keep progress only until Stop. Link levels saved in the same folder.");
-                ui.monospace("game.progress.key = true\ngame.checkpoint()    game.respawn()\ngame.transition('cave.mini.json')");
-            });
-            if let Some(msg) = &ed.diagnostic {
-                if msg.starts_with("Error") {
-                    ScrollArea::vertical().id_salt("error").max_height(150.).show(ui,|ui|debug::detail(ui,&ed.level,msg));
-                } else {ui.label(msg);}
-            }
-            ui.add_space(4.);
-            ScrollArea::both().auto_shrink([false,false]).show(ui, |ui| {
-                let source = match target {
-                    Some(i) => &mut ed.level.objects[i].script,
-                    None => &mut ed.level.script,
-                };
-                let edit = TextEdit::multiline(source).id_salt(("lua", target))
-                    .code_editor().font(FontId::monospace(font_size)).desired_rows(16).desired_width(f32::INFINITY)
-                    .hint_text("function update(dt, game)\n    -- Your mechanics here\nend")
-                    .char_limit(script::MAX_BYTES);
-                ui.horizontal_top(|ui| {
-                    ui.add_space(48.);
-                    let output = edit.show(ui);
-                    if output.response.changed() {
-                        ed.diagnostic = None;
-                    }
-                    let mut line = 1;
-                    let mut start = true;
-                    for row in &output.galley.rows {
-                        let top = output.galley_pos.y + row.pos.y;
-                        if top > ui.clip_rect().bottom() {break;}
-                        if start && top + row.size.y >= ui.clip_rect().top() {
-                            ui.painter().text(pos2(output.galley_pos.x - 12., top),
-                                Align2::RIGHT_TOP,line.to_string(),FontId::monospace(font_size),MUTED);
-                        }
-                        start = row.ends_with_newline;
-                        if start {line += 1;}
-                    }
-                });
-            });
-        });
 }
 
 fn game_ui(ui: &mut Ui, ed: &mut Editor) {
@@ -2470,51 +1418,6 @@ fn game_ui(ui: &mut Ui, ed: &mut Editor) {
         Color32::from_black_alpha(195),
     );
     p.galley(at, text, color);
-}
-
-#[cfg(test)]
-#[test]
-fn inspector_shows_only_relevant_controls() {
-    let ctx = Context::default();
-    style(&ctx);
-    let mut ed = Editor::new(Level::empty(), None);
-    for (kind, role) in [
-        (Kind::Traveler, Role::Player),
-        (Kind::Sign, Role::Scenery),
-        (Kind::Spark, Role::Pickup),
-        (Kind::Particles, Role::Scenery),
-    ] {
-        ed.add(kind);
-        let obj = ed.level.objects.last_mut().unwrap();
-        obj.settings.message = "Try this".into();
-        let frame = |ed: &mut Editor| {
-            ctx.run(
-                RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000., 1200.))),
-                    ..Default::default()
-                },
-                |ctx| {
-                    inspector(ctx, ed, &mut Panels::default());
-                },
-            )
-        };
-        frame(&mut ed);
-        let output = frame(&mut ed);
-        let has = |label: &str| {
-            output
-                .shapes
-                .iter()
-                .any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == label))
-        };
-        assert!(has("Tint") && has("Height ×"));
-        assert_eq!(has("Cast shadow"), kind != Kind::Particles);
-        assert_eq!(has("Effect speed"), kind == Kind::Particles);
-        assert_eq!(has("Walk speed"), role == Role::Player);
-        assert_eq!(has("Hit radius"), role == Role::Scenery);
-        assert_eq!(has("On E"), role == Role::Scenery);
-        assert_eq!(has("Hint radius"), role == Role::Scenery);
-        assert_eq!(has("Pickup radius"), role == Role::Pickup);
-    }
 }
 
 #[test]
@@ -2677,108 +1580,7 @@ fn toolbar_keeps_options_independent_of_sections() {
         assert_eq!(ed.brush, Some(Brush::Raise));
         click(&mut ed, "Select");
         assert!(ed.brush.is_none() && ed.grid && ed.snap);
-        click(&mut ed, "+");
+        click(&mut ed, &ZOOM_IN.to_string());
         assert!(ed.zoom > 1.);
     }
-}
-
-#[test]
-fn terrain_and_scenery_controls_work_in_the_inspector() {
-    let ctx = Context::default();
-    style(&ctx);
-    let mut ed = Editor::new(
-        Level {
-            terrain: Terrain::Meadow,
-            ..Level::empty()
-        },
-        None,
-    );
-    let frame = |ed: &mut Editor, events| {
-        ctx.run(
-            RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1250., 950.))),
-                events,
-                ..Default::default()
-            },
-            |ctx| {
-                shelf(ctx, ed, &mut Panels::default());
-                inspector(ctx, ed, &mut Panels::default());
-            },
-        )
-    };
-    let click = |ed: &mut Editor, label: &str| {
-        frame(ed, vec![]);
-        let output = frame(ed, vec![]);
-        let pos = output
-            .shapes
-            .iter()
-            .find_map(|s| match &s.shape {
-                Shape::Text(t) if t.galley.text() == label => {
-                    let rect = Rect::from_min_size(t.pos, t.galley.size());
-                    assert!(s.clip_rect.contains_rect(rect), "{label} is clipped");
-                    Some(rect.center())
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("missing {label}"));
-        // Move from the shelf before pressing, so the scroll area sees a stationary click.
-        frame(ed, vec![Event::PointerMoved(pos)]);
-        for pressed in [true, false] {
-            frame(
-                ed,
-                vec![
-                    Event::PointerMoved(pos),
-                    Event::PointerButton {
-                        pos,
-                        button: PointerButton::Primary,
-                        pressed,
-                        modifiers: Modifiers::NONE,
-                    },
-                ],
-            );
-        }
-    };
-    ed.brush = Some(Brush::Raise);
-    ed.terrain_size = MAX_SIZE;
-    // Terrain size lives on the Land page, the brushes on the first page.
-    click(&mut ed, "Land");
-    click(&mut ed, "Resize terrain");
-    assert_eq!(ed.level.field.size(), MAX_SIZE);
-    assert_eq!(ed.brush, Some(Brush::Raise));
-    assert_eq!(ed.level.terrain, Terrain::Meadow);
-    click(&mut ed, "Creek");
-    assert_eq!(ed.level.terrain, Terrain::Creek);
-    click(&mut ed, "Weather");
-    click(&mut ed, "Night");
-    assert_eq!(ed.level.light, Light::Night);
-    click(&mut ed, "Brushes");
-    for surface in [Surface::Dirt, Surface::Ice] {
-        click(&mut ed, &format!("{surface:?}"));
-        assert_eq!(ed.brush, Some(Brush::Paint(surface)));
-    }
-    click(&mut ed, "Land");
-    click(&mut ed, "Fit");
-    let span = ed.level.field.extent() * bevy::math::vec2(2., 1.2) * ed.density();
-    assert!(span.cmplt(ed.resolution().as_vec2()).all());
-    click(&mut ed, "Trees");
-    click(&mut ed, "Maple");
-    assert_eq!(ed.level.objects[0].kind, Kind::Tree(Species::Maple));
-    click(&mut ed, "Dead tree");
-    assert_eq!(ed.level.objects[0].kind, Kind::DeadTree(Species::Maple));
-    click(&mut ed, "Rocks");
-    click(&mut ed, "River rock");
-    assert_eq!(ed.level.objects[1].kind, Kind::RiverRock);
-    click(&mut ed, "Build");
-    click(&mut ed, "Wooden wall");
-    click(&mut ed, "Windows");
-    assert_eq!(ed.level.objects[2].kind, Kind::WindowWall);
-    click(&mut ed, "Doorway");
-    click(&mut ed, "Start open");
-    assert_eq!(ed.level.objects[2].kind, Kind::Door);
-    assert!(ed.level.objects[2].build.open);
-    click(&mut ed, "Wooden roof");
-    assert_eq!(ed.level.objects[3].position[1], 2.5);
-    click(&mut ed, "Campfire");
-    click(&mut ed, "Lit");
-    assert!(!ed.level.objects[4].build.lit);
 }
