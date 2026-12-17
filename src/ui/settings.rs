@@ -259,12 +259,7 @@ impl Settings {
                             "Compact spacing",
                             "Smaller gaps between rows and buttons, to fit more on a small screen",
                         );
-                        switch(
-                            ui,
-                            &mut draft.status_bar,
-                            "Status bar",
-                            "The strip along the bottom with tips and messages",
-                        );
+                        switch(ui, &mut draft.status_bar, "Status bar", "");
                         ui.add_enabled_ui(draft.status_bar, |ui| {
                             switch(
                                 ui,
@@ -276,12 +271,7 @@ impl Settings {
                     });
                     let ui = &mut columns[1];
                     Section::new(SPARKLES, "Motion and sound").show(ui, |ui| {
-                        switch(
-                            ui,
-                            &mut draft.sound_effects,
-                            "Sound effects",
-                            "A soft bloop when you add an object",
-                        );
+                        switch(ui, &mut draft.sound_effects, "Sound effects", "");
                         switch(
                             ui,
                             &mut draft.reduce_motion,

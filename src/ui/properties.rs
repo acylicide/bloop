@@ -623,81 +623,62 @@ fn transform(ui: &mut Ui, obj: &mut Object) -> Rect {
         "Move it to the middle and reset rotation, size and height"
     };
     let card = Section::new(MOVE, "Transform")
-        .help("Where it stands, which way it faces and how big it is.")
         .action(RESET, tip)
         .show(ui, |ui| {
-            field_stack(
-                ui,
-                "Position",
-                "Where it stands, in grid squares from the middle of the land. X moves it left and right, Z forward and back, and Y lifts it above the ground. You can also drag it in the scene.",
-                |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.;
-                        let width = (ui.available_width() - 12.) / 3.;
-                        for ((axis, tip), value) in [
-                            ("X", "Left and right"),
-                            ("Y", "Up and down, above the ground"),
-                            ("Z", "Forward and back"),
-                        ]
-                        .into_iter()
-                        .zip(&mut obj.position)
-                        {
-                            value_box(
-                                ui,
-                                vec2(width, BOX),
-                                DragValue::new(value)
-                                    .speed(0.05)
-                                    .range(-1000.0..=1000.)
-                                    .prefix(format!("{axis}  "))
-                                    .fixed_decimals(2),
-                            )
-                            .on_hover_text(tip);
-                        }
-                    });
-                },
-            );
-            let rotation = field_row(
-                ui,
-                "Rotation",
-                "Which way it faces, in degrees. You can also drag the gold ring around it in the scene.",
-                |ui| {
-                    // Named, so it isn't mistaken for the Reset arrow of the section.
-                    right(ui, |ui| {
-                        ui.spacing_mut().item_spacing.x = 4.;
-                        if quiet_button(ui, ROTATE_CW, "90°")
-                            .on_hover_text("Turn it a quarter turn")
-                            .clicked()
-                        {
-                            obj.yaw = (obj.yaw + 90.).rem_euclid(360.);
-                        }
+            field_stack(ui, "Position", "", |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.;
+                    let width = (ui.available_width() - 12.) / 3.;
+                    for ((axis, tip), value) in [
+                        ("X", "Left and right"),
+                        ("Y", "Up and down, above the ground"),
+                        ("Z", "Forward and back"),
+                    ]
+                    .into_iter()
+                    .zip(&mut obj.position)
+                    {
                         value_box(
                             ui,
-                            vec2(ui.available_width(), BOX),
-                            DragValue::new(&mut obj.yaw)
-                                .speed(1.)
-                                .range(-360.0..=360.)
-                                .clamp_existing_to_range(false)
-                                .min_decimals(0)
-                                .max_decimals(2)
-                                .suffix("°"),
-                        );
-                    });
-                },
-            )
+                            vec2(width, BOX),
+                            DragValue::new(value)
+                                .speed(0.05)
+                                .range(-1000.0..=1000.)
+                                .prefix(format!("{axis}  "))
+                                .fixed_decimals(2),
+                        )
+                        .on_hover_text(tip);
+                    }
+                });
+            });
+            let rotation = field_row(ui, "Rotation", "", |ui| {
+                // Named, so it isn't mistaken for the Reset arrow of the section.
+                right(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.;
+                    if quiet_button(ui, ROTATE_CW, "90°")
+                        .on_hover_text("Turn it a quarter turn")
+                        .clicked()
+                    {
+                        obj.yaw = (obj.yaw + 90.).rem_euclid(360.);
+                    }
+                    value_box(
+                        ui,
+                        vec2(ui.available_width(), BOX),
+                        DragValue::new(&mut obj.yaw)
+                            .speed(1.)
+                            .range(-360.0..=360.)
+                            .clamp_existing_to_range(false)
+                            .min_decimals(0)
+                            .max_decimals(2)
+                            .suffix("°"),
+                    );
+                });
+            })
             .response;
-            let size = number_row(
-                ui,
-                "Size",
-                "How big it is. 1× is its usual size. Size also grows its hit and pickup rings. You can also drag the red or blue cube in the scene.",
-                &mut obj.scale,
-                0.05..=10.,
-                0.02,
-                "×",
-            );
+            let size = number_row(ui, "Size", "", &mut obj.scale, 0.05..=10., 0.02, "×");
             let height = number_row(
                 ui,
                 "Height",
-                "Stretches it taller or shorter without changing its width or hit radius. You can also drag the green cube in the scene.",
+                "",
                 &mut obj.settings.height,
                 0.1..=5.,
                 0.02,
@@ -893,14 +874,7 @@ fn build_options(ui: &mut Ui, obj: &mut Object) {
         Kind::Wall | Kind::WindowWall | Kind::Door => {
             if obj.extensions == 0 {
                 let mut door = obj.kind == Kind::Door;
-                if switch(
-                    ui,
-                    &mut door,
-                    "Doorway",
-                    "Puts a door in the middle of the wall.",
-                )
-                .changed()
-                {
+                if switch(ui, &mut door, "Doorway", "").changed() {
                     let next = if door { Kind::Door } else { Kind::Wall };
                     if obj.name == obj.kind.label() {
                         obj.name = next.label().into();
@@ -918,7 +892,7 @@ fn build_options(ui: &mut Ui, obj: &mut Object) {
                 return;
             }
             let mut windows = obj.kind == Kind::WindowWall;
-            if switch(ui, &mut windows, "Windows", "Adds windows to the wall.").changed() {
+            if switch(ui, &mut windows, "Windows", "").changed() {
                 let next = if windows {
                     Kind::WindowWall
                 } else {
@@ -969,23 +943,13 @@ fn build_options(ui: &mut Ui, obj: &mut Object) {
             switch(ui, &mut b.right, "Right arm", "");
         }
         Kind::Table => {
-            switch(
-                ui,
-                &mut b.dressed,
-                "Table setting",
-                "Lays out bread, fruit, a jug and candles.",
-            );
+            switch(ui, &mut b.dressed, "Table setting", "");
             if b.dressed {
-                switch(ui, &mut b.lit, "Candles lit", "Lights the candles.");
+                switch(ui, &mut b.lit, "Candles lit", "");
             }
         }
         Kind::MarketStall => {
-            switch(
-                ui,
-                &mut b.dressed,
-                "Produce",
-                "Fills the stall with fruit and vegetables.",
-            );
+            switch(ui, &mut b.dressed, "Produce", "");
         }
         Kind::Crops if b.crop != Crop::Wheat => {
             let edges = "Turn off the board edging where two beds meet.";
@@ -1008,26 +972,13 @@ fn appearance(ui: &mut Ui, obj: &mut Object) {
         "Reset the tint and shadow"
     };
     let card = Section::new(SWATCHES, "Appearance")
-        .help("How it looks. None of these change how it plays.")
         .action(RESET, tip)
         .show(ui, |ui| {
             let settings = &mut obj.settings;
-            field_row(
-                ui,
-                "Tint",
-                "Tints the original colors. White keeps them unchanged.",
-                |ui| color_field(ui, &mut settings.tint, ""),
-            );
+            field_row(ui, "Tint", "", |ui| color_field(ui, &mut settings.tint, ""));
             if let Kind::Tree(species) | Kind::DeadTree(species) = obj.kind {
                 let mut dead = matches!(obj.kind, Kind::DeadTree(_));
-                if switch(
-                    ui,
-                    &mut dead,
-                    "Dead tree",
-                    "Keeps the branches and removes all the leaves.",
-                )
-                .changed()
-                {
+                if switch(ui, &mut dead, "Dead tree", "").changed() {
                     let kind = if dead {
                         Kind::DeadTree(species)
                     } else {
@@ -1060,12 +1011,7 @@ fn appearance(ui: &mut Ui, obj: &mut Object) {
                         .suffix("%"),
                 );
             } else {
-                switch(
-                    ui,
-                    &mut settings.cast_shadow,
-                    "Cast shadow",
-                    "Draws its shadow on the ground. Turn it off for things that float or glow.",
-                );
+                switch(ui, &mut settings.cast_shadow, "Cast shadow", "");
             }
             if lamp {
                 let help = if obj.kind == Kind::Campfire {
@@ -1076,12 +1022,7 @@ fn appearance(ui: &mut Ui, obj: &mut Object) {
                 switch(ui, &mut obj.build.lit, "Lit", help);
             }
             if obj.kind == Kind::Cart {
-                switch(
-                    ui,
-                    &mut obj.build.dressed,
-                    "Cargo",
-                    "Loads the cart with goods.",
-                );
+                switch(ui, &mut obj.build.dressed, "Cargo", "");
             }
         });
     if card.clicked(RESET) {
@@ -1548,7 +1489,6 @@ fn selection_page(ui: &mut Ui, ed: &mut Editor) {
 /// The page with nothing selected: the level's name and pixel size. Returns a page to open.
 fn level_page(ui: &mut Ui, ed: &mut Editor) -> Option<Page> {
     Section::new(GLOBE, "Level")
-        .help("Settings for the whole level.")
         .show(ui, |ui| {
             field_stack(
                 ui,
@@ -1822,7 +1762,7 @@ fn weather(ui: &mut Ui, ed: &mut Editor) {
                 "Soft beams of sunlight through the air.",
                 &mut level.beams,
             );
-            amount(ui, FOG, "Fog", "A mist over the land.", &mut level.fog);
+            amount(ui, FOG, "Fog", "", &mut level.fog);
             amount(
                 ui,
                 HAZE,
@@ -1835,7 +1775,7 @@ fn weather(ui: &mut Ui, ed: &mut Editor) {
     Section::new(RAIN, "Rain, snow and wind")
         .help("What falls from the sky and how windy it is. 0% turns it off.")
         .show(ui, |ui| {
-            amount(ui, RAIN, "Rain", "How hard it rains.", &mut level.rain);
+            amount(ui, RAIN, "Rain", "", &mut level.rain);
             amount(
                 ui,
                 SNOWFLAKE,
@@ -1843,13 +1783,7 @@ fn weather(ui: &mut Ui, ed: &mut Editor) {
                 "How much snow falls. Snowflakes also dust the tops of things.",
                 &mut level.snowfall,
             );
-            amount(
-                ui,
-                WIND,
-                "Wind",
-                "Blows rain, snowflakes and mist sideways.",
-                &mut level.wind,
-            );
+            amount(ui, WIND, "Wind", "", &mut level.wind);
             amount(
                 ui,
                 LIGHTNING,
@@ -1867,7 +1801,6 @@ fn weather(ui: &mut Ui, ed: &mut Editor) {
         });
     gap(ui);
     Section::new(BUG, "Fireflies")
-        .help("Little glowing bugs that drift around the level.")
         .switch(&mut level.fireflies)
         .show(ui, |ui| {
             slider_row(ui, "Amount", &mut level.firefly_amount, 0..=200, 1., 0, "%")
@@ -2002,9 +1935,7 @@ pub(super) fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
 
 /// The ground and its size.
 fn land_page(ui: &mut Ui, ed: &mut Editor) {
-    Section::new(MOUNTAIN, "Ground")
-        .help("The kind of land the level is built on. You can still paint and sculpt it.")
-        .show(ui, |ui| terrain_choice(ui, &mut ed.level.terrain));
+    Section::new(MOUNTAIN, "Ground").show(ui, |ui| terrain_choice(ui, &mut ed.level.terrain));
     gap(ui);
     let current = ed.level.field.size();
     let now = format!(
@@ -2123,7 +2054,7 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
             slider_stack(
                 ui,
                 "Brush size",
-                "How far each stroke reaches from the pointer, in grid squares.",
+                "",
                 SliderField::new(&mut ed.radius, 0.2..=4.)
                     .decimals(2)
                     .speed(0.025),
@@ -2132,7 +2063,7 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
                 slider_stack(
                     ui,
                     "Height per stroke",
-                    "How much each stroke raises or lowers the ground.",
+                    "",
                     SliderField::new(&mut ed.strength, 0.05..=1.)
                         .decimals(2)
                         .speed(0.01),

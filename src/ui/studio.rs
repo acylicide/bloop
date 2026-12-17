@@ -600,18 +600,13 @@ fn inspector(ui: &mut Ui, d: &mut Designer, screen: &mut Screen) {
             field_row(ui, "Text color", "", |ui| {
                 color_field(ui, &mut l.ink, "The color of the words.")
             });
-            field_stack(
-                ui,
-                "Text size",
-                "How big the letters are. They grow and shrink with the game window.",
-                |ui| {
-                    ui.add(
-                        SliderField::new(&mut l.font, 10. ..=120.)
-                            .decimals(0)
-                            .label("Text size"),
-                    )
-                },
-            );
+            field_stack(ui, "Text size", "", |ui| {
+                ui.add(
+                    SliderField::new(&mut l.font, 10. ..=120.)
+                        .decimals(0)
+                        .label("Text size"),
+                )
+            });
             if kind == Element::Button {
                 fill_fields(ui, l, "Button color");
             }
@@ -625,21 +620,11 @@ fn inspector(ui: &mut Ui, d: &mut Designer, screen: &mut Screen) {
              Tip: drag a layer in the preview to move it, or drag a corner to resize it.",
         )
         .show(ui, |ui| {
-            field_stack(
-                ui,
-                "Position",
-                "Where the middle of the layer is: X from the left edge, Y from the top.",
-                |ui| pair(ui, &mut l.center, ["X", "Y"], 0.),
-            );
-            field_stack(ui, "Size", "The layer's width and height.", |ui| {
-                pair(ui, &mut l.size, ["W", "H"], 3.)
+            field_stack(ui, "Position", "", |ui| {
+                pair(ui, &mut l.center, ["X", "Y"], 0.)
             });
-            field_stack(
-                ui,
-                "Line up",
-                "Moves the layer to an edge or to the middle of the screen.",
-                |ui| line_up(ui, l),
-            );
+            field_stack(ui, "Size", "", |ui| pair(ui, &mut l.size, ["W", "H"], 3.));
+            field_stack(ui, "Line up", "", |ui| line_up(ui, l));
         });
     if let Some(edit) = edit {
         apply(screen, d, edit);
@@ -725,12 +710,9 @@ fn fill_fields(ui: &mut Ui, l: &mut Layer, label: &str) {
     field_row(ui, label, "", |ui| {
         color_field(ui, &mut l.fill, "The color that fills the box.")
     });
-    field_stack(
-        ui,
-        "Opacity",
-        "100% is solid. Lower values let the game show through.",
-        |ui| percent_slider(ui, &mut l.opacity, "Opacity"),
-    );
+    field_stack(ui, "Opacity", "", |ui| {
+        percent_slider(ui, &mut l.opacity, "Opacity")
+    });
 }
 
 /// The click actions this screen allows, as a column of choices, and what the chosen one does.
