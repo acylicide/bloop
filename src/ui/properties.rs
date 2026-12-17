@@ -3,8 +3,9 @@ use super::*;
 use crate::camp::{Crop, Fence, Roof};
 use std::{ops::RangeInclusive, path::PathBuf};
 
-/// Narrowest Properties can be dragged, so every choice keeps its icon and name.
-pub(super) const PROPERTIES_MIN: f32 = 280.;
+/// Narrowest Properties can be dragged, so every choice keeps its icon and name and names such
+/// as "Bay width" keep their help icon on the same line.
+pub(super) const PROPERTIES_MIN: f32 = 300.;
 
 // The rings drawn around the selected object in the scene, in the colors of `viewport.rs`.
 const HIT_RING: Color32 = Color32::from_rgb(255, 139, 102);
@@ -600,6 +601,20 @@ fn extra_sections_help(kind: Kind) -> Option<&'static str> {
     }
 }
 
+/// How many sections are added along the length, as − [number] + under the name.
+fn extra_sections(ui: &mut Ui, extensions: &mut u8, help: &str) {
+    field_stack(ui, "Extra sections", help, |ui| {
+        stepper(
+            ui,
+            extensions,
+            0..=12,
+            ui.available_width(),
+            ("One section fewer", "One section more"),
+            "Click to type a number from 0 to 12, or drag sideways",
+        )
+    });
+}
+
 /// Position, rotation and size. Returns the area of rotation, size and height for the tour.
 fn transform(ui: &mut Ui, obj: &mut Object) -> Rect {
     let extra = extra_sections_help(obj.kind);
@@ -647,21 +662,27 @@ fn transform(ui: &mut Ui, obj: &mut Object) -> Rect {
                 "Rotation",
                 "Which way it faces, in degrees. You can also drag the gold ring around it in the scene.",
                 |ui| {
-                    let width = ui.available_width() - 28. - ui.spacing().item_spacing.x;
-                    value_box(
-                        ui,
-                        vec2(width, BOX),
-                        DragValue::new(&mut obj.yaw)
-                            .speed(1.)
-                            .range(-360.0..=360.)
-                            .clamp_existing_to_range(false)
-                            .min_decimals(0)
-                            .max_decimals(2)
-                            .suffix("°"),
-                    );
-                    if icon_action(ui, ROTATE_CW, "Turn 90°").clicked() {
-                        obj.yaw = (obj.yaw + 90.).rem_euclid(360.);
-                    }
+                    // Named, so it isn't mistaken for the Reset arrow of the section.
+                    right(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.;
+                        if quiet_button(ui, ROTATE_CW, "90°")
+                            .on_hover_text("Turn it a quarter turn")
+                            .clicked()
+                        {
+                            obj.yaw = (obj.yaw + 90.).rem_euclid(360.);
+                        }
+                        value_box(
+                            ui,
+                            vec2(ui.available_width(), BOX),
+                            DragValue::new(&mut obj.yaw)
+                                .speed(1.)
+                                .range(-360.0..=360.)
+                                .clamp_existing_to_range(false)
+                                .min_decimals(0)
+                                .max_decimals(2)
+                                .suffix("°"),
+                        );
+                    });
                 },
             )
             .response;
@@ -684,16 +705,7 @@ fn transform(ui: &mut Ui, obj: &mut Object) -> Rect {
                 "×",
             );
             if let Some(help) = extra {
-                field_row(ui, "Extra sections", help, |ui| {
-                    stepper(
-                        ui,
-                        &mut obj.extensions,
-                        0..=12,
-                        ui.available_width(),
-                        ("One section fewer", "One section more"),
-                        "Click to type a number from 0 to 12, or drag sideways",
-                    )
-                });
+                extra_sections(ui, &mut obj.extensions, help);
             }
             rotation.rect.union(size.rect).union(height.rect)
         });
@@ -815,55 +827,63 @@ fn build_style(ui: &mut Ui, obj: &mut Object) {
 
 /// Exact sizes, in grid squares, so pieces can be matched to each other.
 fn build_sizes(ui: &mut Ui, obj: &mut Object) {
-    number(ui, "Bay width", &mut obj.build.width, 1.5..=4., 0.05).on_hover_text(
-        "The distance between two posts. Give a window box the same bay width as its wall.",
+    number_row(
+        ui,
+        "Bay width",
+        "The distance between two posts, in grid squares. Give a window box the same bay width as its wall.",
+        &mut obj.build.width,
+        1.5..=4.,
+        0.05,
+        "",
     );
     if obj.kind.modular() {
-        ui.horizontal(|ui| {
-            ui.set_min_height(BOX);
-            ui.colored_label(MUTED, "Extra sections");
-            right(ui, |ui| {
-                ui.allocate_ui_with_layout(
-                    vec2(110., BOX),
-                    Layout::left_to_right(Align::Center),
-                    |ui| {
-                        stepper(
-                            ui,
-                            &mut obj.extensions,
-                            0..=12,
-                            110.,
-                            ("One section fewer", "One section more"),
-                            "Repeats the bay along its length, up to 12 more times",
-                        )
-                    },
-                );
-            });
-        });
+        extra_sections(
+            ui,
+            &mut obj.extensions,
+            "Repeats the bay along its length, up to 12 more times.",
+        );
     }
     let b = &mut obj.build;
     let roof = obj.kind == Kind::Roof;
     if roof || obj.kind == Kind::Crops {
-        number(ui, "Depth", &mut b.depth, 1.0..=12., 0.05)
-            .on_hover_text("How far it reaches back, in grid squares.");
+        number_row(
+            ui,
+            "Depth",
+            if roof {
+                "How far the roof reaches back, in grid squares. Match it to the walls underneath."
+            } else {
+                "How far the bed reaches back, in grid squares."
+            },
+            &mut b.depth,
+            1.0..=12.,
+            0.05,
+            "",
+        );
     }
     if roof {
-        number(ui, "Overhang", &mut b.overhang, 0.0..=0.6, 0.01)
-            .on_hover_text("How far the roof sticks out past the walls.");
+        slider_stack(
+            ui,
+            "Overhang",
+            "How far the roof sticks out past the walls, in grid squares.",
+            SliderField::new(&mut b.overhang, 0.0..=0.6)
+                .decimals(2)
+                .speed(0.01),
+        );
         if b.roof != Roof::Flat {
-            number(ui, "Rise", &mut b.rise, 0.25..=4., 0.05)
-                .on_hover_text("How tall the roof is, from the eaves to the top.");
+            slider_stack(
+                ui,
+                "Rise",
+                "How tall the roof is from the eaves to the top, in grid squares.",
+                SliderField::new(&mut b.rise, 0.25..=4.)
+                    .decimals(2)
+                    .speed(0.05),
+            );
         }
     }
     let length = 2. * obj.half_span() * obj.scale;
     caption(
         ui,
-        &if roof {
-            format!(
-                "{length:.2} long from end to end. Depth is how far it reaches back, overhang how far it sticks out past the walls and rise how tall it is."
-            )
-        } else {
-            format!("{length:.2} long from end to end, after size and extra sections.")
-        },
+        &format!("{length:.2} grid squares long from end to end, after size and extra sections."),
     );
 }
 
@@ -1120,21 +1140,14 @@ fn gameplay(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
         let settings = &mut obj.settings;
         match obj.role {
             Role::Player => {
-                slider_stack(
+                // Exact numbers, so speeds can be matched from level to level.
+                number(ui, "Walk speed", &mut settings.walk_speed, 0.1..=20., 0.05)
+                    .on_hover_text("Grid squares per second, walking with WASD or the arrow keys");
+                number(ui, "Sprint speed", &mut settings.sprint_speed, 0.1..=20., 0.05)
+                    .on_hover_text("Grid squares per second while holding Shift");
+                caption(
                     ui,
-                    "Walk speed",
-                    "Grid squares per second while walking with WASD or the arrow keys.",
-                    SliderField::new(&mut settings.walk_speed, 0.1..=20.)
-                        .decimals(2)
-                        .speed(0.05),
-                );
-                slider_stack(
-                    ui,
-                    "Sprint speed",
-                    "Grid squares per second while holding Shift.",
-                    SliderField::new(&mut settings.sprint_speed, 0.1..=20.)
-                        .decimals(2)
-                        .speed(0.05),
+                    "Grid squares per second, walking with WASD or the arrow keys and sprinting with Shift held.",
                 );
                 switch(
                     ui,
@@ -1253,27 +1266,32 @@ fn nearby(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
                         "on_e",
                         &mut settings.interaction,
                         &[
-                            (
-                                Interaction::None,
-                                BAN,
-                                "Nothing",
-                                if door {
-                                    "E opens and closes the door."
-                                } else {
-                                    "E does nothing here. A message still shows."
-                                },
-                            ),
+                            if door {
+                                (
+                                    Interaction::None,
+                                    DOOR,
+                                    "Open and close",
+                                    "E opens and closes the door from close by.",
+                                )
+                            } else {
+                                (
+                                    Interaction::None,
+                                    BAN,
+                                    "Nothing",
+                                    "E does nothing. Handy for signs that only show a message.",
+                                )
+                            },
                             (
                                 Interaction::Checkpoint,
                                 FLAG,
                                 "Save checkpoint",
-                                "Saves the game here. Pressing R (Retry) later brings the player back to this spot.",
+                                "Saves progress here. R (Retry) brings the player back to this spot.",
                             ),
                             (
                                 Interaction::Exit,
-                                DOOR,
+                                LOG_OUT,
                                 "Go to another level",
-                                "Opens another level from the same folder, such as the next area.",
+                                "Opens another level from this folder, such as the next area.",
                             ),
                         ],
                     )
@@ -1315,7 +1333,7 @@ fn nearby(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
             } else {
                 caption(
                     ui,
-                    "Write a message or pick an action for E to choose how close the player must be.",
+                    "Add a message or an action for E, then choose how close the player must come.",
                 );
             }
         });
