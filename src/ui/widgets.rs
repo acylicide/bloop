@@ -4,10 +4,10 @@
 //!
 //! The colors live at the top of `src/ui.rs`. Keep to them, so every panel feels like one app.
 //!
-//! - The look is near-black with hairline edges: depth comes from `LINE`, not from gray fills.
+//! - The look is near-black with borderless cards; `LINE` edges are for buttons and boxes only.
 //! - `PANEL` is the panel and window background, `BAR` the top and status bars.
-//! - `SURFACE` fills the cards that [`Section`] draws, barely lighter than the panel, with a
-//!   `LINE` edge.
+//! - `SURFACE` fills the cards that [`Section`] draws, a step lighter than the panel, with no
+//!   edge.
 //! - `FIELD` is the inside of anything you type into or pick from: text, number and value
 //!   boxes, dropdowns and the track behind [`segments`].
 //! - `CONTROL`, `HOVER` and `ACTIVE` are buttons at rest, under the pointer and pressed.
@@ -1099,7 +1099,6 @@ impl<'a> Section<'a> {
         let mut action = None;
         let frame = Frame::new()
             .fill(SURFACE)
-            .stroke(Stroke::new(1_f32, LINE))
             .corner_radius(14)
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {

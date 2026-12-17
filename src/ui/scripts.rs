@@ -895,9 +895,6 @@ fn editor(ui: &mut Ui, ed: &mut Editor, view: &mut View, target: Option<usize>, 
     if focused {
         ui.painter()
             .rect_stroke(rect, 12, Stroke::new(1.5_f32, ACCENT), StrokeKind::Inside);
-    } else {
-        ui.painter()
-            .rect_stroke(rect, 12, Stroke::new(1_f32, CONTROL), StrokeKind::Inside);
     }
     footer(ui, source(ed, target), cursor);
 }

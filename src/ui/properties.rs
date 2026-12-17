@@ -8,9 +8,6 @@ use std::{ops::RangeInclusive, path::PathBuf};
 pub(super) const PROPERTIES_MIN: f32 = 300.;
 
 // The rings drawn around the selected object in the scene, in the colors of `viewport.rs`.
-const HIT_RING: Color32 = Color32::from_rgb(255, 139, 102);
-const HINT_RING: Color32 = Color32::from_rgb(109, 207, 255);
-const PICKUP_RING: Color32 = Color32::from_rgb(255, 222, 103);
 
 /// The space between two sections.
 fn gap(ui: &mut Ui) {
@@ -57,38 +54,26 @@ fn icon_stack<R>(
 }
 
 /// A small ring with a dot in its middle, like the rings around the selected object.
-fn ring(p: &Painter, center: Pos2, color: Color32) {
-    p.circle_stroke(center, 6.5, Stroke::new(2_f32, color));
-    p.circle_filled(center, 2., color);
-}
-
-/// A distance around the object that the scene shows as a ring of `color`: the name beside a
-/// ring of that color, a slider, and a line saying what the distance does.
-#[allow(clippy::too_many_arguments)]
+/// A distance around the object that the scene shows as a colored ring: the name, a slider,
+/// and an info icon saying what the distance does.
 fn ring_field(
     ui: &mut Ui,
     label: &str,
     help: &str,
-    color: Color32,
     value: &mut f32,
     range: RangeInclusive<f32>,
     about: &str,
 ) -> Response {
     let help = format!("{about}\n\n{help}");
-    marked_stack(
-        ui,
-        |p, c| ring(p, c, color),
-        label,
-        &help,
-        |ui| {
-            ui.add(
-                SliderField::new(value, range)
-                    .decimals(2)
-                    .speed(0.02)
-                    .label(label),
-            )
-        },
-    )
+    field_stack(ui, label, &help, |ui| {
+        ui.add(
+            SliderField::new(value, range)
+                .decimals(2)
+                .speed(0.02)
+                .label(label),
+        )
+    })
+    .inner
 }
 
 /// A slider under its name, filling the width.
@@ -1109,7 +1094,6 @@ fn gameplay(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
                         ui,
                         "Hit radius",
                         "Measured in grid squares from the object. Size grows it too. The ring also leaves a little room for the player.",
-                        HIT_RING,
                         &mut obj.radius,
                         0.0..=10.,
                         "How close the player can walk before bumping into it. 0 lets them walk through. The orange ring shows it.",
@@ -1121,7 +1105,6 @@ fn gameplay(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
                     ui,
                     "Pickup radius",
                     "Measured in grid squares from the object. Size grows it too.",
-                    PICKUP_RING,
                     &mut settings.pickup_radius,
                     0.1..=10.,
                     "How close the player must walk to collect it. The gold ring shows it.",
@@ -1246,7 +1229,6 @@ fn nearby(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
                     ui,
                     "Hint radius",
                     "Measured in grid squares from the object. Unlike the hit radius, Size doesn't change it.",
-                    HINT_RING,
                     &mut settings.message_radius,
                     0.1..=10.,
                     "How close the player must be to see the message and use E. The blue ring shows it.",
@@ -1479,7 +1461,7 @@ fn selection_page(ui: &mut Ui, ed: &mut Editor) {
 }
 
 /// The page with nothing selected: the level's name and pixel size. Returns a page to open.
-fn level_page(ui: &mut Ui, ed: &mut Editor) -> Option<Page> {
+fn level_page(ui: &mut Ui, ed: &mut Editor) {
     Section::new(GLOBE, "Level")
         .show(ui, |ui| {
             field_stack(
@@ -1520,23 +1502,6 @@ fn level_page(ui: &mut Ui, ed: &mut Editor) -> Option<Page> {
                 },
             );
         });
-    gap(ui);
-    let mut go = None;
-    if link_card(ui, MOUNTAIN, "Land", "The ground and how big it is.").clicked() {
-        go = Some(Page::Land);
-    }
-    ui.add_space(6.);
-    if link_card(
-        ui,
-        WEATHER,
-        "Weather",
-        "Time of day, rain, snow, fog and fireflies.",
-    )
-    .clicked()
-    {
-        go = Some(Page::Weather);
-    }
-    go
 }
 
 pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> Rect {
@@ -1585,7 +1550,6 @@ pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> 
             ));
             let page = pages(ui, main, context);
             ui.add_space(8.);
-            let mut go = None;
             ScrollArea::vertical()
                 .id_salt(("props", ed.selected.only(), page))
                 .auto_shrink([false, false])
@@ -1601,15 +1565,12 @@ pub(super) fn inspector(ctx: &Context, ed: &mut Editor, panels: &mut Panels) -> 
                             } else if let Some(i) = ed.selected.only() {
                                 highlight = object_page(ui, ed, i);
                             } else {
-                                go = level_page(ui, ed);
+                                level_page(ui, ed);
                             }
                         }
                     }
                     ui.add_space(8.);
                 });
-            if let Some(page) = go {
-                ui.data_mut(|d| d.insert_temp(Id::new("properties_page"), (page, context)));
-            }
         });
     highlight
 }

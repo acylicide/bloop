@@ -181,15 +181,10 @@ impl Welcome {
             text.width(),
         );
         p.galley(pos2(text.left(), picture.bottom() + 44.), body, MUTED);
-        p.rect_stroke(
-            r,
-            18,
-            Stroke::new(
-                if hover { 2_f32 } else { 1. },
-                if hover { WHITE } else { CONTROL },
-            ),
-            StrokeKind::Inside,
-        );
+        // No edge at rest, like every other card; a white ring shows which one is under the pointer.
+        if hover {
+            p.rect_stroke(r, 18, Stroke::new(2_f32, WHITE), StrokeKind::Inside);
+        }
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, card.title));
         response.on_hover_cursor(CursorIcon::PointingHand).clicked()
     }

@@ -223,58 +223,51 @@ impl Tour {
             .fixed_pos(pos2(x, bottom))
             .order(Order::Middle)
             .show(ctx, |ui| {
-                bar(BAR, 16, 13)
-                    .corner_radius(14)
-                    .stroke(Stroke::new(1., ACTIVE))
-                    .show(ui, |ui| {
-                        ui.set_width(316.);
-                        ui.horizontal(|ui| {
-                            ui.colored_label(
-                                WHITE,
-                                format!("Quick tour   {} / {}", index + 1, STEPS.len()),
-                            );
-                            right(ui, |ui| {
-                                for i in (0..STEPS.len()).rev() {
-                                    let (r, _) =
-                                        ui.allocate_exact_size(vec2(16., 4.), Sense::hover());
-                                    ui.painter().rect_filled(
-                                        r,
-                                        2,
-                                        if i <= index { WHITE } else { CONTROL },
-                                    );
-                                }
-                            });
-                        });
-                        ui.heading(heading);
-                        ui.colored_label(MUTED, body);
-                        ui.add_space(3.);
-                        ui.horizontal(|ui| {
-                            if link(ui, "Skip onboarding").clicked() {
-                                self.finish();
-                            }
-                            if !playing {
-                                right(ui, |ui| {
-                                    let next = STEPS.get(index + 1);
-                                    let label = if next.is_some() { "Next" } else { "Finish" };
-                                    if ui
-                                        .add(
-                                            Button::new(RichText::new(label).color(FIELD))
-                                                .fill(WHITE),
-                                        )
-                                        .clicked()
-                                    {
-                                        match next {
-                                            Some(&next) => self.step = Some(next),
-                                            None => self.finish(),
-                                        }
-                                    }
-                                    if index > 0 && ui.button("Back").clicked() {
-                                        self.step = Some(STEPS[index - 1]);
-                                    }
-                                });
+                bar(BAR, 16, 13).corner_radius(14).show(ui, |ui| {
+                    ui.set_width(316.);
+                    ui.horizontal(|ui| {
+                        ui.colored_label(
+                            WHITE,
+                            format!("Quick tour   {} / {}", index + 1, STEPS.len()),
+                        );
+                        right(ui, |ui| {
+                            for i in (0..STEPS.len()).rev() {
+                                let (r, _) = ui.allocate_exact_size(vec2(16., 4.), Sense::hover());
+                                ui.painter().rect_filled(
+                                    r,
+                                    2,
+                                    if i <= index { WHITE } else { CONTROL },
+                                );
                             }
                         });
                     });
+                    ui.heading(heading);
+                    ui.colored_label(MUTED, body);
+                    ui.add_space(3.);
+                    ui.horizontal(|ui| {
+                        if link(ui, "Skip onboarding").clicked() {
+                            self.finish();
+                        }
+                        if !playing {
+                            right(ui, |ui| {
+                                let next = STEPS.get(index + 1);
+                                let label = if next.is_some() { "Next" } else { "Finish" };
+                                if ui
+                                    .add(Button::new(RichText::new(label).color(FIELD)).fill(WHITE))
+                                    .clicked()
+                                {
+                                    match next {
+                                        Some(&next) => self.step = Some(next),
+                                        None => self.finish(),
+                                    }
+                                }
+                                if index > 0 && ui.button("Back").clicked() {
+                                    self.step = Some(STEPS[index - 1]);
+                                }
+                            });
+                        }
+                    });
+                });
             });
         // The Traveler hosts the tour, standing on top of the card.
         let card = response.response.rect;
