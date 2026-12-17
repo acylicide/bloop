@@ -1408,7 +1408,9 @@ fn object_page(ui: &mut Ui, ed: &mut Editor, i: usize) -> Rect {
     let was_player = obj.role == Role::Player;
     name_row(ui, obj, rename);
     ui.add_space(8.);
+    let size = obj.scale;
     let highlight = transform(ui, obj);
+    let resized = (size, obj.scale);
     let mut split = false;
     if obj.kind.building() {
         gap(ui);
@@ -1422,9 +1424,11 @@ fn object_page(ui: &mut Ui, ed: &mut Editor, i: usize) -> Rect {
     let script = script_card(ui, obj).clicked();
     obj.position[0] = obj.position[0].clamp(-limit.x, limit.x);
     obj.position[2] = obj.position[2].clamp(-limit.y, limit.y);
+    let became_player = !was_player && obj.role == Role::Player;
+    ed.resized(resized.0, resized.1);
     if split {
         ed.split_bays(i);
-    } else if !was_player && obj.role == Role::Player {
+    } else if became_player {
         ed.make_player(i);
     }
     if script {

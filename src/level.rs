@@ -1012,6 +1012,8 @@ pub struct Play {
     pub scene: Option<Level>,
     pub phase: Phase,
     pub sounds: Vec<Request>,
+    /// Footsteps waiting to play. They follow the sound effects preference, not the level's sounds.
+    pub effects: Vec<crate::sound::Cue>,
     pub button: Option<String>,
     pub log: std::collections::VecDeque<String>,
     pub frame: u64,
@@ -1062,6 +1064,7 @@ impl Play {
             scene: script.as_ref().map(|_| level.clone()),
             phase: Phase::Start,
             sounds: vec![Request::Reset],
+            effects: vec![],
             button: None,
             log: Default::default(),
             frame: 0,
@@ -1456,6 +1459,7 @@ impl Play {
             self.distance += motion.length();
             if self.distance >= 0.48 {
                 self.distance -= 0.48;
+                self.footstep(level);
                 let d = motion.normalize_or_zero();
                 let foot = self.pos - d * self.distance
                     + d.perp()
@@ -1485,6 +1489,26 @@ impl Play {
         }
         self.nearby_door = self.door_in_reach(level);
         self.nearby_hint = self.hint_in_reach(level);
+    }
+    /// Queues a soft footstep for the ground under the player, unless they are in the air.
+    fn footstep(&mut self, level: &Level) {
+        use crate::sound::{Cue, Footing};
+        if (self.lift + self.offset).abs() >= 0.05 || self.effects.len() >= 4 {
+            return;
+        }
+        let footing = if self.support.is_some() {
+            Footing::Boards
+        } else {
+            match self.surface(level, self.pos) {
+                Surface::Sand => Footing::Sand,
+                Surface::Snow => Footing::Snow,
+                Surface::Ice => Footing::Ice,
+                Surface::Grass => Footing::Grass,
+                _ => Footing::Earth,
+            }
+        };
+        let seed = (self.frame * 3 + self.effects.len() as u64) % 251;
+        self.effects.push(Cue::Step(footing, seed as u8));
     }
     fn hint_in_reach(&self, level: &Level) -> Option<usize> {
         let mut hint = None;

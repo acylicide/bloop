@@ -262,3 +262,43 @@ fn added_objects_pop_in_with_a_bloop_unless_motion_is_reduced() {
     assert_eq!(ed.arrival(i + 1), 0.);
     assert_eq!(ed.sounds.len(), 2);
 }
+
+#[test]
+fn walking_steps_softly_on_what_is_underfoot() {
+    use crate::sound::{Cue, Footing};
+    let mut level = scene();
+    terrain::Stroke::new(&level.field, Vec2::ZERO).apply(
+        &mut level.field,
+        Vec2::ZERO,
+        terrain::Brush::Paint(terrain::Surface::Snow),
+        2.,
+        1.,
+    );
+    let mut play = Play::start(&level).unwrap();
+    assert!(play.effects.is_empty());
+    play.walk(&level, Vec2::Y);
+    assert_eq!(play.effects.len(), 2, "one step every half meter or so");
+    assert!(
+        play.effects
+            .iter()
+            .all(|c| matches!(c, Cue::Step(Footing::Snow, _)))
+    );
+    assert_ne!(play.effects[0], play.effects[1], "steps vary");
+    // Standing still or floating makes no steps.
+    play.effects.clear();
+    play.walk(&level, Vec2::ZERO);
+    play.lift = 1.;
+    play.walk(&level, -Vec2::Y);
+    assert!(play.effects.is_empty());
+}
+
+#[test]
+fn resizing_ticks_softly_every_few_percent() {
+    use crate::sound::Cue;
+    let mut ed = Editor::new(scene(), None);
+    ed.resized(1., 1.01);
+    assert!(ed.sounds.is_empty(), "a tiny change stays quiet");
+    ed.resized(1., 1.2);
+    ed.resized(1.2, 0.5);
+    assert!(matches!(ed.sounds[..], [Cue::Resize(a), Cue::Resize(b)] if a > 0 && b < 0));
+}
