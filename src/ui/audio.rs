@@ -787,3 +787,459 @@ fn import_button(ui: &mut Ui) -> Response {
     })
     .inner
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    const SCREEN: Vec2 = vec2(1440., 900.);
+
+    /// A quiet 16-bit mono WAV, base64 encoded like an imported sound.
+    fn clip(seconds: f32) -> Arc<str> {
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 8000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let mut writer = hound::WavWriter::new(&mut bytes, spec).unwrap();
+        for _ in 0..(seconds * 8000.) as usize {
+            writer.write_sample(0i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        STANDARD.encode(bytes.into_inner()).into()
+    }
+
+    fn context(font: f32) -> Context {
+        let ctx = Context::default();
+        style(&ctx);
+        ctx.style_mut(|s| {
+            for (text, id) in &mut s.text_styles {
+                if matches!(text, TextStyle::Body | TextStyle::Button) {
+                    id.size = font;
+                }
+            }
+        });
+        ctx
+    }
+
+    fn editor() -> Editor {
+        let mut ed = Editor::new(Level::empty(), None);
+        ed.audio_open = true;
+        ed
+    }
+
+    /// Opens the panel and lets its layout settle.
+    fn open(ctx: &Context, ed: &mut Editor) -> FullOutput {
+        for _ in 0..3 {
+            frame(ctx, ed, SCREEN, vec![]);
+        }
+        frame(ctx, ed, SCREEN, vec![])
+    }
+
+    fn frame(ctx: &Context, ed: &mut Editor, screen: Vec2, events: Vec<Event>) -> FullOutput {
+        ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                // The top bar, which the window stays below.
+                TopBottomPanel::top("main")
+                    .exact_height(56.)
+                    .show(ctx, |_| {});
+                sound(ctx, ed)
+            },
+        )
+    }
+
+    /// Every piece of text drawn: what it says, where, and whether it was shortened with ….
+    fn texts(output: &FullOutput) -> Vec<(String, Rect, bool)> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => {
+                    // Right-aligned text is drawn to the left of its position.
+                    let rect = t.galley.rect.translate(t.pos.to_vec2());
+                    // Only what can be seen, not rows scrolled out of the panel.
+                    // A dropdown draws its icon and the chosen name together; keep only the name.
+                    let text = t.galley.text();
+                    let name = text.trim_start_matches(|c| ('\u{e000}'..='\u{f8ff}').contains(&c));
+                    let text = if name.is_empty() { text } else { name };
+                    s.clip_rect
+                        .intersects(rect)
+                        .then(|| (text.to_owned(), rect, t.galley.elided))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Where `label` is drawn, of those places that `pick` accepts.
+    fn find(output: &FullOutput, label: &str, pick: impl Fn(Rect) -> bool) -> Rect {
+        texts(output)
+            .into_iter()
+            .find(|(text, rect, _)| text == label && pick(*rect))
+            .map(|(_, rect, _)| rect)
+            .unwrap_or_else(|| panic!("{label} is not on screen"))
+    }
+
+    fn icon(glyph: char) -> String {
+        glyph.to_string()
+    }
+
+    /// The same height as `row`, give or take a few pixels.
+    fn beside(row: Rect) -> impl Fn(Rect) -> bool {
+        move |r| (r.center().y - row.center().y).abs() < 12.
+    }
+
+    /// Moves to `pos`, presses and releases over three frames, and draws the result.
+    fn click(ctx: &Context, ed: &mut Editor, pos: Pos2) -> FullOutput {
+        frame(ctx, ed, SCREEN, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(
+                ctx,
+                ed,
+                SCREEN,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        frame(
+            ctx,
+            ed,
+            SCREEN,
+            vec![Event::PointerMoved(pos2(1430., 890.))],
+        );
+        frame(ctx, ed, SCREEN, vec![])
+    }
+
+    fn press(key: Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn choosing_a_sound_for_a_moment_plays_it_and_no_sound_keeps_it_quiet() {
+        let ctx = context(14.);
+        let mut ed = editor();
+        let output = open(&ctx, &mut ed);
+        // Every moment says when it plays, and starts quiet.
+        for (event, (_, when, _)) in EVENTS.into_iter().zip(MOMENTS) {
+            let row = find(&output, event, |_| true);
+            find(&output, when, |r| r.top() > row.top());
+            find(&output, "No sound", beside(row));
+        }
+        let start = find(&output, "Start", |_| true);
+        let picker = find(&output, "No sound", beside(start));
+        let output = click(&ctx, &mut ed, picker.center());
+        // The list offers No sound and every built-in sound under the box.
+        find(&output, "No sound", |r| r.top() > picker.bottom());
+        let chime = find(&output, "Chime", |r| {
+            r.top() > picker.bottom() && r.left() > picker.left() - 30.
+        });
+        click(&ctx, &mut ed, chime.center());
+        assert_eq!(
+            ed.level.sound.events,
+            ["Chime", "", "", ""].map(String::from)
+        );
+        // Choosing a sound plays it once, alone.
+        assert_eq!(
+            ed.preview,
+            [Request::Reset, Request::Play("Chime".into(), false)]
+        );
+
+        ed.preview.clear();
+        let output = frame(&ctx, &mut ed, SCREEN, vec![]);
+        let picker = find(&output, "Chime", beside(start));
+        let output = click(&ctx, &mut ed, picker.center());
+        let none = find(&output, "No sound", |r| r.top() > picker.bottom());
+        let output = click(&ctx, &mut ed, none.center());
+        assert!(ed.level.sound.events.iter().all(String::is_empty));
+        assert!(!ed.preview.iter().any(|r| matches!(r, Request::Play(..))));
+        find(&output, "No sound", beside(start));
+        assert!(ed.level.sound.validate().is_ok());
+    }
+
+    #[test]
+    fn the_play_button_previews_a_moment_and_stops_it() {
+        let ctx = context(14.);
+        let mut ed = editor();
+        ed.level.sound.events[3] = "Meadow".into();
+        let output = open(&ctx, &mut ed);
+        let row = find(&output, "Music loop", |_| true);
+        // Nothing plays yet, so the volume has no stop button.
+        assert!(!texts(&output).iter().any(|(t, ..)| *t == icon(STOP)));
+        let play = find(&output, &icon(CIRCLE_PLAY), beside(row));
+        let output = click(&ctx, &mut ed, play.center());
+        assert_eq!(
+            ed.preview,
+            [Request::Reset, Request::Play("Meadow".into(), true)]
+        );
+        // While the music plays, its button stops it, and so does Stop all.
+        let stop = find(&output, &icon(CIRCLE_STOP), beside(row));
+        find(&output, &icon(STOP), |r| r.top() < row.top());
+        ed.preview.clear();
+        let output = click(&ctx, &mut ed, stop.center());
+        assert_eq!(ed.preview, [Request::Reset]);
+        find(&output, &icon(CIRCLE_PLAY), beside(row));
+
+        // A built-in sound in the library plays when its row is clicked.
+        ed.preview.clear();
+        let spark = find(&output, "Spark", |r| r.top() > row.bottom());
+        click(&ctx, &mut ed, spark.center());
+        assert_eq!(
+            ed.preview,
+            [Request::Reset, Request::Play("Spark".into(), false)]
+        );
+        // Closing the panel stops every sound.
+        ed.preview.clear();
+        let output = frame(&ctx, &mut ed, SCREEN, vec![]);
+        let close = find(&output, "Sound", |r| r.top() < row.top());
+        let x = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::LineSegment { points, .. } => Some(points[0]),
+                _ => None,
+            })
+            .filter(|p| (p.y - close.center().y).abs() < 12. && p.x > close.right())
+            .fold(Pos2::ZERO, |a, p| if p.x > a.x { p } else { a });
+        click(&ctx, &mut ed, x + vec2(4., 4.));
+        assert!(!ed.audio_open);
+        assert!(ed.preview.contains(&Request::Reset));
+    }
+
+    #[test]
+    fn volume_follows_the_slider_and_mute_remembers_it() {
+        let ctx = context(14.);
+        let mut ed = editor();
+        let output = open(&ctx, &mut ed);
+        let title = find(&output, "Volume", |_| true);
+        let value = find(&output, "65%", |_| true);
+        // A click a quarter of the way along the track turns the level down.
+        let track = title.left() - 36.;
+        let at = pos2(track + (value.left() - track) * 0.25, value.center().y);
+        click(&ctx, &mut ed, at);
+        let low = ed.level.sound.volume;
+        assert!((10..40).contains(&low), "{low}");
+        let output = frame(&ctx, &mut ed, SCREEN, vec![]);
+        find(&output, &format!("{low}%"), |_| true);
+
+        // Mute turns it off, with a note, and the speaker button brings it back.
+        let mute = find(&output, &icon(MUTE), beside(title));
+        let output = click(&ctx, &mut ed, mute.center());
+        assert_eq!(ed.level.sound.volume, 0);
+        find(&output, "0%", |_| true);
+        assert!(texts(&output).iter().any(|(t, ..)| t.starts_with("Muted.")));
+        let unmute = find(&output, &icon(SPEAKER), beside(title));
+        click(&ctx, &mut ed, unmute.center());
+        assert_eq!(ed.level.sound.volume, low);
+    }
+
+    #[test]
+    fn imported_sounds_can_be_renamed_and_removed() {
+        let ctx = context(14.);
+        let mut ed = editor();
+        let output = open(&ctx, &mut ed);
+        // With none imported, the Traveler explains how to add one.
+        find(&output, "No sounds of your own yet", |_| true);
+        find(&output, "Import a WAV file", |_| true);
+        find(&output, "0 of 32", |_| true);
+
+        let sound = &mut ed.level.sound;
+        sound.clips.insert("Door".into(), clip(1.2));
+        sound.clips.insert("Pop".into(), clip(0.1));
+        sound.events[1] = "Door".into();
+        frame(&ctx, &mut ed, SCREEN, vec![]);
+        let output = frame(&ctx, &mut ed, SCREEN, vec![]);
+        find(&output, "2 of 32", |_| true);
+        let door = find(&output, "Door", |r| r.left() < 200.);
+        find(&output, "1.2 s", beside(door));
+        let more = find(&output, &icon(MORE), beside(door));
+        let output = click(&ctx, &mut ed, more.center());
+        let rename = find(&output, "Rename", |_| true);
+        click(&ctx, &mut ed, rename.center());
+        // The name box starts with the whole name chosen, so typing replaces it.
+        frame(
+            &ctx,
+            &mut ed,
+            SCREEN,
+            vec![Event::Text("Creaky door".into())],
+        );
+        frame(&ctx, &mut ed, SCREEN, vec![press(Key::Enter)]);
+        assert!(ed.level.sound.clips.contains_key("Creaky door"));
+        assert!(!ed.level.sound.clips.contains_key("Door"));
+        assert_eq!(ed.level.sound.events[1], "Creaky door");
+        assert!(ed.level.sound.validate().is_ok());
+        assert_eq!(ed.status, "Renamed Door to Creaky door");
+
+        // A name another sound has is refused.
+        frame(&ctx, &mut ed, SCREEN, vec![]);
+        let output = frame(&ctx, &mut ed, SCREEN, vec![]);
+        let door = find(&output, "Creaky door", |r| r.left() < 200.);
+        let more = find(&output, &icon(MORE), beside(door));
+        let output = click(&ctx, &mut ed, more.center());
+        let rename = find(&output, "Rename", |_| true);
+        click(&ctx, &mut ed, rename.center());
+        frame(&ctx, &mut ed, SCREEN, vec![Event::Text("Chime".into())]);
+        let output = frame(&ctx, &mut ed, SCREEN, vec![press(Key::Enter)]);
+        find(&output, "Another sound already has this name.", |_| true);
+        assert!(ed.level.sound.clips.contains_key("Creaky door"));
+        frame(&ctx, &mut ed, SCREEN, vec![press(Key::Escape)]);
+        let output = frame(&ctx, &mut ed, SCREEN, vec![]);
+        assert!(ed.level.sound.clips.contains_key("Creaky door"));
+
+        // Removing it also clears the moment that used it.
+        let door = find(&output, "Creaky door", |r| r.left() < 200.);
+        let more = find(&output, &icon(MORE), beside(door));
+        let output = click(&ctx, &mut ed, more.center());
+        let remove = find(&output, "Remove from level", |_| true);
+        let output = click(&ctx, &mut ed, remove.center());
+        assert_eq!(ed.level.sound.clips.keys().collect::<Vec<_>>(), ["Pop"]);
+        assert!(ed.level.sound.events.iter().all(String::is_empty));
+        assert!(ed.preview.contains(&Request::Stop("Creaky door".into())));
+        find(&output, "1 of 32", |_| true);
+        assert!(ed.level.sound.validate().is_ok());
+    }
+
+    #[test]
+    fn the_panel_fits_and_keeps_its_names_at_every_text_size() {
+        for font in [12., 14., 16.] {
+            let ctx = context(font);
+            let mut ed = editor();
+            let sound = &mut ed.level.sound;
+            let long = "Forest birds at dawn with a very long name".to_owned();
+            sound.clips.insert(long.clone(), clip(0.5));
+            sound.events = [
+                "Chime".into(),
+                "Spark".into(),
+                "Fanfare".into(),
+                long.clone(),
+            ];
+
+            // At the narrowest the panel can be dragged, only the long name is shortened.
+            let width = roomy(&ctx, MIN_WIDTH);
+            let screen = vec2(width, 2000.);
+            for _ in 0..2 {
+                let _ = ctx.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                            panel(ui, &mut ed);
+                        });
+                    },
+                );
+            }
+            let output = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                    ..Default::default()
+                },
+                |ctx| {
+                    CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                        panel(ui, &mut ed);
+                    });
+                },
+            );
+            let drawn = texts(&output);
+            for (text, rect, elided) in &drawn {
+                assert!(
+                    rect.right() <= width + 0.5,
+                    "{text} sticks out at {font} pt"
+                );
+                if *elided {
+                    let kept = text.trim_end_matches('…');
+                    assert!(
+                        kept.len() > 4 && long.starts_with(kept),
+                        "{text} is cut at {font} pt"
+                    );
+                }
+            }
+            for name in EVENTS
+                .into_iter()
+                .chain(MOMENTS.map(|m| m.1))
+                .chain(BUILTINS)
+                .chain([
+                    "Volume",
+                    "Game sounds",
+                    "Sound library",
+                    "Import a WAV file",
+                ])
+            {
+                assert!(
+                    drawn.iter().any(|(t, _, elided)| t == name && !elided),
+                    "{name} is missing at {font} pt"
+                );
+            }
+            // Each moment's chosen sound and play button sit in its row, right of its words.
+            for (i, event) in EVENTS.into_iter().enumerate() {
+                let name = find(&output, event, |_| true);
+                let when = find(&output, MOMENTS[i].1, |r| r.top() > name.top());
+                let row = name.union(when);
+                let inside = |r: Rect| {
+                    r.left() > row.right() && (row.top()..row.bottom()).contains(&r.center().y)
+                };
+                let chosen = &ed.level.sound.events[i];
+                let shown = drawn.iter().any(|(t, r, _)| {
+                    chosen.starts_with(t.trim_end_matches('…')) && t.len() > 4 && inside(*r)
+                });
+                assert!(shown, "{event} doesn't show {chosen} at {font} pt");
+                find(&output, &icon(CIRCLE_PLAY), inside);
+            }
+
+            // The window stays on screen and below the top bar, at both sizes, with and without
+            // sounds of the level's own.
+            for screen in [vec2(1000., 660.), SCREEN] {
+                for ed in [&mut ed, &mut editor()] {
+                    let ctx = context(font);
+                    for _ in 0..3 {
+                        frame(&ctx, ed, screen, vec![]);
+                    }
+                    let output = frame(&ctx, ed, screen, vec![]);
+                    let window = ctx.memory(|m| m.area_rect(Id::new("Sound"))).unwrap();
+                    assert!(
+                        Rect::from_min_size(Pos2::ZERO, screen).contains_rect(window),
+                        "{window:?} at {screen:?}, {font} pt"
+                    );
+                    assert!(window.top() >= 56., "{window:?} hides the top bar");
+                    assert!(window.width() >= roomy(&ctx, MIN_WIDTH));
+                    let (content, chrome): (f32, f32) =
+                        ctx.data(|d| d.get_temp(Id::new("sound_height"))).unwrap();
+                    if screen == SCREEN && font < 16. {
+                        // On a large screen every section shows without scrolling.
+                        assert!(content + chrome <= screen.y - 56., "{content} at {font} pt");
+                        let shown = output.shapes.iter().any(|s| match &s.shape {
+                            Shape::Text(t) if t.galley.text() == "Import a WAV file" => s
+                                .clip_rect
+                                .contains_rect(t.galley.rect.translate(t.pos.to_vec2())),
+                            _ => false,
+                        });
+                        assert!(shown, "Import is hidden at {font} pt");
+                        let bottom = texts(&output)
+                            .iter()
+                            .map(|t| t.1.bottom())
+                            .fold(0., f32::max);
+                        assert!(bottom < window.bottom() - 12., "{bottom} at {font} pt");
+                    }
+                }
+            }
+        }
+    }
+}
