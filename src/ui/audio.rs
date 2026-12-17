@@ -1,96 +1,789 @@
-//! The Sound panel: clips, music and which sound plays on each game event.
+//! The Sound panel: how loud the level is, which sound plays at each moment of the game, and the
+//! library of built-in and imported sounds.
 use super::*;
-use crate::sound::{EVENTS, Request};
+use crate::sound::{BUILTINS, EVENTS, Request, Sound};
+use base64::{Engine, engine::general_purpose::STANDARD};
+
+/// Width of the panel at 14 pt text. It grows with larger editor text.
+const WIDTH: f32 = 500.;
+/// Narrowest the panel can be dragged, so every row keeps its names.
+const MIN_WIDTH: f32 = 440.;
+/// Space between the window's edge and its contents.
+const MARGIN: i8 = 12;
+/// Most sounds of their own a level can hold, as `Sound::validate` allows.
+const MAX_CLIPS: usize = 32;
+/// What can be imported and how, as `files::run` and `sound::wav` accept it.
+const FORMATS: &str = "Import a 16-bit WAV file up to 8 MiB, or drag one onto the editor \
+                       window. It is saved inside the level.";
+
+/// The moments of the game, in the order of `EVENTS`: an icon, a short line on when the sound
+/// plays, and the whole story for the tooltip.
+const MOMENTS: [(char, &str, &str); 4] = [
+    (
+        PLAY,
+        "When the game begins",
+        "Plays once when play begins, right after the start screen if the level has one.",
+    ),
+    (
+        GEM,
+        "When a pickup is taken",
+        "Plays each time the player collects a pickup, such as a gem or a star.",
+    ),
+    (
+        TROPHY,
+        "When the level is won",
+        "Plays once when the player has collected every pickup, or when a script finishes the level.",
+    ),
+    (
+        REPEAT,
+        "Background music, on repeat",
+        "Background music. It starts with the game and repeats until play stops.",
+    ),
+];
+
+/// The built-in sounds, in the order of `BUILTINS`: an icon, the length in seconds (the notes in
+/// `Sound::samples` times their duration) and what they sound like.
+const BUILT_IN: [(char, f32, &str); 4] = [
+    (BELL, 0.36, "Three bright notes going up. Nice for Start."),
+    (SPARKLES, 0.24, "A short, high twinkle. Nice for Pickup."),
+    (STAR, 0.84, "A cheerful little tune. Nice for Finish."),
+    (MUSIC, 8., "A calm, gentle tune. Nice for the music loop."),
+];
 
 pub(super) fn sound(ctx: &Context, ed: &mut Editor) {
+    let mut open = ed.audio_open;
     let mut import = false;
-    Window::new("Sound")
-        .open(&mut ed.audio_open)
-        .default_width(430.)
+    // Keep the window below the top bar, so it never hides File, Play or Save.
+    let mut room = ctx.content_rect();
+    if let Some(top) = containers::panel::PanelState::load(ctx, Id::new("main")) {
+        room.min.y = room.min.y.max(top.rect.bottom());
+    }
+    // As tall as the sections, or as the room allows; then it scrolls. Both heights are measured
+    // the frame before: the sections, and the title bar and margins around them.
+    let sizes = Id::new("sound_height");
+    let last = ctx
+        .data(|d| d.get_temp::<(f32, f32)>(sizes))
+        .unwrap_or_else(|| (roomy(ctx, 800.), 80.));
+    let height = last.0.min(room.height() - last.1).max(200.);
+    let shown = Window::new("Sound")
+        .open(&mut open)
+        .default_width(roomy(ctx, WIDTH))
+        .min_width(roomy(ctx, MIN_WIDTH))
+        .resizable([true, false])
+        .min_height(height)
+        .max_height(height)
+        .constrain_to(room)
+        .frame(Frame::window(&ctx.style()).inner_margin(MARGIN))
         .vscroll(true)
         .show(ctx, |ui| {
-            let bank = &mut ed.level.sound;
-            let names = bank.names().map(str::to_owned).collect::<Vec<_>>();
-            ui.horizontal(|ui| {
-                ui.colored_label(MUTED, "Volume");
-                // Leave room for Stop all on the right.
-                let room = ui.available_width() - 90.;
-                ui.allocate_ui(vec2(room, BOX), |ui| {
-                    ui.add(
-                        SliderField::new(&mut bank.volume, 0..=100)
-                            .suffix("%")
-                            .label("Volume"),
-                    );
-                });
-                right(ui, |ui| {
-                    if ui.button("Stop all").clicked() {
-                        ed.preview.push(Request::Reset)
-                    }
-                });
-            });
-            ui.separator();
-            Grid::new("sound_events")
-                .spacing([18., 10.])
-                .show(ui, |ui| {
-                    for (i, label) in EVENTS.into_iter().enumerate() {
-                        ui.label(label);
-                        let name = &mut bank.events[i];
-                        let chosen = if name.is_empty() {
-                            "Off"
-                        } else {
-                            name.as_str()
-                        };
-                        dropdown(ui, label, chosen.to_owned(), 160., |ui| {
-                            ui.selectable_value(name, String::new(), "Off");
-                            for n in &names {
-                                ui.selectable_value(name, n.clone(), n);
-                            }
-                        });
-                        if ui
-                            .add_enabled(!name.is_empty(), Button::new("Preview"))
-                            .clicked()
-                        {
-                            ed.preview.push(Request::Reset);
-                            bank.cue(i, &mut ed.preview);
-                        }
-                        ui.end_row();
-                    }
-                });
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.strong("Clips");
-                right(ui, |ui| import = ui.button("Import WAV").clicked());
-            });
-            ui.colored_label(MUTED, "16-bit PCM · up to 8 MiB each · saved in the level");
-            for name in names {
-                ui.horizontal(|ui| {
-                    if ui.small_button("Play").clicked() {
-                        ed.preview.push(Request::Reset);
-                        ed.preview.push(Request::Play(name.clone(), false));
-                    }
-                    ui.add_sized([190., 24.], Label::new(&name).truncate())
-                        .on_hover_text(&name);
-                    if bank.clips.contains_key(&name) {
-                        if ui.small_button("Remove").clicked() {
-                            bank.clips.remove(&name);
-                            for event in &mut bank.events {
-                                if *event == name {
-                                    event.clear();
-                                }
-                            }
-                            ed.preview.push(Request::Stop(name));
-                        }
-                    } else {
-                        ui.colored_label(MUTED, "Built-in");
-                    }
-                });
-            }
-            ui.monospace("game.play(\"Chime\")    game.stop(\"Chime\")");
+            let sections = ui.vertical(|ui| import = panel(ui, ed));
+            sections.response.rect.height().round()
         });
+    if let Some(window) = shown
+        && let Some(content) = window.inner
+    {
+        let measured = (content, window.response.rect.height() - height);
+        if measured != last {
+            // Grow or shrink to the new size now, not at the next click.
+            ctx.request_repaint();
+        }
+        ctx.data_mut(|d| d.insert_temp(sizes, measured));
+    }
+    ed.audio_open = open;
     if import {
         ed.action(Action::Sound(None));
     }
     if !ed.audio_open {
         ed.preview.push(Request::Reset);
     }
+}
+
+/// Draws the panel's three sections and says whether Import was clicked.
+fn panel(ui: &mut Ui, ed: &mut Editor) -> bool {
+    let mut player = Player::load(ui.ctx(), &mut ed.preview);
+    if ed
+        .problem
+        .as_deref()
+        .is_some_and(|p| p.starts_with("Audio playback failed"))
+    {
+        // Nothing can be heard, so no button should offer to stop it.
+        player.state.from = None;
+    }
+    let bank = &mut ed.level.sound;
+    volume(ui, bank, &mut player);
+    ui.add_space(8.);
+    moments(ui, bank, &mut player);
+    ui.add_space(8.);
+    let import = library(ui, bank, &mut player, &mut ed.status);
+    player.store(ui.ctx());
+    import
+}
+
+/// Which button started the sound that is playing, so that button can offer Stop.
+#[derive(Clone, Debug, PartialEq)]
+enum Source {
+    Event(usize),
+    Clip(String),
+}
+
+/// The sound being previewed, kept in egui's memory between frames.
+#[derive(Clone, Default)]
+struct Preview {
+    from: Option<Source>,
+    /// When it ends, in seconds of `InputState::time`. Infinite for the music loop.
+    until: f64,
+    /// The last pass that drew the panel, to forget the preview once the panel was closed.
+    pass: u64,
+}
+
+/// Starts and stops previews through the editor's preview queue.
+struct Player<'a> {
+    state: Preview,
+    queue: &'a mut Vec<Request>,
+    now: f64,
+}
+
+impl<'a> Player<'a> {
+    fn id() -> Id {
+        Id::new("sound_preview")
+    }
+
+    fn load(ctx: &Context, queue: &'a mut Vec<Request>) -> Self {
+        let now = ctx.input(|i| i.time);
+        let pass = ctx.cumulative_pass_nr();
+        let mut state: Preview = ctx.data(|d| d.get_temp(Self::id())).unwrap_or_default();
+        // Closing the panel or playing the level stops every preview.
+        if state.pass + 1 < pass || now >= state.until {
+            state.from = None;
+        }
+        state.pass = pass;
+        Self { state, queue, now }
+    }
+
+    fn store(self, ctx: &Context) {
+        if self.state.from.is_some() && self.state.until.is_finite() {
+            // Turn the stop button back into play as the sound ends.
+            ctx.request_repaint_after_secs((self.state.until - self.now) as f32);
+        }
+        ctx.data_mut(|d| d.insert_temp(Self::id(), self.state));
+    }
+
+    fn playing(&self, from: &Source) -> bool {
+        self.state.from.as_ref() == Some(from)
+    }
+
+    /// Plays a game moment's sound, or a sound from the library, alone.
+    fn listen(&mut self, ctx: &Context, bank: &Sound, from: Source) {
+        self.queue.push(Request::Reset);
+        let (name, looping) = match &from {
+            Source::Event(i) => {
+                bank.cue(*i, self.queue);
+                (bank.events[*i].as_str(), *i == 3)
+            }
+            Source::Clip(name) => {
+                self.queue.push(Request::Play(name.clone(), false));
+                (name.as_str(), false)
+            }
+        };
+        let seconds = if looping {
+            f64::INFINITY
+        } else {
+            length(ctx, bank, name).unwrap_or(1.) as f64
+        };
+        self.state.until = self.now + seconds;
+        self.state.from = Some(from);
+    }
+
+    fn stop(&mut self) {
+        self.queue.push(Request::Reset);
+        self.state.from = None;
+    }
+
+    /// Plays `from`, or stops it if it is the one playing.
+    fn toggle(&mut self, ctx: &Context, bank: &Sound, from: Source) {
+        if self.playing(&from) {
+            self.stop();
+        } else {
+            self.listen(ctx, bank, from);
+        }
+    }
+}
+
+/// How long a sound lasts in seconds, if it can be read.
+fn length(ctx: &Context, bank: &Sound, name: &str) -> Option<f32> {
+    if let Some(i) = BUILTINS.iter().position(|b| *b == name) {
+        return Some(BUILT_IN[i].1);
+    }
+    let data = bank.clips.get(name)?;
+    // Reading a clip decodes it, so remember the answer for as long as the clip stays the same.
+    let id = Id::new(("sound_length", name, data.len(), data.as_ptr() as usize));
+    if let Some(seconds) = ctx.data(|d| d.get_temp::<Option<f32>>(id)) {
+        return seconds;
+    }
+    let seconds = STANDARD.decode(data.as_bytes()).ok().and_then(|bytes| {
+        let reader = hound::WavReader::new(bytes.as_slice()).ok()?;
+        let rate = reader.spec().sample_rate;
+        (rate > 0).then(|| reader.duration() as f32 / rate as f32)
+    });
+    ctx.data_mut(|d| d.insert_temp(id, seconds));
+    seconds
+}
+
+/// A short length such as "0.4 s", "12 s" or "1:05".
+fn duration(seconds: f32) -> String {
+    if seconds < 9.95 {
+        format!("{seconds:.1} s")
+    } else if seconds < 59.5 {
+        format!("{seconds:.0} s")
+    } else {
+        let whole = seconds.round() as u32;
+        format!("{}:{:02}", whole / 60, whole % 60)
+    }
+}
+
+/// The icon that stands for a sound: its own for a built-in one, a file for an imported one and
+/// a crossed circle for no sound.
+fn sound_icon(name: &str) -> char {
+    if name.is_empty() {
+        BAN
+    } else {
+        BUILTINS
+            .iter()
+            .position(|b| *b == name)
+            .map_or(FILE_AUDIO, |i| BUILT_IN[i].0)
+    }
+}
+
+fn volume(ui: &mut Ui, bank: &mut Sound, player: &mut Player) {
+    // Mute remembers the volume, so turning the sound back on restores it.
+    let unmute = Id::new("sound_unmute");
+    let level = bank.volume;
+    let icon = match level {
+        0 => MUTE,
+        1..=40 => VOLUME_LOW,
+        _ => SPEAKER,
+    };
+    let (switch, tip) = if level == 0 {
+        (SPEAKER, "Turn the sound back on")
+    } else {
+        (MUTE, "Mute")
+    };
+    let mut card = Section::new(icon, "Volume").help(
+        "How loud the level's sounds and music are while it is played. It is saved with the level.",
+    );
+    if player.state.from.is_some() {
+        // Only while a sound plays, left of Mute so Mute stays in place.
+        card = card.action(STOP, "Stop all sounds");
+    }
+    let card = card.action(switch, tip).show(ui, |ui| {
+        ui.add(
+            SliderField::new(&mut bank.volume, 0..=100)
+                .suffix("%")
+                .label("Volume"),
+        );
+        if bank.volume == 0 {
+            caption(ui, "Muted. The level plays no sound until you turn it up.");
+        }
+    });
+    if card.clicked(STOP) {
+        player.stop();
+    }
+    if card.clicked(switch) {
+        if bank.volume == 0 {
+            bank.volume = ui
+                .data(|d| d.get_temp::<u8>(unmute))
+                .filter(|&v| v > 0)
+                .unwrap_or(Sound::default().volume);
+        } else {
+            ui.data_mut(|d| d.insert_temp(unmute, bank.volume));
+            bank.volume = 0;
+        }
+    }
+}
+
+fn moments(ui: &mut Ui, bank: &mut Sound, player: &mut Player) {
+    let clips: Vec<String> = bank.clips.keys().cloned().collect();
+    Section::new(BELL, "Game sounds")
+        .help(
+            "Choose a sound for each moment of the game, or No sound to keep it quiet. \
+             Choosing a sound plays it once, so you can hear it.",
+        )
+        .show(ui, |ui| {
+            // Close together, like the library's rows, so the panel fits a laptop screen.
+            ui.spacing_mut().item_spacing.y = 4.;
+            for i in 0..EVENTS.len() {
+                moment(ui, i, bank, &clips, player);
+            }
+        });
+}
+
+/// One moment of the game: its icon, name and when it plays, the chosen sound and a play button.
+fn moment(ui: &mut Ui, i: usize, bank: &mut Sound, clips: &[String], player: &mut Player) {
+    let (icon, when, about) = MOMENTS[i];
+    let from = Source::Event(i);
+    let playing = player.playing(&from);
+    let before = bank.events[i].clone();
+    let mut play = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.;
+        ui.set_min_height(ROW);
+        let (tile, _) = ui.allocate_exact_size(Vec2::splat(32.), Sense::hover());
+        ui.painter().rect_filled(tile, 9, CONTROL);
+        lucide(ui.painter(), tile.center(), icon, 16., WHITE);
+        let rest = ui.available_width();
+        let pick = (rest * 0.44).clamp(140., 230.);
+        let words = (rest - pick - BOX - 20.).max(60.);
+        let small = TextStyle::Body.resolve(ui.style()).size - 1.;
+        ui.allocate_ui_with_layout(vec2(words, ROW), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(words);
+            ui.spacing_mut().item_spacing.y = 1.;
+            ui.add(
+                Label::new(RichText::new(EVENTS[i]).color(WHITE).strong())
+                    .truncate()
+                    .selectable(false),
+            );
+            ui.add(
+                Label::new(RichText::new(when).color(GRAY).size(small))
+                    .wrap()
+                    .selectable(false),
+            );
+        })
+        .response
+        .on_hover_text(about);
+        let chosen = &mut bank.events[i];
+        let shown = if chosen.is_empty() {
+            "No sound".to_owned()
+        } else {
+            chosen.clone()
+        };
+        ui.allocate_ui(vec2(pick, BOX), |ui| {
+            // A long name ends with … instead of widening the box.
+            ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+            icon_dropdown(
+                ui,
+                ("sound_moment", i),
+                sound_icon(chosen),
+                &shown,
+                pick,
+                |ui| sound_menu(ui, chosen, clips),
+            )
+            .response
+            .on_hover_text(format!("The sound for {}", EVENTS[i].to_lowercase()));
+        });
+        let tip = if playing {
+            "Stop".to_owned()
+        } else if chosen.is_empty() {
+            "Choose a sound to listen to it".to_owned()
+        } else {
+            format!("Listen to {chosen}")
+        };
+        play = play_button(ui, playing, !chosen.is_empty(), &tip).clicked();
+    });
+    if bank.events[i] != before {
+        // Hear the new choice right away, or fall quiet for No sound.
+        if bank.events[i].is_empty() {
+            if playing {
+                player.stop();
+            }
+        } else {
+            player.listen(ui.ctx(), bank, from);
+        }
+    } else if play {
+        player.toggle(ui.ctx(), bank, from);
+    }
+}
+
+/// The list of a moment's dropdown: No sound, then the built-in sounds and the level's own.
+fn sound_menu(ui: &mut Ui, chosen: &mut String, clips: &[String]) {
+    ui.set_min_width(230.);
+    choice(ui, chosen, String::new(), BAN, "No sound").on_hover_text("Keep this moment quiet");
+    menu_heading(ui, "Built in");
+    for (name, (icon, _, about)) in BUILTINS.into_iter().zip(BUILT_IN) {
+        choice(ui, chosen, name.to_owned(), icon, name).on_hover_text(about);
+    }
+    if !clips.is_empty() {
+        menu_heading(ui, "Your sounds");
+        for name in clips {
+            choice(ui, chosen, name.clone(), FILE_AUDIO, name);
+        }
+    }
+}
+
+fn menu_heading(ui: &mut Ui, text: &str) {
+    ui.add_space(4.);
+    let size = TextStyle::Body.resolve(ui.style()).size - 1.;
+    ui.add(Label::new(RichText::new(text).color(GRAY).size(size)).selectable(false));
+}
+
+/// A round play button that turns into a lit stop button while its sound plays.
+fn play_button(ui: &mut Ui, playing: bool, enabled: bool, tip: &str) -> Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(BOX), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, tip));
+        let hot = enabled && (response.hovered() || response.has_focus());
+        let p = ui.painter();
+        if playing {
+            p.rect_filled(rect, 10, WHITE);
+        } else if enabled && response.is_pointer_button_down_on() {
+            p.rect_filled(rect, 10, ACTIVE);
+        } else if hot {
+            p.rect_filled(rect, 10, HOVER);
+        }
+        if response.has_focus() {
+            focus_ring(p, rect, 10.);
+        }
+        let (icon, ink) = if playing {
+            (CIRCLE_STOP, FIELD)
+        } else if !enabled {
+            (CIRCLE_PLAY, GRAY.gamma_multiply(0.6))
+        } else if hot {
+            (CIRCLE_PLAY, WHITE)
+        } else {
+            (CIRCLE_PLAY, MUTED)
+        };
+        lucide(p, rect.center(), icon, 19., ink);
+        response.on_hover_text(tip).on_disabled_hover_text(tip)
+    })
+    .inner
+}
+
+/// What the ⋯ menu of an imported sound asks for.
+#[derive(Clone, Copy, PartialEq)]
+enum Edit {
+    Rename,
+    Remove,
+}
+
+/// An imported sound being renamed, kept in egui's memory between frames.
+#[derive(Clone, Default)]
+struct Rename {
+    name: String,
+    text: String,
+    started: bool,
+}
+
+fn library(ui: &mut Ui, bank: &mut Sound, player: &mut Player, status: &mut String) -> bool {
+    let mut import = false;
+    Section::new(LIST_MUSIC, "Sound library")
+        .help(
+            "Every sound this level can use. Click one to listen. Scripts can play them by name \
+             too, for example game.play(\"Chime\") and game.stop(\"Chime\").",
+        )
+        .show(ui, |ui| {
+            group_heading(ui, "Built in", "");
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                for (name, (icon, seconds, about)) in BUILTINS.into_iter().zip(BUILT_IN) {
+                    let from = Source::Clip(name.to_owned());
+                    let playing = player.playing(&from);
+                    let (glyph, tip) = play_action(playing, name);
+                    let (row, action) = list_row(
+                        ui,
+                        icon,
+                        name,
+                        playing,
+                        &duration(seconds),
+                        &[(glyph, &tip)],
+                    );
+                    if row.on_hover_text(about).clicked() || action.is_some() {
+                        player.toggle(ui.ctx(), bank, from);
+                    }
+                }
+            });
+            let count = format!("{} of {MAX_CLIPS}", bank.clips.len());
+            group_heading(ui, "Your sounds", &count);
+            let empty = bank.clips.is_empty();
+            if empty {
+                // The Traveler says what to import, so no note is needed under the button.
+                cute::mascot_says(ui, "No sounds of your own yet", FORMATS, false);
+            } else {
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    own_sounds(ui, bank, player, status);
+                });
+            }
+            let full = bank.clips.len() >= MAX_CLIPS;
+            import = ui
+                .add_enabled_ui(!full, import_button)
+                .inner
+                .on_hover_text(FORMATS)
+                .on_disabled_hover_text("The library is full")
+                .clicked();
+            if full {
+                caption(
+                    ui,
+                    "A level holds up to 32 sounds of its own. Remove one to import another.",
+                );
+            } else if !empty {
+                caption(ui, FORMATS);
+            }
+        });
+    import
+}
+
+/// The play or stop action of a library row and its tooltip.
+fn play_action(playing: bool, name: &str) -> (char, String) {
+    if playing {
+        (CIRCLE_STOP, "Stop".to_owned())
+    } else {
+        (CIRCLE_PLAY, format!("Listen to {name}"))
+    }
+}
+
+/// A small muted heading over a group of rows, with an optional note on the right.
+fn group_heading(ui: &mut Ui, text: &str, note: &str) {
+    ui.horizontal(|ui| {
+        let size = TextStyle::Body.resolve(ui.style()).size - 1.;
+        ui.add(Label::new(RichText::new(text).color(MUTED).size(size).strong()).selectable(false));
+        if !note.is_empty() {
+            right(ui, |ui| {
+                ui.add(Label::new(RichText::new(note).color(GRAY).size(size)).selectable(false))
+            });
+        }
+    });
+}
+
+/// The rows of the level's imported sounds, each with a ⋯ menu to rename or remove it.
+fn own_sounds(ui: &mut Ui, bank: &mut Sound, player: &mut Player, status: &mut String) {
+    let ctx = ui.ctx().clone();
+    let rename_id = Id::new("sound_rename");
+    let mut rename: Option<Rename> = ctx.data(|d| d.get_temp(rename_id)).flatten();
+    let names: Vec<String> = bank.clips.keys().cloned().collect();
+    for name in names {
+        if let Some(edit) = rename.as_mut().filter(|r| r.name == name) {
+            match rename_row(ui, bank, edit) {
+                Some(true) => {
+                    let new = edit.text.trim().to_owned();
+                    if new != name {
+                        if player.playing(&Source::Clip(name.clone())) {
+                            player.stop();
+                        }
+                        player.queue.push(Request::Stop(name.clone()));
+                        rename_clip(bank, &name, &new);
+                        *status = format!("Renamed {name} to {new}");
+                    }
+                    rename = None;
+                }
+                Some(false) => rename = None,
+                None => {}
+            }
+            continue;
+        }
+        let from = Source::Clip(name.clone());
+        let playing = player.playing(&from);
+        let detail = length(&ctx, bank, &name).map(duration).unwrap_or_default();
+        let (glyph, tip) = play_action(playing, &name);
+        let (row, action) = list_row(
+            ui,
+            FILE_AUDIO,
+            &name,
+            playing,
+            &detail,
+            &[(MORE, "Rename or remove"), (glyph, &tip)],
+        );
+        let menu = Id::new(("sound_more", &name));
+        if action == Some(MORE) {
+            Popup::toggle_id(&ctx, menu);
+        }
+        // The ⋯ spot sits just right of the row's name area.
+        let spot = Rect::from_min_size(
+            pos2(row.rect.right() + 2., row.rect.center().y - 14.),
+            Vec2::splat(28.),
+        );
+        if row.on_hover_text("Click to listen").clicked() || action == Some(glyph) {
+            player.toggle(&ctx, bank, from);
+        }
+        match clip_menu(ui, menu, spot) {
+            Some(Edit::Rename) => {
+                rename = Some(Rename {
+                    name: name.clone(),
+                    text: name.clone(),
+                    started: false,
+                })
+            }
+            Some(Edit::Remove) => {
+                if playing {
+                    player.stop();
+                }
+                remove_clip(bank, &name);
+                player.queue.push(Request::Stop(name.clone()));
+                *status = format!("Removed {name}. Ctrl+Z brings it back.");
+            }
+            None => {}
+        }
+    }
+    ctx.data_mut(|d| d.insert_temp(rename_id, rename));
+}
+
+/// The ⋯ menu of an imported sound, anchored to its ⋯ button.
+fn clip_menu(ui: &Ui, id: Id, spot: Rect) -> Option<Edit> {
+    Popup::new(id, ui.ctx().clone(), spot, ui.layer_id())
+        .kind(PopupKind::Menu)
+        .layout(Layout::top_down_justified(Align::Min))
+        .style(containers::menu::menu_style)
+        .align(RectAlign::BOTTOM_END)
+        .open_memory(None)
+        .show(|ui| {
+            ui.set_min_width(200.);
+            if menu_item(ui, PENCIL, "Rename", WHITE) {
+                Some(Edit::Rename)
+            } else if menu_item(ui, TRASH, "Remove from level", Color32::LIGHT_RED) {
+                Some(Edit::Remove)
+            } else {
+                None
+            }
+        })
+        .and_then(|r| r.inner)
+}
+
+/// One entry of a ⋯ menu: an icon and a name. Closes the menu when clicked.
+fn menu_item(ui: &mut Ui, icon: char, label: &str, color: Color32) -> bool {
+    let glyph = ui.id().with(("sound_item", label));
+    let button = Button::new((
+        Atom::custom(glyph, Vec2::splat(18.)),
+        RichText::new(label).color(color),
+    ))
+    .atom_ui(ui);
+    if let Some(rect) = button.rect(glyph) {
+        lucide(ui.painter(), rect.center(), icon, 16., color);
+    }
+    let clicked = button.response.clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
+/// Why `text` can't be the new name of the imported sound `old`, if it can't.
+fn name_problem(bank: &Sound, old: &str, text: &str) -> Option<&'static str> {
+    let new = text.trim();
+    if new.is_empty() {
+        Some("Give the sound a name.")
+    } else if new.len() > 128 {
+        Some("That name is too long.")
+    } else if new != old && bank.names().any(|n| n == new) {
+        Some("Another sound already has this name.")
+    } else {
+        None
+    }
+}
+
+/// A box to type an imported sound's new name, with save and cancel. Returns `Some(true)` to
+/// save, `Some(false)` to cancel.
+fn rename_row(ui: &mut Ui, bank: &Sound, edit: &mut Rename) -> Option<bool> {
+    let problem = name_problem(bank, &edit.name, &edit.text);
+    let mut result = None;
+    ui.horizontal(|ui| {
+        ui.set_min_height(ROW);
+        ui.spacing_mut().item_spacing.x = 2.;
+        let room = ui.available_width() - 2. * 30.;
+        let id = Id::new("sound_rename_box");
+        let mut output = ui
+            .allocate_ui(vec2(room, BOX), |ui| {
+                text_box(
+                    ui,
+                    TextEdit::singleline(&mut edit.text)
+                        .id(id)
+                        .char_limit(128)
+                        .desired_width(f32::INFINITY),
+                )
+            })
+            .inner;
+        if !edit.started {
+            // Start with the whole name chosen, so typing replaces it.
+            edit.started = true;
+            output.response.request_focus();
+            let end = text::CCursor::new(edit.text.chars().count());
+            output
+                .state
+                .cursor
+                .set_char_range(Some(text::CCursorRange::two(text::CCursor::new(0), end)));
+            output.state.store(ui.ctx(), id);
+        }
+        let done = output.response.lost_focus();
+        let (enter, escape) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+        if done && enter && problem.is_some() {
+            // Stay in the box, so the name can be fixed or Escape can cancel.
+            output.response.request_focus();
+        }
+        ui.add_space(4.);
+        let save = ui
+            .add_enabled_ui(problem.is_none(), |ui| {
+                icon_action(ui, CHECK, "Save the new name")
+            })
+            .inner
+            .clicked();
+        let cancel = icon_action(ui, CLOSE, "Keep the old name").clicked();
+        if save || (done && enter && problem.is_none()) {
+            result = Some(true);
+        } else if cancel || (done && escape) {
+            result = Some(false);
+        }
+    });
+    match problem {
+        Some(problem) => {
+            let size = TextStyle::Body.resolve(ui.style()).size - 1.;
+            ui.colored_label(Color32::LIGHT_YELLOW, RichText::new(problem).size(size));
+        }
+        None => {
+            caption(ui, "Scripts that play it by name need the new name too.");
+        }
+    }
+    result
+}
+
+fn rename_clip(bank: &mut Sound, old: &str, new: &str) {
+    if let Some(data) = bank.clips.remove(old) {
+        bank.clips.insert(new.to_owned(), data);
+        for event in &mut bank.events {
+            if event == old {
+                *event = new.to_owned();
+            }
+        }
+    }
+}
+
+fn remove_clip(bank: &mut Sound, name: &str) {
+    bank.clips.remove(name);
+    for event in &mut bank.events {
+        if event == name {
+            event.clear();
+        }
+    }
+}
+
+/// The library's main action: a white button with an upload icon that fills the width.
+fn import_button(ui: &mut Ui) -> Response {
+    // Centered, so the icon and the name sit in the middle of the wide button.
+    ui.with_layout(Layout::top_down(Align::Center), |ui| {
+        // Last frame's state of this button, to pick its fill before drawing it.
+        let id = ui.next_auto_id();
+        let (hot, down) = ui.ctx().read_response(id).map_or((false, false), |r| {
+            let enabled = r.enabled();
+            (
+                enabled && (r.hovered() || r.has_focus()),
+                enabled && r.is_pointer_button_down_on(),
+            )
+        });
+        let fill = if down {
+            Color32::from_rgb(208, 208, 214)
+        } else if hot {
+            Color32::from_rgb(228, 228, 233)
+        } else {
+            WHITE
+        };
+        let glyph = id.with("icon");
+        let button = Button::new((
+            Atom::custom(glyph, Vec2::splat(16.)),
+            RichText::new("Import a WAV file").color(FIELD).strong(),
+        ))
+        .fill(fill)
+        .min_size(vec2(ui.available_width(), BOX))
+        .atom_ui(ui);
+        if let Some(rect) = button.rect(glyph) {
+            lucide(ui.painter(), rect.center(), UPLOAD, 16., FIELD);
+        }
+        button.response
+    })
+    .inner
 }
