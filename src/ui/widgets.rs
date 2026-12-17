@@ -4,7 +4,7 @@
 //!
 //! The colors live at the top of `src/ui.rs`. Keep to them, so every panel feels like one app.
 //!
-//! - The look is near-black with hairline edges: depth comes from `LINE`, not from gray fills.
+//! - The look is near-black with borderless cards; `LINE` edges are for buttons and boxes only.
 //! - `PANEL` is the panel and window background, `BAR` the top and status bars.
 //! - `SURFACE` fills the cards that [`Section`] draws, a step lighter than the panel, with no
 //!   edge.
