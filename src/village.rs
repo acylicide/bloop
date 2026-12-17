@@ -6,6 +6,7 @@ use crate::{
     geometry::*,
     land,
     level::Kind,
+    park, waterside,
 };
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -13,16 +14,16 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 // Weathered limestone for carved work: quoins, sills, treads and monuments.
 pub const DRESSED: &[u32] = &[0xeadfc6, 0xdfd2b6, 0xf0e6cf, 0xd5c8ab, 0xe4d7bc];
 // Warm field stone. Shade cools it toward the boulders' gray.
-const FIELD: &[u32] = &[0xc4b39a, 0xb5a48c, 0xcdbda3, 0xa99a84, 0xbcab92, 0xd2c3a8];
+pub const FIELD: &[u32] = &[0xc4b39a, 0xb5a48c, 0xcdbda3, 0xa99a84, 0xbcab92, 0xd2c3a8];
 const BRICK: &[u32] = &[0xd86a45, 0xcc5f3f, 0xe0784e, 0xc25840, 0xe68658, 0xd26a4a];
 const MORTAR: u32 = 0xd8c7a6;
-const FOOTING: u32 = 0x9a8c78;
+pub const FOOTING: u32 = 0x9a8c78;
 pub const MOSS: &[u32] = &[0x77a34c, 0xa0bc59, 0x5f9443, 0x8db84e];
 pub const IRON: u32 = 0x3b3646;
-const GLOW: u32 = 0xffd46a;
-const GLASS: u32 = 0x3c5672;
+pub const GLOW: u32 = 0xffd46a;
+pub const GLASS: u32 = 0x3c5672;
 pub const SHINGLE: &[u32] = &[0x974937, 0xb35d39, 0xa75133, 0xc66c40, 0x9d5037];
-const ROPE: u32 = 0xe8c27a;
+pub const ROPE: u32 = 0xe8c27a;
 const MONUMENT: u32 = 0xd3ccb8;
 
 // Six stone steps climb toward -Z. Their deck matches these treads.
@@ -73,6 +74,14 @@ pub fn bounds(kind: Kind) -> Vec3 {
         Kind::Palm => vec3(3.24, 5.1, 2.4),
         Kind::AutumnTree => vec3(2.8, 5.76, 2.45),
         Kind::BlossomTree => vec3(3.3, 4.8, 2.48),
+        Kind::Swing => vec3(1.65, 2.34, 1.05),
+        Kind::PicnicCloth => vec3(1.0, 0.56, 0.8),
+        Kind::Fountain => vec3(1.5, 2.19, 1.36),
+        Kind::Lighthouse => vec3(1.36, 6.27, 1.28),
+        Kind::Boat => vec3(1.35, 0.66, 0.51),
+        Kind::Dock => vec3(1.17, 1.92, 1.52),
+        Kind::Pier => vec3(1.12, 1.67, 1.05),
+        Kind::PondBridge => vec3(1.19, 1.46, 0.87),
         _ => unreachable!(),
     }
 }
@@ -100,6 +109,10 @@ pub fn radius(kind: Kind) -> f32 {
         Kind::Palm => 0.28,
         Kind::AutumnTree => 0.4,
         Kind::BlossomTree => 0.36,
+        Kind::Swing => 0.3,
+        Kind::Fountain => 1.05,
+        Kind::Lighthouse => 0.95,
+        Kind::Boat => 0.5,
         _ => 0.,
     }
 }
@@ -118,6 +131,12 @@ pub fn rigid(kind: Kind) -> bool {
             | Kind::Table
             | Kind::StreetLamp
             | Kind::MarketStall
+            | Kind::Swing
+            | Kind::Fountain
+            | Kind::Lighthouse
+            | Kind::Dock
+            | Kind::Pier
+            | Kind::PondBridge
     )
 }
 
@@ -129,6 +148,8 @@ pub fn footprint(kind: Kind) -> Vec2 {
         Kind::Gravestone => vec2(0.32, 0.2),
         Kind::Cart => vec2(1.1, 0.66),
         Kind::Pumpkin => vec2(0.6, 0.5),
+        Kind::Boat => vec2(1.2, 0.45),
+        Kind::PicnicCloth => vec2(0.9, 0.7),
         _ => Vec2::ONE,
     }
 }
@@ -148,6 +169,8 @@ pub fn light(kind: Kind) -> Option<(Vec3, f32)> {
         Kind::Lantern => Some((Vec3::Y * 0.22, 0.42)),
         Kind::StreetLamp => Some((Vec3::Y * 2.86, 0.92)),
         Kind::Shrine => Some((vec3(0., 1.08, 0.1), 0.34)),
+        Kind::Dock => Some((crate::waterside::DOCK_LAMP, 0.42)),
+        Kind::Lighthouse => Some((crate::waterside::BEACON, 1.5)),
         _ => None,
     }
 }
@@ -176,6 +199,14 @@ pub fn assemble(m: &mut Batch, kind: Kind, extra: u8, b: Build) {
         Kind::Shrine => shrine(m, b.lit),
         Kind::Windmill => windmill(m),
         Kind::Gravestone => gravestone(m),
+        Kind::Swing => park::swing(m, &posts),
+        Kind::PicnicCloth => park::picnic(m, b.dressed),
+        Kind::Fountain
+        | Kind::Lighthouse
+        | Kind::Boat
+        | Kind::Dock
+        | Kind::Pier
+        | Kind::PondBridge => waterside::assemble(m, kind, &posts, b),
         _ => unreachable!("{kind:?} is not part of the village kit"),
     }
 }
@@ -282,7 +313,7 @@ pub fn ivy(m: &mut Batch, r: &mut Rng, top: Vec3, length: f32, out: Vec3) {
     }
 }
 
-fn tufts(m: &mut Batch, r: &mut Rng, x0: f32, x1: f32, z: f32, count: usize) {
+pub fn tufts(m: &mut Batch, r: &mut Rng, x0: f32, x1: f32, z: f32, count: usize) {
     for _ in 0..count {
         let p = vec2(r.range(x0, x1), z + r.range(-0.05, 0.05));
         land::tuft(m, r, p, |_| 0.);
@@ -311,7 +342,7 @@ pub fn bloom(m: &mut Batch, p: Vec3, col: u32, s: f32) {
     );
 }
 
-fn posy(r: &mut Rng) -> u32 {
+pub fn posy(r: &mut Rng) -> u32 {
     r.pick(&[0xfffce0, 0xffd839, 0xff8065, 0xb1a1ff, 0xed3554, 0xff8fb0])
 }
 
@@ -430,7 +461,7 @@ fn course(
     }
 }
 
-fn stone_block(m: &mut Batch, center: Vec3, size: Vec3, rot: Quat, col: Vec3) {
+pub fn stone_block(m: &mut Batch, center: Vec3, size: Vec3, rot: Quat, col: Vec3) {
     let half = size * 0.5;
     for (u, v, n) in [
         (Vec3::X, Vec3::Y, Vec3::Z),
@@ -1126,7 +1157,7 @@ fn window_boxes(m: &mut Batch, posts: &[f32], b: Build) {
 // Well.
 
 /// One ring of stones between heights y0 and y1, offset by `phase` stones.
-fn ring_course(
+pub fn ring_course(
     m: &mut Batch,
     r: &mut Rng,
     (y0, y1): (f32, f32),
@@ -1282,7 +1313,7 @@ fn well(m: &mut Batch) {
     }
 }
 
-fn bucket(m: &mut Batch, base: Vec3, radius: f32, water: bool) {
+pub fn bucket(m: &mut Batch, base: Vec3, radius: f32, water: bool) {
     let h = radius * 1.7;
     m.tube(
         base,

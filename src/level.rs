@@ -86,10 +86,18 @@ pub enum Kind {
     Palm,
     AutumnTree,
     BlossomTree,
+    Swing,
+    PicnicCloth,
+    Fountain,
+    Lighthouse,
+    Boat,
+    Dock,
+    Pier,
+    PondBridge,
     Imported(usize),
 }
 
-pub const PALETTE: [Kind; 67] = [
+pub const PALETTE: [Kind; 75] = [
     Kind::Traveler,
     Kind::Oak,
     Kind::Pine,
@@ -157,6 +165,14 @@ pub const PALETTE: [Kind; 67] = [
     Kind::Palm,
     Kind::AutumnTree,
     Kind::BlossomTree,
+    Kind::Swing,
+    Kind::PicnicCloth,
+    Kind::Fountain,
+    Kind::Lighthouse,
+    Kind::Boat,
+    Kind::Dock,
+    Kind::Pier,
+    Kind::PondBridge,
 ];
 
 impl Kind {
@@ -175,6 +191,9 @@ impl Kind {
                 | Self::Table
                 | Self::MarketStall
                 | Self::Crops
+                | Self::Swing
+                | Self::Pier
+                | Self::PondBridge
         )
     }
 
@@ -213,13 +232,28 @@ impl Kind {
                 | Self::StreetLamp
                 | Self::MarketStall
                 | Self::Cart
+                | Self::Swing
+                | Self::PicnicCloth
         )
     }
 
     pub fn is_landmark(self) -> bool {
         matches!(
             self,
-            Self::Pillar | Self::Statue | Self::Shrine | Self::Windmill | Self::Gravestone
+            Self::Pillar
+                | Self::Statue
+                | Self::Shrine
+                | Self::Windmill
+                | Self::Gravestone
+                | Self::Fountain
+                | Self::Lighthouse
+        )
+    }
+
+    pub fn is_waterside(self) -> bool {
+        matches!(
+            self,
+            Self::Boat | Self::Dock | Self::Pier | Self::PondBridge
         )
     }
 
@@ -257,6 +291,7 @@ impl Kind {
         self.is_camp()
             || self.is_village()
             || self.is_landmark()
+            || self.is_waterside()
             || matches!(self, Self::Pumpkin | Self::Crops)
     }
 
@@ -264,7 +299,12 @@ impl Kind {
     pub fn lights(self) -> bool {
         matches!(
             self,
-            Self::Campfire | Self::Lantern | Self::StreetLamp | Self::Shrine
+            Self::Campfire
+                | Self::Lantern
+                | Self::StreetLamp
+                | Self::Shrine
+                | Self::Dock
+                | Self::Lighthouse
         )
     }
 
@@ -349,6 +389,14 @@ impl Kind {
             Self::Palm => "Palm",
             Self::AutumnTree => "Autumn tree",
             Self::BlossomTree => "Blossom tree",
+            Self::Swing => "Swing",
+            Self::PicnicCloth => "Picnic cloth",
+            Self::Fountain => "Fountain",
+            Self::Lighthouse => "Lighthouse",
+            Self::Boat => "Boat",
+            Self::Dock => "Dock",
+            Self::Pier => "Pier",
+            Self::PondBridge => "Pond bridge",
             Self::Imported(_) => "Imported",
         }
     }
@@ -422,7 +470,15 @@ impl Kind {
             | Self::Cactus
             | Self::Palm
             | Self::AutumnTree
-            | Self::BlossomTree => crate::village::bounds(self),
+            | Self::BlossomTree
+            | Self::Swing
+            | Self::PicnicCloth
+            | Self::Fountain
+            | Self::Lighthouse
+            | Self::Boat
+            | Self::Dock
+            | Self::Pier
+            | Self::PondBridge => crate::village::bounds(self),
             Self::Imported(i) => level.assets[i].bounds,
         }
     }
@@ -630,6 +686,7 @@ impl Object {
             Kind::CampLog => 0.79,
             Kind::Firewood => 0.25,
             Kind::Cart => crate::village::CART_REACH,
+            Kind::Boat => crate::waterside::BOAT_REACH,
             _ => self.extra_half(),
         }
     }
@@ -653,6 +710,11 @@ impl Object {
         let q = local.abs();
         let h = match self.kind {
             Kind::Stairs => crate::village::stair_height(local, self.half_span())?,
+            Kind::Dock => crate::waterside::dock_height(local)?,
+            Kind::Pier => crate::waterside::pier_height(local, self.half_span())?,
+            Kind::PondBridge => {
+                crate::waterside::bridge_height(self.build.span, local, self.half_span())?
+            }
             Kind::Bridge if q.x < 2.4 + self.extra_half() && q.y < 0.86 => {
                 land::bridge_height(q.x * 2.4 / (2.4 + self.extra_half()) + 6.2)
             }
@@ -933,6 +995,12 @@ impl SpatialGrid {
             }
             if o.kind == Kind::Stairs {
                 radius = radius.max(crate::village::STAIR_RUN * o.scale);
+            }
+            if matches!(o.kind, Kind::Pier | Kind::PondBridge) {
+                radius = radius.max(crate::waterside::PIER * o.scale);
+            }
+            if o.kind == Kind::Dock {
+                radius = radius.max(crate::waterside::DOCK.length() * o.scale);
             }
             if o.kind == Kind::Bridge {
                 radius = radius.max(2.56 * o.scale);

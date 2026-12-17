@@ -630,6 +630,7 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                     (Shelf::Build, "Build"),
                     (Shelf::Village, "Village"),
                     (Shelf::Landmarks, "Landmarks"),
+                    (Shelf::Waterside, "Waterside"),
                     (
                         Shelf::Imported,
                         &format!("Imported  {}", ed.level.assets.len()),
@@ -659,6 +660,7 @@ fn shelf(ctx: &Context, ed: &mut Editor, panels: &mut Panels) {
                             Shelf::Build => kind.is_camp(),
                             Shelf::Village => kind.is_village(),
                             Shelf::Landmarks => kind.is_landmark(),
+                            Shelf::Waterside => kind.is_waterside(),
                             Shelf::Imported => false,
                         });
                         let imports = (0..if shelf == Shelf::Imported {

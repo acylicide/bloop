@@ -372,7 +372,15 @@ pub fn mesh(kind: Kind, effect: Effect, extra: u8) -> Mesh {
         | Kind::MarketStall
         | Kind::Cart
         | Kind::Pumpkin
-        | Kind::Crops => return crate::camp::mesh(kind, extra),
+        | Kind::Crops
+        | Kind::Swing
+        | Kind::PicnicCloth
+        | Kind::Fountain
+        | Kind::Lighthouse
+        | Kind::Boat
+        | Kind::Dock
+        | Kind::Pier
+        | Kind::PondBridge => return crate::camp::mesh(kind, extra),
         Kind::TallGrass
         | Kind::Fern
         | Kind::Sunflower

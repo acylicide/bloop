@@ -1,6 +1,6 @@
 //! The Properties panel: the selected object, terrain brushes, the level, its land and weather.
 use super::*;
-use crate::camp::{Crop, Fence, Roof};
+use crate::camp::{Crop, Fence, Roof, Span};
 use std::{ops::RangeInclusive, path::PathBuf};
 
 /// Narrowest Properties can be dragged, so every choice keeps its icon and name and names such
@@ -350,7 +350,7 @@ fn tinted_button(ui: &mut Ui, icon: char, label: &str, color: Color32) -> Respon
     button.response
 }
 
-// Line drawings for the choices of roof, fence, crop and pixel size.
+// Line drawings for the choices of roof, fence, crop, bridge and pixel size.
 
 fn stroke(ink: Color32) -> Stroke {
     Stroke::new(1.6_f32, ink)
@@ -484,6 +484,80 @@ fn draw_crop(p: &Painter, r: Rect, ink: Color32, crop: Crop) {
                 p.line_segment([pos2(c.x, top), pos2(c.x + dx, y)], stroke(ink));
             }
             p.line_segment([pos2(c.x - 3., top + 5.), pos2(c.x, top + 5.)], stroke(ink));
+        }
+    }
+}
+
+fn draw_span(p: &Painter, r: Rect, ink: Color32, span: Span) {
+    let (l, rr, b) = (r.left() + 2., r.right() - 2., r.bottom() - 1.);
+    let w = rr - l;
+    let curve = |lift: f32, rise: f32| -> Vec<Pos2> {
+        (0..=12)
+            .map(|i| {
+                let t = i as f32 / 12.;
+                let u = 2. * t - 1.;
+                pos2(l + w * t, b - 4. - lift - rise * (1. - u * u))
+            })
+            .collect()
+    };
+    // A ripple of water under every bridge.
+    let water = (0..=8)
+        .map(|i| {
+            let t = i as f32 / 8.;
+            pos2(
+                l - 1. + (w + 2.) * t,
+                b + if i % 2 == 0 { 0. } else { -1.2 },
+            )
+        })
+        .collect();
+    p.add(Shape::line(water, Stroke::new(1.0_f32, ink)));
+    match span {
+        Span::Arched => {
+            let (deck, rail) = (curve(0., 9.), curve(8., 9.));
+            for i in [0, 3, 6, 9, 12] {
+                p.line_segment([deck[i], rail[i]], Stroke::new(1.2_f32, ink));
+            }
+            p.add(Shape::line(deck, Stroke::new(2.4_f32, ink)));
+            p.add(Shape::line(rail, stroke(ink)));
+        }
+        Span::Stone => {
+            let (deck, top) = (curve(0., 7.), curve(5., 7.));
+            p.add(Shape::line(deck, Stroke::new(2.4_f32, ink)));
+            p.add(Shape::line(top, stroke(ink)));
+            // The arch, springing from the water.
+            let c = pos2(r.center().x, b - 1.);
+            let arch = (0..=10)
+                .map(|i| {
+                    let a = std::f32::consts::PI * i as f32 / 10.;
+                    c + vec2(-a.cos() * 6., -a.sin() * 6.)
+                })
+                .collect();
+            p.add(Shape::line(arch, stroke(ink)));
+            for x in [l, rr] {
+                p.line_segment([pos2(x, b - 4.), pos2(x, b - 9.)], stroke(ink));
+            }
+        }
+        Span::Plank => {
+            let y = b - 6.;
+            p.line_segment(
+                [pos2(l - 1., y), pos2(rr + 1., y)],
+                Stroke::new(2.4_f32, ink),
+            );
+            for x in [l + 1., r.center().x, rr - 1.] {
+                p.line_segment(
+                    [pos2(x, y + 4.), pos2(x, y - 11.)],
+                    Stroke::new(1.4_f32, ink),
+                );
+            }
+            for (a, b2) in [(l + 1., r.center().x), (r.center().x, rr - 1.)] {
+                let rope = (0..=6)
+                    .map(|i| {
+                        let t = i as f32 / 6.;
+                        pos2(a + (b2 - a) * t, y - 10. + 3. * 4. * t * (1. - t))
+                    })
+                    .collect();
+                p.add(Shape::line(rope, Stroke::new(1.2_f32, ink)));
+            }
         }
     }
 }
@@ -689,6 +763,9 @@ fn build_title(kind: Kind) -> (char, &'static str) {
         Kind::Table => (RULER, "Table"),
         Kind::MarketStall => (PACKAGE, "Market stall"),
         Kind::Crops => (SPROUT, "Crop bed"),
+        Kind::Swing => (RULER, "Swing"),
+        Kind::Pier => (WAVES, "Pier"),
+        Kind::PondBridge => (WAVES, "Pond bridge"),
         _ => (HOME, "Wall"),
     }
 }
@@ -720,7 +797,7 @@ fn build(ui: &mut Ui, obj: &mut Object) -> bool {
     split
 }
 
-/// The style of a roof, fence or crop bed, as little drawings.
+/// The style of a roof, fence, crop bed or pond bridge, as little drawings.
 fn build_style(ui: &mut Ui, obj: &mut Object) {
     let b = &mut obj.build;
     match obj.kind {
@@ -775,6 +852,23 @@ fn build_style(ui: &mut Ui, obj: &mut Object) {
                     crops.iter().position(|&c| c == b.crop),
                 ) {
                     b.crop = crops[i];
+                }
+            });
+        }
+        Kind::PondBridge => {
+            field_stack(ui, "Bridge style", "", |ui| {
+                let spans = [Span::Arched, Span::Stone, Span::Plank];
+                let draw =
+                    |span| move |p: &Painter, r: Rect, ink: Color32| draw_span(p, r, ink, span);
+                let (arched, stone, plank) =
+                    (draw(Span::Arched), draw(Span::Stone), draw(Span::Plank));
+                if let Some(i) = pictures(
+                    ui,
+                    "span",
+                    &[("Arched", &arched), ("Stone", &stone), ("Plank", &plank)],
+                    spans.iter().position(|&s| s == b.span),
+                ) {
+                    b.span = spans[i];
                 }
             });
         }
@@ -933,18 +1027,43 @@ fn build_options(ui: &mut Ui, obj: &mut Object) {
             switch(ui, &mut b.left, "Left edge", edges);
             switch(ui, &mut b.right, "Right edge", edges);
         }
+        Kind::Pier => {
+            let rails = "Turn off a railing where boats tie up or another piece joins.";
+            switch(ui, &mut b.left, "Back railing", rails);
+            switch(ui, &mut b.right, "Front railing", rails);
+        }
         _ => (),
+    }
+}
+
+/// The switch that loads an object with its odds and ends: its name, its help and the tip of
+/// the Appearance reset.
+fn dressing(kind: Kind) -> Option<(&'static str, &'static str, &'static str)> {
+    match kind {
+        Kind::Cart => Some(("Cargo", "", "Reset the tint, shadow and cargo")),
+        Kind::Boat => Some((
+            "Oars",
+            "Oars, a coil of rope and a bailer in the boat.",
+            "Reset the tint, shadow and oars",
+        )),
+        Kind::PicnicCloth => Some((
+            "Picnic",
+            "A basket, a pie, sandwiches and lemonade on the cloth.",
+            "Reset the tint, shadow and picnic",
+        )),
+        _ => None,
     }
 }
 
 fn appearance(ui: &mut Ui, obj: &mut Object) {
     let lamp = obj.kind.lights();
+    let dressing = dressing(obj.kind);
     let tip = if obj.kind == Kind::Particles {
         "Reset the tint, effect and speed"
     } else if lamp {
         "Reset the tint, shadow and light"
-    } else if obj.kind == Kind::Cart {
-        "Reset the tint, shadow and cargo"
+    } else if let Some((_, _, tip)) = dressing {
+        tip
     } else {
         "Reset the tint and shadow"
     };
@@ -998,8 +1117,8 @@ fn appearance(ui: &mut Ui, obj: &mut Object) {
                 };
                 switch(ui, &mut obj.build.lit, "Lit", help);
             }
-            if obj.kind == Kind::Cart {
-                switch(ui, &mut obj.build.dressed, "Cargo", "");
+            if let Some((label, help, _)) = dressing {
+                switch(ui, &mut obj.build.dressed, label, help);
             }
         });
     if card.clicked(RESET) {
@@ -1009,7 +1128,7 @@ fn appearance(ui: &mut Ui, obj: &mut Object) {
         settings.cast_shadow = defaults.cast_shadow;
         settings.particle_speed = defaults.particle_speed;
         obj.effect = Effect::default();
-        if lamp || obj.kind == Kind::Cart {
+        if lamp || dressing.is_some() {
             let build = crate::camp::Build::default();
             obj.build.lit = build.lit;
             obj.build.dressed = build.dressed;
@@ -1502,6 +1621,16 @@ fn level_page(ui: &mut Ui, ed: &mut Editor) {
                         sizes.iter().position(|&n| n == ed.pixel_size),
                     ) {
                         ed.pixel_size = sizes[i];
+                    }
+                    let shown = ed.pixel_factor();
+                    if shown != ed.pixel_size {
+                        note_line(
+                            ui,
+                            &format!(
+                                "The view is too big to draw at {}×, so it shows at {shown}×. A smaller window allows finer pixels.",
+                                ed.pixel_size
+                            ),
+                        );
                     }
                 },
             );
@@ -2271,6 +2400,16 @@ mod tests {
         click(&mut ed, "Campfire");
         click(&mut ed, "Lit");
         assert!(!ed.level.objects[4].build.lit);
+        click(&mut ed, "Waterside");
+        click(&mut ed, "Pond bridge");
+        click(&mut ed, "Stone");
+        assert_eq!(ed.level.objects[5].build.span, Span::Stone);
+        click(&mut ed, "Pier");
+        click(&mut ed, "Front railing");
+        assert!(!ed.level.objects[6].build.right && ed.level.objects[6].build.left);
+        click(&mut ed, "Boat");
+        click(&mut ed, "Oars");
+        assert!(!ed.level.objects[7].build.dressed);
     }
 
     /// Draws Properties alone on a screen of `size`, with these input events.

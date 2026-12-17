@@ -91,6 +91,14 @@ impl Clearings {
             Kind::Shrine => vec2(0.66, 0.56),
             Kind::Statue => Vec2::splat(0.72),
             Kind::Pillar => Vec2::splat(0.5),
+            Kind::Swing => vec2(o.half_span(), 0.62),
+            Kind::PicnicCloth => crate::park::CLOTH + 0.04,
+            Kind::Fountain => Vec2::splat(1.16),
+            Kind::Lighthouse => Vec2::splat(1.2),
+            Kind::Boat => vec2(1.3, 0.5),
+            Kind::Dock => crate::waterside::DOCK,
+            Kind::Pier => vec2(o.half_span() + 0.1, 0.9),
+            Kind::PondBridge => vec2(o.half_span() + 0.1, 0.7),
             _ => return,
         } * o.scale;
         let size = vec2(256., 192.);
@@ -530,6 +538,24 @@ fn sync_scene(
         let mut tf = obj.transform();
         tf.translation.y +=
             lib.surface.as_ref().map_or(0., |f| f.height(obj.pos())) + obj.bob_offset(t, i);
+        let afloat = || {
+            lib.surface.as_ref().map_or_else(
+                || level.terrain == Terrain::Creek && land::bank_distance(obj.pos()) < 0.,
+                |f| f.surface(obj.pos()) == crate::terrain::Surface::Water,
+            )
+        };
+        if obj.kind == Kind::Boat
+            && obj.role == Role::Scenery
+            && obj.position[1].abs() < 0.1
+            && !editor.calm
+            && afloat()
+        {
+            // Boats ride the water with a slow bob and roll.
+            let phase = t * 1.6 + i as f32 * 2.3;
+            tf.translation.y += 0.022 * obj.scale * phase.sin();
+            tf.rotation *= Quat::from_rotation_x(0.035 * (phase * 0.8 + 0.7).sin())
+                * Quat::from_rotation_z(0.02 * (phase * 0.6).cos());
+        }
         let grown = editor.arrival(i);
         if grown < 1. {
             // Pop in from the ground with a small overshoot.

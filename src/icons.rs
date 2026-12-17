@@ -398,6 +398,38 @@ fn glyph(kind: Kind) -> &'static [&'static str] {
             "..kkw...", ".kkwkkk.", "kwkkKkkw", "kkKkkKk.", ".K.bb.K.", "...b....", "..bb.k..",
             ".k.bb...",
         ],
+        Kind::Swing => &[
+            "oooooooo", "b.c..c.b", "b.c..c.b", "b.c..c.b", "b.c..c.b", "b.oooo.b", "b......b",
+            "bg.gg.gb",
+        ],
+        Kind::PicnicCloth => &[
+            "........", "...bb...", "..b..b..", "..obbo.r", "rprooprp", "pwpwpwpw", "rprprprp",
+            "pwpwpwpw",
+        ],
+        Kind::Fountain => &[
+            "...tt...", "..taat..", ".t.as.t.", ".t.as.t.", "saaaaaad", "sTtTtTtd", "saaaaadd",
+            ".adddda.",
+        ],
+        Kind::Lighthouse => &[
+            "...RR...", "..myym..", ".mmmmmm.", "...ww...", "..rrrr..", "..wwww..", ".rrrrrr.",
+            "aawwwwaa",
+        ],
+        Kind::Boat => &[
+            "........", ".......b", "b.....bb", "bbbbbbbb", "TTTTTTT.", "cccccc..", ".rrrr...",
+            "tTtTtTtT",
+        ],
+        Kind::Dock => &[
+            ".y......", ".m......", ".b....b.", "oooooooo", "bbbbbbbb", "tbtTtbtT", "TbtTtbtT",
+            "tTtTtTtT",
+        ],
+        Kind::Pier => &[
+            "......w.", "b..b..b.", "yyyyyyyy", "b.cb.cb.", "oooooooo", "bbbbbbbb", "tbtTbTtb",
+            "tTtTtTtT",
+        ],
+        Kind::PondBridge => &[
+            "..b..b..", ".yyyyyy.", "y.b..b.y", "boooooob", "oo....oo", "o..tt..o", "tTtTtTtT",
+            "TtTtTtTt",
+        ],
         Kind::Cube | Kind::Imported(_) => &[
             ".....aa.....",
             "...aassaa...",

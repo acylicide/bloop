@@ -87,15 +87,27 @@ Scenery follows the ground after painting, moving, rotating or resizing. Posts s
 
 ## Build a village
 
-Select **Village** on the shelf for stone and brick walls, stairs, window boxes, a well, a bench, a table, a barrel, a crate, a lantern, a street lamp, a market stall and a cart. **Landmarks** holds a ruined pillar, a statue, a shrine, a windmill and a gravestone.
+Select **Village** on the shelf for stone and brick walls, stairs, window boxes, a well, a bench, a table, a barrel, a crate, a lantern, a street lamp, a market stall, a cart, a swing and a picnic cloth. **Landmarks** holds a ruined pillar, a statue, a shrine, a windmill, a gravestone, a fountain and a lighthouse.
 
 1. Stone walls, brick walls, stairs, window boxes, benches, tables and market stalls are modular like cabin walls. Snap them end to end, set **Bay width** and **Extra sections**, or choose **Split bays**. Masonry stands 2.5 units tall, so it meets timber walls and roofs at the same height.
 2. **Windows** adds a shuttered window to every bay of a stone or brick wall. To hang a planter under each sill, add a **Window box** at the same position, rotation and bay width. **Garden wall** turns the wall into a waist-high run with capped piers.
 3. Each flight of **Stairs** climbs 1.2 units in six steps toward its back. In play, walk up from the front. Turn off **Left wall** or **Right wall** where a flight meets a wall. To keep climbing, place another flight at Y = 1.2 directly behind the first.
 4. **Left arm** and **Right arm** shape bench ends. **Table setting** lays out bread, fruit, a jug and candles, and **Candles lit** lights them. **Produce** fills the market stall and **Cargo** loads the cart.
-5. Lanterns, street lamps and the shrine have **Lit**. Lit lamps glow and warm nearby surfaces, sharing the eight-light limit with campfires.
+5. A **Swing** hangs one seat in each bay. Use **Extra sections** for a longer set. The **Picnic cloth** lies over bumps in the ground. Turn off **Picnic** under **Appearance** to clear away the basket, pie, sandwiches and lemonade.
+6. Lanterns, street lamps, the shrine and the lighthouse have **Lit**. Lit lamps glow and warm nearby surfaces, sharing the eight-light limit with campfires. The lighthouse lamp reaches farthest, and its windows glow too.
 
-Stone and brick walls follow the ground post by post and fill the gap under their footings with stone. Stairs, the well, benches, tables, stalls, street lamps and landmarks stay level on slopes, and their bases reach down to lower ground. Stone and wood collect snow, warm on sand and darken near the waterline, like the camp pieces.
+Stone and brick walls follow the ground post by post and fill the gap under their footings with stone. Stairs, the well, benches, tables, stalls, street lamps, swings and landmarks stay level on slopes, and their bases reach down to lower ground. Stone and wood collect snow, warm on sand and darken near the waterline, like the camp pieces. The fountain's water keeps flowing in snow, and the picnic cloth stays clear.
+
+## Build by the water
+
+Paint a pond with the **Water** brush, then choose **Waterside** on the shelf for a boat, a dock, a pier and a pond bridge.
+
+1. A **Boat** placed on water floats at the waterline and bobs gently, unless **Reduce motion** is on. On the bank it rests on the ground. **Oars** under **Appearance** adds oars, a coil of rope and a bailer.
+2. The **Dock** is a landing stage with a ladder at its front. Place its back on the bank and turn it to face the water. Its lantern has **Lit**.
+3. A **Pier** is modular like a fence. Set **Bay width** and **Extra sections** to reach farther out. Turn off **Back railing** or **Front railing** where boats tie up or another piece joins. Docks and piers share one deck height, so a pier can lead to a dock.
+4. Choose a **Pond bridge** style under **Bridge style**: **Arched**, **Stone** or **Plank**. Use **Bay width** and **Extra sections** to span the pond. A stone bridge adds an arch for each bay.
+
+In play, walk onto a dock, pier or pond bridge from the bank and cross over the water. Arched and stone bridges climb toward the middle. Piles and hulls darken only near the waterline, and decks stay level over water.
 
 ## Weather, waterfalls and crossings
 

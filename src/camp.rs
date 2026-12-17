@@ -30,6 +30,15 @@ pub enum Crop {
     Carrot,
 }
 
+/// The style of a pond bridge.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub enum Span {
+    #[default]
+    Arched,
+    Stone,
+    Plank,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Build {
@@ -48,6 +57,7 @@ pub struct Build {
     pub low: bool,
     pub dressed: bool,
     pub crop: Crop,
+    pub span: Span,
 }
 
 impl Default for Build {
@@ -68,6 +78,7 @@ impl Default for Build {
             low: false,
             dressed: true,
             crop: Crop::Wheat,
+            span: Span::Arched,
         }
     }
 }
@@ -175,6 +186,13 @@ impl Placement {
         };
         let mut build = self.build;
         let (offset, surface) = sample(Vec2::ZERO);
+        // Decks keep to the ground at their middle, as walking does, even over water.
+        let offset = if crate::waterside::decked(self.kind) {
+            0.
+        } else {
+            offset
+        };
+        let tide = crate::waterside::tide(self.kind);
         if self.kind == Kind::Campfire && surface == Surface::Water && !self.elevated {
             build.lit = false;
         }
@@ -253,6 +271,7 @@ impl Placement {
                 let plane = offset + slope.dot(local);
                 match self.kind {
                     Kind::Tent => ground.lerp(plane, (y / 1.9).clamp(0., 1.)),
+                    Kind::PicnicCloth if uv[0] == CANVAS => ground,
                     Kind::Campfire if uv[0] == SOLID => ground,
                     Kind::Campfire if uv[0] == FLAME || uv[0] == EMBER => offset,
                     _ => plane,
@@ -260,7 +279,8 @@ impl Placement {
             };
             p[1] += dy;
             changed |= dy.abs() > 0.0001;
-            if uv[0] == FLAME || uv[0] == EMBER || uv[0] == SPARK {
+            // Flames, glows and water keep their own colors and parameters.
+            if [FLAME, EMBER, SPARK, WATER, CASCADE].contains(&uv[0]) {
                 return;
             }
             match surface {
@@ -272,6 +292,8 @@ impl Placement {
                     return;
                 }
                 Surface::Snow => uv[1] = 1.,
+                // Piles and hulls are only wet up to a little above the waterline.
+                Surface::Water if tide.is_some_and(|wet| p[1] > ground + wet) => return,
                 Surface::Water => {
                     c[0] *= 0.65;
                     c[1] *= 0.78;
