@@ -295,7 +295,7 @@ impl Settings {
                         if switch(ui, &mut enabled, "Share usage data", "").changed() {
                             draft.telemetry = Some(enabled);
                         }
-                        caption(ui, DISCLOSURE);
+                        note_line(ui, DISCLOSURE);
                     });
                 });
                 ui.add_space(10.);

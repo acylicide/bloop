@@ -167,6 +167,12 @@ fn picker(ui: &mut Ui, ed: &mut Editor, view: &mut View) {
     let object = name
         .as_deref()
         .map_or("An object".to_owned(), |n| shorten(n, 22));
+    let about = match &name {
+        Some(n) if ed.object_script => format!(
+            "Runs every frame for {n} only, after the level script. In it, the word this stands for {n}."
+        ),
+        _ => "Runs every frame for the whole level: rules, messages, music and more.".into(),
+    };
     ui.horizontal(|ui| {
         ui.set_min_height(BOX);
         ui.add(Label::new(RichText::new("Script for").color(MUTED)).selectable(false));
@@ -186,17 +192,14 @@ fn picker(ui: &mut Ui, ed: &mut Editor, view: &mut View) {
             Some(_) => view.pick_hint = true,
             None => {}
         }
+        help_icon(ui, &about);
     });
-    let text = match &name {
-        Some(n) if ed.object_script => format!(
-            "Runs every frame for {n} only, after the level script. In it, the word this stands for {n}."
-        ),
-        _ if view.pick_hint => {
-            "To give one object its own script, select it in the scene or in Objects first.".into()
-        }
-        _ => "Runs every frame for the whole level: rules, messages, music and more.".into(),
-    };
-    caption(ui, &text);
+    if view.pick_hint {
+        note_line(
+            ui,
+            "To give one object its own script, select it in the scene or in Objects first.",
+        );
+    }
 }
 
 /// A quiet button that stays lit while its panel is open.
@@ -1317,6 +1320,10 @@ fn guide(ui: &mut Ui, ed: &mut Editor, view: &mut View, alone: bool) {
                     )
                     .selectable(false),
                 );
+                help_icon(
+                    ui,
+                    "Pick a topic. Insert puts an example where your text cursor is in the script.",
+                );
                 right(ui, |ui| {
                     let closed = if alone {
                         quiet_button(ui, ARROW_LEFT, "Back to code").clicked()
@@ -1328,10 +1335,6 @@ fn guide(ui: &mut Ui, ed: &mut Editor, view: &mut View, alone: bool) {
                     }
                 });
             });
-            caption(
-                ui,
-                "Pick a topic. Insert puts an example where your text cursor is in the script.",
-            );
             ui.add_space(2.);
             ScrollArea::vertical()
                 .id_salt("lua-guide")

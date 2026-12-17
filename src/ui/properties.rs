@@ -74,20 +74,19 @@ fn ring_field(
     range: RangeInclusive<f32>,
     about: &str,
 ) -> Response {
+    let help = format!("{about}\n\n{help}");
     marked_stack(
         ui,
         |p, c| ring(p, c, color),
         label,
-        help,
+        &help,
         |ui| {
-            let slider = ui.add(
+            ui.add(
                 SliderField::new(value, range)
                     .decimals(2)
                     .speed(0.02)
                     .label(label),
-            );
-            caption(ui, about);
-            slider
+            )
         },
     )
 }
@@ -881,7 +880,7 @@ fn build_sizes(ui: &mut Ui, obj: &mut Object) {
         }
     }
     let length = 2. * obj.half_span() * obj.scale;
-    caption(
+    note_line(
         ui,
         &format!("{length:.2} grid squares long from end to end, after size and extra sections."),
     );
@@ -1120,12 +1119,23 @@ fn gameplay(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
         Role::Scenery => "Reset the hit radius",
         Role::Pickup => "Reset pickup radius, bob height and message",
     };
-    let mut section = Section::new(GAMEPAD, "Gameplay").help("What it does when you press Play.");
+    let passage_about = match obj.kind {
+        Kind::Waterfall if obj.role == Role::Scenery => {
+            "Its pool blocks the way like water. Rotate it to aim the pool. Moving it brings back the land underneath."
+        }
+        Kind::Cave | Kind::Overhang if obj.role == Role::Scenery => {
+            "Its rock walls block the way. Leave enough headroom to walk through."
+        }
+        _ => "",
+    };
+    let mut section = Section::new(GAMEPAD, "Gameplay")
+        .help("What it does when you press Play.")
+        .caption(passage_about);
     if !(obj.role == Role::Scenery && passage) {
         section = section.action(RESET, tip);
     }
     let card = section.show(ui, |ui| {
-        field_stack(ui, "Game role", "", |ui| {
+        field_stack(ui, "Game role", role_about(obj.role), |ui| {
             let roles = [Role::Scenery, Role::Player, Role::Pickup];
             if let Some(i) = segments(
                 ui,
@@ -1135,7 +1145,6 @@ fn gameplay(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
             ) {
                 obj.role = roles[i];
             }
-            caption(ui, role_about(obj.role));
         });
         let settings = &mut obj.settings;
         match obj.role {
@@ -1145,10 +1154,6 @@ fn gameplay(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
                     .on_hover_text("Grid squares per second, walking with WASD or the arrow keys");
                 number(ui, "Sprint speed", &mut settings.sprint_speed, 0.1..=20., 0.05)
                     .on_hover_text("Grid squares per second while holding Shift");
-                caption(
-                    ui,
-                    "Grid squares per second, walking with WASD or the arrow keys and sprinting with Shift held.",
-                );
                 switch(
                     ui,
                     &mut settings.face_movement,
@@ -1165,18 +1170,7 @@ fn gameplay(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
                 }
             }
             Role::Scenery => match obj.kind {
-                Kind::Waterfall => {
-                    caption(
-                        ui,
-                        "Its pool blocks the way like water. Rotate it to aim the pool. Moving it brings back the land underneath.",
-                    );
-                }
-                Kind::Cave | Kind::Overhang => {
-                    caption(
-                        ui,
-                        "Its rock walls block the way. Leave enough headroom to walk through.",
-                    );
-                }
+                Kind::Waterfall | Kind::Cave | Kind::Overhang => {}
                 _ => {
                     ring_field(
                         ui,
@@ -1252,7 +1246,7 @@ fn gameplay(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
 fn nearby(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
     let door = obj.kind == Kind::Door;
     let card = Section::new(CHAT, "Nearby")
-        .help("What happens when the player comes close: a message on screen, and an action for the E key.")
+        .help("What happens when the player comes close: a message on screen, and an action for the E key. Add a message or an action, then choose how close the player must come.")
         .action(RESET, "Reset the E action, message and hint radius")
         .show(ui, |ui| {
             let settings = &mut obj.settings;
@@ -1330,11 +1324,6 @@ fn nearby(ui: &mut Ui, obj: &mut Object, folder: Option<&Folder>) {
                         "Make the hint radius bigger than the hit radius, or the player can't reach the blue ring.",
                     );
                 }
-            } else {
-                caption(
-                    ui,
-                    "Add a message or an action for E, then choose how close the player must come.",
-                );
             }
         });
     if card.clicked(RESET) {
@@ -1537,7 +1526,7 @@ fn selection_page(ui: &mut Ui, ed: &mut Editor) {
                 });
             }
             if kinds.len() > 5 {
-                caption(ui, &format!("and {} more kinds", kinds.len() - 5));
+                note_line(ui, &format!("and {} more kinds", kinds.len() - 5));
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.;
@@ -1803,8 +1792,14 @@ fn amount(ui: &mut Ui, icon: char, label: &str, help: &str, value: &mut f32) {
 /// Time of day, weather and fireflies.
 fn weather(ui: &mut Ui, ed: &mut Editor) {
     let lights = [Light::Day, Light::Sunset, Light::Night];
+    let about = match ed.level.light {
+        Light::Day => "Now: bright daylight with crisp shadows.",
+        Light::Sunset => "Now: warm, golden light low in the sky.",
+        Light::Night => "Now: a dark sky where lit lamps and campfires glow.",
+    };
     Section::new(SUN_MOON, "Time of day")
         .help("The light over the whole level.")
+        .caption(about)
         .show(ui, |ui| {
             if let Some(i) = segments(
                 ui,
@@ -1814,14 +1809,6 @@ fn weather(ui: &mut Ui, ed: &mut Editor) {
             ) {
                 ed.level.light = lights[i];
             }
-            caption(
-                ui,
-                match ed.level.light {
-                    Light::Day => "Bright daylight with crisp shadows.",
-                    Light::Sunset => "Warm, golden light low in the sky.",
-                    Light::Night => "A dark sky where lit lamps and campfires glow.",
-                },
-            );
         });
     gap(ui);
     let level = &mut ed.level;
@@ -1972,7 +1959,6 @@ pub(super) fn terrain_choice(ui: &mut Ui, terrain: &mut Terrain) {
             }
         });
     }
-    caption(ui, terrain_info(*terrain).0);
 }
 
 pub(super) fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
@@ -2011,8 +1997,6 @@ pub(super) fn terrain_size(ui: &mut Ui, ed: &mut Editor) {
                 ed.terrain_size = current;
             }
         });
-    } else {
-        caption(ui, "Click a number to type a new size, or use − and +.");
     }
 }
 
@@ -2028,7 +2012,8 @@ fn land_page(ui: &mut Ui, ed: &mut Editor) {
         current[0], current[1]
     );
     let card = Section::new(RULER, "Terrain size")
-        .caption(&now)
+        .help("How much land the level has. Click a number to type a new size, or use − and +.")
+        .note(&now)
         .action(MAXIMIZE, "Center the land and fit all of it in the view")
         .show(ui, |ui| terrain_size(ui, ed));
     if card.clicked(MAXIMIZE) {
@@ -2114,50 +2099,45 @@ fn brush_panel(ui: &mut Ui, ed: &mut Editor) -> Rect {
         });
     let palette = paint.response.rect;
     gap(ui);
+    let hint = match ed.brush {
+        Some(Brush::Paint(Surface::Water)) => {
+            "Water levels the ground and blocks the way. Place a bridge to cross it."
+        }
+        Some(Brush::Flatten) => "Brings the land back to its starting height.",
+        Some(Brush::Paint(Surface::Snow)) => {
+            "Lays raised snow. Walk across it in Play to leave footprints."
+        }
+        Some(Brush::Paint(Surface::Dirt)) => "Paints a brown dirt path that follows the slopes.",
+        Some(Brush::Paint(Surface::Ice)) => {
+            "Paints solid ice over water to make a crossing you can walk on."
+        }
+        Some(Brush::Paint(Surface::Ground)) => {
+            "Erases surface paint and brings back the bare ground."
+        }
+        _ => "Drag in the scene to brush. Ctrl+Z undoes a stroke.",
+    };
     Section::new(CIRCLE_DASHED, "Brush")
         .help("The size and strength of each stroke.")
+        .caption(hint)
         .show(ui, |ui| {
             slider_stack(
                 ui,
                 "Brush size",
                 "How far each stroke reaches from the pointer, in grid squares.",
-                SliderField::new(&mut ed.radius, 0.2..=4.).decimals(2).speed(0.025),
+                SliderField::new(&mut ed.radius, 0.2..=4.)
+                    .decimals(2)
+                    .speed(0.025),
             );
             if matches!(ed.brush, Some(Brush::Raise | Brush::Lower)) {
                 slider_stack(
                     ui,
                     "Height per stroke",
                     "How much each stroke raises or lowers the ground.",
-                    SliderField::new(&mut ed.strength, 0.05..=1.).decimals(2).speed(0.01),
+                    SliderField::new(&mut ed.strength, 0.05..=1.)
+                        .decimals(2)
+                        .speed(0.01),
                 );
             }
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.;
-                let (r, _) = ui.allocate_exact_size(vec2(16., 18.), Sense::hover());
-                lucide(ui.painter(), r.center(), LIGHTBULB, 14., GRAY);
-                caption(
-                    ui,
-                    match ed.brush {
-                        Some(Brush::Paint(Surface::Water)) => {
-                            "Water levels the ground and blocks the way. Place a bridge to cross it."
-                        }
-                        Some(Brush::Flatten) => "Brings the land back to its starting height.",
-                        Some(Brush::Paint(Surface::Snow)) => {
-                            "Lays raised snow. Walk across it in Play to leave footprints."
-                        }
-                        Some(Brush::Paint(Surface::Dirt)) => {
-                            "Paints a brown dirt path that follows the slopes."
-                        }
-                        Some(Brush::Paint(Surface::Ice)) => {
-                            "Paints solid ice over water to make a crossing you can walk on."
-                        }
-                        Some(Brush::Paint(Surface::Ground)) => {
-                            "Erases surface paint and brings back the bare ground."
-                        }
-                        _ => "Drag in the scene to brush. Ctrl+Z undoes a stroke.",
-                    },
-                );
-            });
         });
     palette.expand(4.).intersect(ui.clip_rect())
 }
@@ -2596,8 +2576,20 @@ mod tests {
         draw(&ctx, &mut ed, TALL, vec![]);
         let output = draw(&ctx, &mut ed, TALL, vec![]);
         let all = texts(&output);
-        let help = find_all(&output, &HELP.to_string());
-        // The name, a help icon on its line, and a plain sentence under it.
+        let help = find_all(&output, &INFO.to_string());
+        // A radius has an "i" on its name's line, and its explanation waits in that tooltip.
+        let hidden = |name: &str, words: &str| {
+            let name = find_all(&output, name)[0];
+            assert!(
+                help.iter().any(|h| name.y_range().contains(h.center().y)),
+                "{name:?} has no info icon"
+            );
+            assert!(
+                !all.iter().any(|(t, _, _)| t.contains(words)),
+                "{words:?} is shown instead of waiting under the info icon"
+            );
+        };
+        // Each E choice says what it does under its name.
         let explained = |name: &str, words: &str| {
             let name = find_all(&output, name)[0];
             assert!(
@@ -2613,11 +2605,11 @@ mod tests {
                 "{words:?} is not under its name"
             );
         };
-        explained(
+        hidden(
             "Hit radius",
             "How close the player can walk before bumping into it",
         );
-        explained(
+        hidden(
             "Hint radius",
             "How close the player must be to see the message and use E",
         );

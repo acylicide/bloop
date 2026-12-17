@@ -286,7 +286,7 @@ fn volume(ui: &mut Ui, bank: &mut Sound, player: &mut Player) {
                 .label("Volume"),
         );
         if bank.volume == 0 {
-            caption(ui, "Muted. The level plays no sound until you turn it up.");
+            note_line(ui, "Muted. The level plays no sound until you turn it up.");
         }
     });
     if card.clicked(CIRCLE_STOP) {
@@ -537,16 +537,10 @@ fn library(ui: &mut Ui, bank: &mut Sound, player: &mut Player, status: &mut Stri
                 .add_enabled_ui(!full, import_button)
                 .inner
                 .on_hover_text(FORMATS)
-                .on_disabled_hover_text("The library is full")
+                .on_disabled_hover_text(
+                    "A level holds up to 32 sounds of its own. Remove one to import another.",
+                )
                 .clicked();
-            caption(
-                ui,
-                if full {
-                    "A level holds up to 32 sounds of its own. Remove one to import another."
-                } else {
-                    FORMATS
-                },
-            );
         });
     import
 }
@@ -807,7 +801,7 @@ fn rename_row(ui: &mut Ui, bank: &Sound, edit: &mut Rename) -> Option<bool> {
             ui.colored_label(Color32::LIGHT_YELLOW, RichText::new(problem).size(size));
         }
         None => {
-            caption(ui, "Scripts that play it by name need the new name too.");
+            note_line(ui, "Scripts that play it by name need the new name too.");
         }
     }
     result

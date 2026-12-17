@@ -228,7 +228,7 @@ pub(super) fn panels(ctx: &Context, ed: &mut Editor) {
 }
 
 /// A panel title: an icon and a name, a little larger than body text.
-fn panel_title(ui: &mut Ui, icon: char, label: &str) {
+fn panel_title(ui: &mut Ui, icon: char, label: &str, help: &str) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(24.), Sense::hover());
         lucide(ui.painter(), r.center(), icon, 18., WHITE);
@@ -238,6 +238,9 @@ fn panel_title(ui: &mut Ui, icon: char, label: &str) {
                 .size(TextStyle::Body.resolve(ui.style()).size + 2.)
                 .strong(),
         );
+        if !help.is_empty() {
+            help_icon(ui, help);
+        }
     });
 }
 
@@ -258,9 +261,10 @@ fn part_name(ui: &mut Ui, label: &str, help: &str) {
 
 /// The left panel: what Level UI is, the screen to design, its settings and its layers.
 fn screens_panel(ui: &mut Ui, d: &mut Designer, screens: &mut [Screen; 3]) {
-    panel_title(ui, LEVEL_UI, "Level UI");
-    caption(
+    panel_title(
         ui,
+        LEVEL_UI,
+        "Level UI",
         "Design the screens players see before, during and after the game.",
     );
     ui.add_space(6.);
@@ -580,8 +584,14 @@ fn inspector(ui: &mut Ui, d: &mut Designer, screen: &mut Screen) {
     }
     if kind == Element::Button {
         ui.add_space(8.);
+        let about = if actions(phase).len() == 1 {
+            "On the Start screen, buttons always start the game."
+        } else {
+            click_about(l.click, phase)
+        };
         Section::new(CLICK, "When clicked")
             .help("What happens when a player clicks this button while playing.")
+            .caption(about)
             .show(ui, |ui| click_choice(ui, l, phase));
     }
     if kind != Element::Panel {
@@ -611,7 +621,8 @@ fn inspector(ui: &mut Ui, d: &mut Designer, screen: &mut Screen) {
     Section::new(MOVE, "Position and size")
         .help(
             "Measured in percent of the game screen, so the layout fits any window. \
-             0% is the left or top edge, 100% the right or bottom edge.",
+             0% is the left or top edge, 100% the right or bottom edge.\n\n\
+             Tip: drag a layer in the preview to move it, or drag a corner to resize it.",
         )
         .show(ui, |ui| {
             field_stack(
@@ -628,10 +639,6 @@ fn inspector(ui: &mut Ui, d: &mut Designer, screen: &mut Screen) {
                 "Line up",
                 "Moves the layer to an edge or to the middle of the screen.",
                 |ui| line_up(ui, l),
-            );
-            caption(
-                ui,
-                "Tip: drag a layer in the preview to move it, or drag a corner to resize it.",
             );
         });
     if let Some(edit) = edit {
@@ -741,14 +748,9 @@ fn click_choice(ui: &mut Ui, l: &mut Layer, phase: Phase) {
     ) {
         l.click = options[i];
     }
-    if options.len() == 1 {
-        caption(ui, "On the Start screen, buttons always start the game.");
-    } else {
-        caption(ui, click_about(l.click, phase));
-    }
     if l.click == Click::Script {
         ui.add_space(2.);
-        caption(ui, "For example, in your script (Script in the top bar):");
+        note_line(ui, "For example, in your script (Script in the top bar):");
         script_example(ui, &l.text);
     }
 }
@@ -1616,8 +1618,10 @@ mod tests {
         // On the Start screen buttons always start the game, so there is nothing to choose.
         ed.designer.selected = 2;
         let output = frame(&ctx, &mut ed, vec![]).1;
+        // That is said under the section's info icon, not as a line of text.
         let only = "On the Start screen, buttons always start the game.";
-        assert!(find(&output, only, inspector).is_some());
+        assert!(find(&output, only, inspector).is_none());
+        assert!(find(&output, "When clicked", inspector).is_some());
         assert!(find(&output, "Return to start", inspector).is_none());
 
         ed.designer.phase = Phase::Hud;

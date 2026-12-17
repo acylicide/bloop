@@ -1020,6 +1020,7 @@ pub(super) struct Section<'a> {
     title: &'a str,
     help: &'a str,
     caption: &'a str,
+    note: &'a str,
     actions: Vec<(char, &'a str)>,
     switch: Option<&'a mut bool>,
 }
@@ -1046,6 +1047,7 @@ impl<'a> Section<'a> {
             title,
             help: "",
             caption: "",
+            note: "",
             actions: Vec::new(),
             switch: None,
         }
@@ -1057,9 +1059,15 @@ impl<'a> Section<'a> {
         self
     }
 
-    /// A muted line under the header, for a section that needs a sentence of introduction.
+    /// More about the section, added to the help icon's tooltip so the card stays uncluttered.
     pub(super) fn caption(mut self, text: &'a str) -> Self {
         self.caption = text;
+        self
+    }
+
+    /// A muted line under the header that is always shown, for a value such as the current size.
+    pub(super) fn note(mut self, text: &'a str) -> Self {
+        self.note = text;
         self
     }
 
@@ -1081,10 +1089,17 @@ impl<'a> Section<'a> {
             icon,
             title,
             help,
-            caption: note,
+            caption,
+            note,
             actions,
             mut switch,
         } = self;
+        let help = [help, caption]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let help = help.as_str();
         let mut action = None;
         let frame = Frame::new()
             .fill(SURFACE)
@@ -1136,7 +1151,7 @@ impl<'a> Section<'a> {
                     });
                 });
                 if !note.is_empty() {
-                    caption(ui, note);
+                    note_line(ui, note);
                 }
                 let on = switch.is_none_or(|on| *on);
                 ui.add_enabled_ui(on, body).inner
@@ -1214,9 +1229,9 @@ pub(super) fn field_stack<R>(
     })
 }
 
-/// A muted line of explanation, smaller than body text, that wraps to the width available.
-/// Put it under the field it explains.
-pub(super) fn caption(ui: &mut Ui, text: &str) -> Response {
+/// A muted line, smaller than body text, that wraps to the width available. Keep it for
+/// what is true right now, such as a status or a size; explanations belong in [`help_icon`].
+pub(super) fn note_line(ui: &mut Ui, text: &str) -> Response {
     let size = TextStyle::Body.resolve(ui.style()).size - 1.;
     let label = Label::new(RichText::new(text).color(GRAY).size(size)).wrap();
     if ui.layout().horizontal_justify() {
@@ -1228,7 +1243,7 @@ pub(super) fn caption(ui: &mut Ui, text: &str) -> Response {
     }
 }
 
-/// A small question mark that explains a field in a tooltip. It takes clicks, so clicking it
+/// A small "i" that explains a field in a tooltip. It takes clicks, so clicking it
 /// inside a row that flips a switch only shows the explanation.
 pub(super) fn help_icon(ui: &mut Ui, text: &str) -> Response {
     // Not focusable: Tab moves between controls, not explanations.
@@ -1238,7 +1253,7 @@ pub(super) fn help_icon(ui: &mut Ui, text: &str) -> Response {
     lucide(
         ui.painter(),
         r.center(),
-        HELP,
+        INFO,
         14.,
         if lit { WHITE } else { GRAY },
     );
@@ -1963,7 +1978,7 @@ mod tests {
                 switch(ui, &mut on, "Reduce motion", help);
             }));
         }
-        let icon = text_rect(&output.unwrap(), &HELP.to_string());
+        let icon = text_rect(&output.unwrap(), &INFO.to_string());
         show(&ctx, click(icon.center()), |ui| {
             switch(ui, &mut on, "Reduce motion", help);
         });
@@ -1991,7 +2006,7 @@ mod tests {
                 });
             }));
         }
-        let icon = text_rect(&output.unwrap(), &HELP.to_string());
+        let icon = text_rect(&output.unwrap(), &INFO.to_string());
         assert!(icon.right() < long.left(), "{icon:?} {long:?}");
         assert_eq!(long.x_range(), short.x_range());
         assert!(long.right() <= 8. + 236., "{long:?}");
