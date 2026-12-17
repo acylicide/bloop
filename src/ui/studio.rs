@@ -1332,6 +1332,7 @@ fn selection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screens::Screens;
 
     #[test]
     fn drag_preview_and_click_game_buttons() {
@@ -1391,5 +1392,354 @@ mod tests {
             assert_eq!(ed.play.as_ref().unwrap().phase, Phase::Hud);
             ed.play.as_mut().unwrap().finish(&ed.level);
         }
+    }
+
+    /// Draws Level UI, or the game while playing, the way the app does, and returns the preview
+    /// rect and the output.
+    fn frame(ctx: &Context, ed: &mut Editor, events: Vec<Event>) -> (Rect, FullOutput) {
+        let mut rect = Rect::NOTHING;
+        let output = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 820.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                let designing = ed.play.is_none();
+                if designing {
+                    panels(ctx, ed);
+                }
+                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                    rect = ui.max_rect();
+                    viewport::draw(ui, ed, TextureId::Managed(1));
+                    if designing {
+                        overlay(ui, ed);
+                    } else {
+                        game_ui(ui, ed);
+                    }
+                });
+            },
+        );
+        (rect, output)
+    }
+
+    fn click(ctx: &Context, ed: &mut Editor, pos: Pos2) -> FullOutput {
+        for pressed in [true, false] {
+            let events = vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: PointerButton::Primary,
+                    modifiers: Modifiers::NONE,
+                },
+            ];
+            frame(ctx, ed, events);
+        }
+        // Move away, so nothing stays lit or shows a tooltip, and let the change settle.
+        frame(ctx, ed, vec![Event::PointerMoved(pos2(600., 5.))]);
+        frame(ctx, ed, vec![]).1
+    }
+
+    /// Where `label` is drawn inside `area`, if it is.
+    fn find(output: &FullOutput, label: &str, area: Rect) -> Option<Rect> {
+        output.shapes.iter().find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.text() == label => {
+                let rect = Rect::from_min_size(t.pos, t.galley.size());
+                area.contains(rect.center()).then_some(rect)
+            }
+            _ => None,
+        })
+    }
+
+    fn designer() -> (Context, Editor, Rect, FullOutput) {
+        let ctx = Context::default();
+        style(&ctx);
+        let mut ed = Editor::default();
+        ed.designer.open = true;
+        frame(&ctx, &mut ed, vec![]);
+        let (rect, output) = frame(&ctx, &mut ed, vec![]);
+        (ctx, ed, rect, output)
+    }
+
+    #[test]
+    fn layers_are_added_reordered_copied_hidden_and_deleted() {
+        let mut screen = Screen {
+            enabled: false,
+            dim: 0,
+            layers: vec![],
+        };
+        let mut d = Designer {
+            phase: Phase::Hud,
+            ..Default::default()
+        };
+        let kinds = |screen: &Screen| screen.layers.iter().map(|l| l.kind).collect::<Vec<_>>();
+        for kind in [Element::Text, Element::Panel, Element::Button] {
+            apply(&mut screen, &mut d, Edit::Add(kind));
+            assert_eq!(screen.layers.last().unwrap().kind, kind);
+            assert_eq!(d.selected, screen.layers.len() - 1);
+        }
+        // Adding to a screen turns it on, and a new button has words that fit the screen.
+        assert!(screen.enabled);
+        assert_eq!(screen.layers[2].text, "Finish");
+        use Element::{Button, Panel, Text};
+
+        // The selection follows a layer as it moves, and the ends of the list stay put.
+        apply(&mut screen, &mut d, Edit::Forward(1));
+        assert_eq!((kinds(&screen), d.selected), (vec![Text, Button, Panel], 2));
+        apply(&mut screen, &mut d, Edit::Forward(2));
+        apply(&mut screen, &mut d, Edit::Backward(0));
+        assert_eq!(kinds(&screen), [Text, Button, Panel]);
+        apply(&mut screen, &mut d, Edit::Backward(2));
+        assert_eq!((kinds(&screen), d.selected), (vec![Text, Panel, Button], 1));
+
+        // A copy goes right above the original in the list and a little lower on the screen.
+        apply(&mut screen, &mut d, Edit::Duplicate(1));
+        assert_eq!(
+            (kinds(&screen), d.selected),
+            (vec![Text, Panel, Panel, Button], 2)
+        );
+        assert_eq!(screen.layers[2].center[1], screen.layers[1].center[1] + 6.);
+
+        apply(&mut screen, &mut d, Edit::ToggleHidden(0));
+        assert!(screen.layers[0].hidden);
+        apply(&mut screen, &mut d, Edit::ToggleHidden(0));
+        assert!(!screen.layers[0].hidden);
+
+        // Deleting the top layer selects the one under it; edits past the end do nothing.
+        apply(&mut screen, &mut d, Edit::Delete(3));
+        assert_eq!((kinds(&screen), d.selected), (vec![Text, Panel, Panel], 2));
+        for edit in [
+            Edit::Delete(3),
+            Edit::ToggleHidden(3),
+            Edit::Forward(3),
+            Edit::Duplicate(3),
+        ] {
+            apply(&mut screen, &mut d, edit);
+        }
+        assert_eq!(screen.layers.len(), 3);
+
+        // A screen holds at most 64 layers, the most a level file allows.
+        while screen.layers.len() < MAX_LAYERS {
+            apply(&mut screen, &mut d, Edit::Add(Text));
+        }
+        apply(&mut screen, &mut d, Edit::Add(Button));
+        apply(&mut screen, &mut d, Edit::Duplicate(0));
+        assert_eq!(screen.layers.len(), MAX_LAYERS);
+        let mut level = Level::empty();
+        level.screens.0[1] = screen;
+        assert!(level.validate().is_ok());
+    }
+
+    #[test]
+    fn add_buttons_and_layer_menu_change_the_screen() {
+        let (ctx, mut ed, preview, mut output) = designer();
+        let left = Rect::from_x_y_ranges(0. ..=preview.left(), 0. ..=820.);
+        let start = ed.level.screens.0[0].layers.clone();
+        for (kind, label) in [
+            (Element::Text, "Text"),
+            (Element::Panel, "Box"),
+            (Element::Button, "Button"),
+        ] {
+            let at = find(&output, label, left).expect(label).center();
+            output = click(&ctx, &mut ed, at);
+            let screen = &ed.level.screens.0[0];
+            assert_eq!(screen.layers.last().unwrap().kind, kind);
+            assert_eq!(ed.designer.selected, screen.layers.len() - 1);
+            assert!(screen.enabled);
+        }
+        assert_eq!(ed.level.screens.0[0].layers.len(), start.len() + 3);
+
+        // The top row is the newest layer: its menu sends it backward, under the box.
+        ed.designer.selected = 0;
+        let output = frame(&ctx, &mut ed, vec![]).1;
+        let row = find(&output, "Start game", left).unwrap();
+        let band = Rect::from_x_y_ranges(left.x_range(), row.y_range().expand(4.));
+        let more = find(&output, &MORE.to_string(), band).expect("⋯").center();
+        let output = click(&ctx, &mut ed, more);
+        assert_eq!(
+            ed.designer.selected, 5,
+            "opening the menu selects the layer"
+        );
+        let at = find(&output, "Send backward", Rect::EVERYTHING)
+            .expect("menu")
+            .center();
+        click(&ctx, &mut ed, at);
+        let kinds: Vec<_> = ed.level.screens.0[0]
+            .layers
+            .iter()
+            .map(|l| l.kind)
+            .collect();
+        assert_eq!(
+            &kinds[3..],
+            [Element::Text, Element::Button, Element::Panel]
+        );
+        assert_eq!(ed.designer.selected, 4);
+    }
+
+    #[test]
+    fn buttons_offer_the_click_actions_of_their_screen() {
+        assert_eq!(actions(Phase::Start), [Click::Default]);
+        assert_eq!(actions(Phase::End), [Click::Default, Click::Title]);
+        // Every action a screen offers passes the level file's checks there.
+        for phase in Phase::ALL {
+            for &click in actions(phase) {
+                let mut level = Level::empty();
+                level.screens.0[phase as usize].layers[0].click = click;
+                assert!(level.validate().is_ok(), "{phase:?} {click:?}");
+            }
+        }
+
+        let (ctx, mut ed, preview, _) = designer();
+        let inspector = Rect::from_x_y_ranges(preview.right()..=1200., 0. ..=820.);
+        // On the Start screen buttons always start the game, so there is nothing to choose.
+        ed.designer.selected = 2;
+        let output = frame(&ctx, &mut ed, vec![]).1;
+        let only = "On the Start screen, buttons always start the game.";
+        assert!(find(&output, only, inspector).is_some());
+        assert!(find(&output, "Return to start", inspector).is_none());
+
+        ed.designer.phase = Phase::Hud;
+        ed.level.screens.0[1]
+            .layers
+            .push(Layer::new(Element::Button, Phase::Hud));
+        ed.designer.selected = 3;
+        let output = frame(&ctx, &mut ed, vec![]).1;
+        for label in ["Finish level", "Restart game", "Return to start"] {
+            assert!(find(&output, label, inspector).is_some(), "{label}");
+        }
+        let at = find(&output, "Send to Lua", inspector).unwrap().center();
+        let output = click(&ctx, &mut ed, at);
+        assert_eq!(ed.level.screens.0[1].layers[3].click, Click::Script);
+        let hint = "In your script: if game.button == \"Finish\" then … end";
+        assert!(find(&output, hint, inspector).is_some());
+
+        ed.designer.phase = Phase::End;
+        ed.designer.selected = 2;
+        let output = frame(&ctx, &mut ed, vec![]).1;
+        assert!(find(&output, "Send to Lua", inspector).is_none());
+        let at = find(&output, "Return to start", inspector)
+            .unwrap()
+            .center();
+        click(&ctx, &mut ed, at);
+        assert_eq!(ed.level.screens.0[2].layers[2].click, Click::Title);
+    }
+
+    #[test]
+    fn the_bar_over_the_preview_turns_the_screen_on_and_off() {
+        let (ctx, mut ed, _, output) = designer();
+        assert!(!ed.level.screens.0[0].enabled);
+        let at = find(&output, "Off in game", Rect::EVERYTHING)
+            .unwrap()
+            .center();
+        let output = click(&ctx, &mut ed, at);
+        assert!(ed.level.screens.0[0].enabled);
+        let at = find(&output, "Shown in game", Rect::EVERYTHING)
+            .unwrap()
+            .center();
+        click(&ctx, &mut ed, at);
+        assert!(!ed.level.screens.0[0].enabled);
+    }
+
+    #[test]
+    fn hidden_layers_stay_out_of_the_preview_and_the_game() {
+        let (ctx, mut ed, preview, _) = designer();
+        let start = &mut ed.level.screens.0[0];
+        start.enabled = true;
+        start.layers[0].text = "Secret title".into();
+        start.layers[0].hidden = true;
+        start.layers[2].hidden = true;
+        ed.designer.selected = 1;
+        let (_, output) = frame(&ctx, &mut ed, vec![]);
+        // The list still names it, but the preview doesn't draw it.
+        assert!(find(&output, "Secret title", preview).is_none());
+        assert!(find(&output, "Secret title", Rect::EVERYTHING).is_some());
+        assert!(find(&output, "Collect all the sparks", preview).is_some());
+        // Clicking where it would be doesn't pick it.
+        let at = bounds(&ed.level.screens.0[0].layers[0], preview).center();
+        click(&ctx, &mut ed, at);
+        assert_eq!(ed.designer.selected, 1);
+
+        ed.designer.open = false;
+        ed.toggle_play();
+        assert_eq!(ed.play.as_ref().unwrap().phase, Phase::Start);
+        let (rect, output) = frame(&ctx, &mut ed, vec![]);
+        assert!(find(&output, "Secret title", rect).is_none());
+        assert!(find(&output, "Collect all the sparks", rect).is_some());
+        // The only button is hidden, so players are told to press Enter, and clicking where
+        // the button would be does nothing.
+        assert!(find(&output, "Enter to continue", rect).is_some());
+        let at = bounds(&ed.level.screens.0[0].layers[2], rect).center();
+        click(&ctx, &mut ed, at);
+        assert_eq!(ed.play.as_ref().unwrap().phase, Phase::Start);
+        ed.level.screens.0[0].layers[2].hidden = false;
+        frame(&ctx, &mut ed, vec![]);
+        click(&ctx, &mut ed, at);
+        assert_eq!(ed.play.as_ref().unwrap().phase, Phase::Hud);
+    }
+
+    #[test]
+    fn levels_without_hidden_layers_load_and_save_the_same() {
+        let level: Level =
+            serde_json::from_str(include_str!("../../levels/lantern-grove.mini.json")).unwrap();
+        assert!(level.validate().is_ok());
+        let layers = || level.screens.0.iter().flat_map(|s| &s.layers);
+        assert!(layers().count() > 0 && layers().all(|l| !l.hidden));
+        // Layers that are shown save exactly as before, so older versions can open the file.
+        let json = serde_json::to_string(&level.screens).unwrap();
+        assert!(!json.contains("hidden"));
+        let mut screens = level.screens.clone();
+        screens.0[0].layers[0].hidden = true;
+        let json = serde_json::to_string(&screens).unwrap();
+        assert_eq!(json.matches("\"hidden\":true").count(), 1);
+        assert_eq!(serde_json::from_str::<Screens>(&json).unwrap(), screens);
+    }
+
+    #[test]
+    fn lining_up_resizing_snapping_and_live_values() {
+        // Lining up keeps a small gap from the edges, and a layer wider than the screen stays
+        // in the middle.
+        assert_eq!(line_up_target(20., -1), 13.);
+        assert_eq!(line_up_target(20., 0), 50.);
+        assert_eq!(line_up_target(20., 1), 87.);
+        assert_eq!(line_up_target(100., -1), 50.);
+
+        // Dragging the bottom right corner keeps the top left one in place.
+        let mut l = Layer::new(Element::Panel, Phase::Hud);
+        l.center = [50., 50.];
+        l.size = [20., 20.];
+        drag_corner(&mut l, vec2(1., 1.), vec2(70., 80.));
+        assert_eq!((l.center, l.size), ([55., 60.], [30., 40.]));
+        // Dragging past the opposite corner stops at the smallest size.
+        drag_corner(&mut l, vec2(-1., -1.), vec2(90., 90.));
+        assert_eq!(l.size, [3., 3.]);
+
+        assert_eq!(
+            snap_center(vec2(50.6, 40.)),
+            (vec2(50., 40.), [true, false])
+        );
+        assert_eq!(
+            snap_center(vec2(52., 49.5)),
+            (vec2(52., 50.), [false, true])
+        );
+
+        // A live value goes where the text cursor was, or at the end.
+        let ctx = Context::default();
+        let id = Id::new("words");
+        let mut text = String::from("Score:  sparks");
+        insert_live(&ctx, id, &mut text, "{score}");
+        assert_eq!(text, "Score:  sparks{score}");
+        let mut state = TextEdit::load_state(&ctx, id).unwrap();
+        state
+            .cursor
+            .set_char_range(Some(text::CCursorRange::one(text::CCursor::new(7))));
+        state.store(&ctx, id);
+        let mut text = String::from("Score:  sparks");
+        insert_live(&ctx, id, &mut text, "{score}");
+        assert_eq!(text, "Score: {score} sparks");
+        // Never past the 256 characters a layer may hold.
+        let mut full = "x".repeat(252);
+        insert_live(&ctx, id, &mut full, "{total}");
+        assert_eq!(full.len(), 252);
     }
 }
