@@ -5,19 +5,25 @@
     shadows::fetch_directional_shadow,
 }
 
-// xy = traveler on the XZ plane, z = ordinary / player / selection, w = time
-@group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> player: vec4<f32>;
+// Everything that changes from frame to frame. It lives in a buffer the renderer
+// rewrites each frame, so the material itself never changes.
+struct Scene {
+    // xy = traveler on the XZ plane, w = time
+    player: vec4<f32>,
+    // Wind strength, haze, studio floor and reference sampling mode.
+    climate: vec4<f32>,
+    weather: vec4<f32>,
+    // Player floor, logical pixels per unit and the shelf thumbnail switch.
+    view_info: vec4<f32>,
+    walk_cycle: f32,
+    tracks: array<vec4<f32>,32>,
+    fires: array<vec4<f32>,8>,
+    clearings: array<vec4<u32>,384>,
+}
 
-// Wind strength, haze, studio floor and reference sampling mode.
-@group(#{MATERIAL_BIND_GROUP}) @binding(1) var<uniform> climate: vec4<f32>;
-
-@group(#{MATERIAL_BIND_GROUP}) @binding(2) var<uniform> walk_cycle: f32;
-@group(#{MATERIAL_BIND_GROUP}) @binding(3) var<uniform> tracks:array<vec4<f32>,32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(4) var<uniform> weather:vec4<f32>;
-// Player floor, logical pixels per unit and the shelf thumbnail switch.
-@group(#{MATERIAL_BIND_GROUP}) @binding(5) var<uniform> view_info:vec4<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(6) var<uniform> fires:array<vec4<f32>,8>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(7) var<uniform> clearings:array<vec4<u32>,384>;
+// x = ordinary / player / selection
+@group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> role: vec4<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(1) var<storage, read> scene: Scene;
 
 const SOLID = 0u;
 const GROUND = 1u;
@@ -58,11 +64,11 @@ fn vertex(v: Vertex) -> VertexOutput {
     let tag = mesh_functions::get_tag(v.instance_index);
     let tint = vec3(1.0) - unpack4x8unorm(tag).rgb;
     let speed = f32(tag >> 24u) * 0.01;
-    let time = select(player.w, player.w * speed, particle(kind));
+    let time = select(scene.player.w, scene.player.w * speed, particle(kind));
     if kind == SNOW && v.uv.y>0. {
         var compression=0.;
         for(var i=0u;i<32u;i++){
-            let foot=tracks[i];
+            let foot=scene.tracks[i];
             let d=p.xz-foot.xy;
             if dot(d,d)<0.04 && dot(foot.zw,foot.zw)>0.5 {
                 compression=max(compression,1.-smoothstep(0.42,1.22,sole(d,foot.zw)));
@@ -94,17 +100,17 @@ fn vertex(v: Vertex) -> VertexOutput {
             let h = max(0.,local.y-0.26);
             let phase = time*8.3+local.x*7.+local.z*5.;
             local.y += h*(0.14*sin(phase)+0.085*sin(phase*1.67));
-            local.x += h*h*(0.19*sin(phase*0.71)+climate.x*0.12);
+            local.x += h*h*(0.19*sin(phase*0.71)+scene.climate.x*0.12);
             local.z += h*0.075*cos(phase);
         } else {
             let age = fract(v.uv.y+time*(0.51+0.27*fract(v.uv.y*13.)));
             local.y += age*1.56;
-            local.x += age*(climate.x*0.32+0.17*sin(time*4.+v.uv.y*49.));
+            local.x += age*(scene.climate.x*0.32+0.17*sin(time*4.+v.uv.y*49.));
         }
         p = mesh_functions::mesh_position_local_to_world(matrix, vec4(local,1.));
     }
     if kind == BOOT {
-        let step = sign(v.position.x) * walk_cycle;
+        let step = sign(v.position.x) * select(0., scene.walk_cycle, role.x > 0.5 && role.x < 1.5);
         let local = v.position + vec3(0., 0.14 * max(step, 0.), 0.21 * step);
         p = mesh_functions::mesh_position_local_to_world(matrix, vec4(local, 1.));
     }
@@ -120,16 +126,16 @@ fn vertex(v: Vertex) -> VertexOutput {
             let rain = kind == RAIN;
             let age = fract(seed + time * select(0.27,3.8+0.91*fract(seed*11.),rain));
             local.y += (1.0-age-seed)*2.2;
-            local.x += select(0.31*sin(phase*2.2),climate.x*0.16*(1.1-local.y),rain);
+            local.x += select(0.31*sin(phase*2.2),scene.climate.x*0.16*(1.1-local.y),rain);
         }
         p = mesh_functions::mesh_position_local_to_world(matrix, vec4(local,1.0));
     }
     if kind == GRASS || kind == LEAF {
-        let gust = weather.z*(0.74+0.53*sin(time*1.7-p.x*0.72));
-        let wind = climate.x * (gust + sin(p.x*1.1 + p.z*0.68 + time*2.7) + 0.42*sin(time*3.4 - p.z*2.3));
+        let gust = scene.weather.z*(0.74+0.53*sin(time*1.7-p.x*0.72));
+        let wind = scene.climate.x * (gust + sin(p.x*1.1 + p.z*0.68 + time*2.7) + 0.42*sin(time*3.4 - p.z*2.3));
         if kind == GRASS {
-            let away = p.xz-player.xy;
-            let push = (1.0-smoothstep(0.13,0.82,length(away)))*(1.-smoothstep(0.55,1.,abs(p.y-view_info.x)));
+            let away = p.xz-scene.player.xy;
+            let push = (1.0-smoothstep(0.13,0.82,length(away)))*(1.-smoothstep(0.55,1.,abs(p.y-scene.view_info.x)));
             p.x += v.uv.y * (wind*0.065 + away.x*push*0.8);
             p.y -= v.uv.y * push * 0.12;
             p.z += v.uv.y * away.y*push*0.8;
@@ -139,7 +145,7 @@ fn vertex(v: Vertex) -> VertexOutput {
         }
     }
     if kind == RIBBON {
-        p.y += sin(time*5.5+v.position.x*5.3)*climate.x*0.12 * (-v.position.x-0.44);
+        p.y += sin(time*5.5+v.position.x*5.3)*scene.climate.x*0.12 * (-v.position.x-0.44);
     }
     out.position = position_world_to_clip(p.xyz);
     if kind == GIZMO {
@@ -254,7 +260,7 @@ fn shade(c:vec3<f32>,light:f32)->vec3<f32>{
 // surface and the far end of each ray fades out between slices.
 fn precipitation(p:vec3<f32>,t:f32,wind:f32,rain:f32,snow:f32,base:vec3<f32>)->vec3<f32>{
     var c=base;
-    let pixel=1./max(10.,view_info.y);
+    let pixel=1./max(10.,scene.view_info.y);
     let slice=floor(p.z/2.2);
     for(var i=1;i<=5;i++){
         let k=slice+f32(i);
@@ -320,22 +326,22 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let color=clamp(base*light+vec3(0.10)*max(0.,n.y),vec3(0.),vec3(1.));
         return vec4(pow(color,vec3(2.2)),0.25);
     }
-    let t=player.w;
+    let t=scene.player.w;
     if in.color.a==0. && (kind==GRASS || kind==PETAL || (kind==SOLID && in.uv.y<0.)) {
         let cell=vec2<i32>(floor(p.xz*4.+vec2(128.,96.)));
         if all(cell>=vec2(0i)) && all(cell<vec2(256i,192i)) {
             let bit=u32(cell.y*256+cell.x);
-            if (clearings[bit/128u][(bit/32u)%4u] & (1u<<(bit%32u))) != 0u { discard; }
+            if (scene.clearings[bit/128u][(bit/32u)%4u] & (1u<<(bit%32u))) != 0u { discard; }
         }
     }
     let hero=kind==HERO || kind==RIBBON || kind==BOOT;
     let ground=kind==GROUND || kind==DIRT || kind==ICE;
-    let delta=p.xz-player.xy;
+    let delta=p.xz-scene.player.xy;
     // Open a dithered sightline when the character walks behind a trunk.
-    let gap=length(vec2(delta.x,0.8*(p.y-view_info.x-0.89)-0.6*delta.y));
-    let in_front=0.8*delta.y + 0.6*(p.y-view_info.x-0.89);
-    let overhead=p.y>view_info.x+1.68 && delta.y > -0.63;
-    if player.z<0.5 && !hero && !ground && kind!=SNOW && kind!=SPARK && (in_front>0.34 || overhead) && gap<1.46 && p.y>view_info.x+0.38 {
+    let gap=length(vec2(delta.x,0.8*(p.y-scene.view_info.x-0.89)-0.6*delta.y));
+    let in_front=0.8*delta.y + 0.6*(p.y-scene.view_info.x-0.89);
+    let overhead=p.y>scene.view_info.x+1.68 && delta.y > -0.63;
+    if role.x<0.5 && !hero && !ground && kind!=SNOW && kind!=SPARK && (in_front>0.34 || overhead) && gap<1.46 && p.y>scene.view_info.x+0.38 {
         let grid=floor(vec2(p.x,0.8*p.y-0.6*p.z)*20.);
         if gap<0.93 || hash(grid)>smoothstep(0.93,1.46,gap){discard;}
     }
@@ -347,17 +353,17 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let breeze=vec2(0.085*sin(t*0.76+projected.y),0.047*cos(t+projected.x));
     let canopy=noise(projected*0.48+breeze)*0.63+noise(projected*1.95+breeze)*0.27+noise(projected*6.)*0.1;
     // Shelf thumbnails sit outside the meadow, so they get open sky.
-    let thumbnail=view_info.z>0.5;
+    let thumbnail=scene.view_info.z>0.5;
     let dapple=select(smoothstep(0.36,0.47,canopy+0.02*p.y),1.,thumbnail);
-    let rain=max(weather.x,weather.z);
-    let cloud=clamp(rain*0.85+weather.y*0.59+weather.w*0.31,0.,1.);
+    let rain=max(scene.weather.x,scene.weather.z);
+    let cloud=clamp(rain*0.85+scene.weather.y*0.59+scene.weather.w*0.31,0.,1.);
     let lit=mix(shadow*(0.39+0.61*dapple),0.27+0.26*shadow,cloud);
     var color=in.color.rgb;
     var l=0.135+lit*(0.44+0.55*diffuse)+0.085*diffuse;
     // Sample sun visibility in the air between this surface and the viewer.
     // Encode it above the character and spark ID ranges for the beam pass.
     var tag=0.76+shadow*0.24;
-    if climate.w>0.5 {
+    if scene.climate.w>0.5 {
         var scatter=0.;
         for (var i=0u;i<10u;i++) {
             let distance=(f32(i)+0.5)*0.81;
@@ -374,7 +380,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             if in.color.b-1.>0.08 {
                 cover=smoothstep(0.24,0.39,in.color.b-1.+(noise(p.xz*10.)-0.5)*0.24);
             }
-            if climate.z>0.5 && in.color.g>0.5 {
+            if scene.climate.z>0.5 && in.color.g>0.5 {
                 let cell = abs(fract(p.xz+0.5)-0.5);
                 color=mix(vec3(0.39,0.48,0.55),vec3(0.56,0.64,0.71),1.-step(0.034,min(cell.x,cell.y)));
             } else {color=grassland(p.xz,in.uv.y);}
@@ -448,7 +454,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         var dent=0.;
         var rim=0.;
         for(var i=0u;i<32u;i++){
-            let foot=tracks[i];
+            let foot=scene.tracks[i];
             let d=p.xz-foot.xy;
             if dot(d,d)<0.04 && dot(foot.zw,foot.zw)>0.5 {
                 let r=sole(d,foot.zw);
@@ -462,16 +468,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let bubbles=noise(p.xz*15.+vec2(0.,-t*3.1));
         color=mix(vec3(0.39,0.80,0.79),in.color.rgb,bands(0.53+0.29*n.y+0.38*bubbles,4.));
     }
-    if player.z<0.5 && abs(p.y-view_info.x)<0.31 && !hero {
+    if role.x<0.5 && abs(p.y-scene.view_info.x)<0.31 && !hero {
         let contact=smoothstep(0.12,0.59,length(delta));
         color*=0.54+contact*0.46;
     }
     // A little aerial perspective behind the clearing.
     let mist=smoothstep(34.5,42.,-v.z);
-    color=mix(color,vec3(0.35,0.65,0.64),mist*0.38*climate.y);
+    color=mix(color,vec3(0.35,0.65,0.64),mist*0.38*scene.climate.y);
     let border=select(max(smoothstep(13.2,19.,abs(p.x)),smoothstep(10.,15.4,abs(p.z))),0.,thumbnail);
     color=mix(color,vec3(0.047,0.153,0.191),border*0.66);
-    if player.z>0.5 { tag=0.125; }
+    if role.x>0.5 { tag=0.125; }
     if hero {
         tag=0.125;
         let level=0.52+0.43*dot(n,normalize(vec3(0.6,0.88,0.18)))+0.07*shadow;
@@ -494,14 +500,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let splash=raindrops(p.xz,t,rain,kind==WATER);
         color=mix(color,vec3(0.78,0.93,0.97),splash*select(0.48,0.84,kind==WATER));
     }
-    if weather.y>0. && (kind==LEAF || kind==WOOD || kind==SOLID || kind==GRASS || ground) {
+    if scene.weather.y>0. && (kind==LEAF || kind==WOOD || kind==SOLID || kind==GRASS || ground) {
         // A light dusting on exposed upper faces. Only painted snow is deep
         // enough to change the walkable surface and hold impressions.
         let up=select(smoothstep(0.31,0.94,n.y),in.uv.y,kind==GRASS);
         let cover=noise(p.xz*2.7+p.y)*0.64+noise(p.xz*9.1)*0.36;
-        let dust=smoothstep(0.89,1.15,cover+weather.y*0.68)*up;
+        let dust=smoothstep(0.89,1.15,cover+scene.weather.y*0.68)*up;
         let frost=mix(vec3(0.54,0.70,0.85),vec3(0.97,0.98,1.),lit);
-        color=mix(color,frost,dust*weather.y*select(0.6,0.96,kind==LEAF || kind==WOOD));
+        color=mix(color,frost,dust*scene.weather.y*select(0.6,0.96,kind==LEAF || kind==WOOD));
     }
     // Tent canvas sheds snow. Only wood and solids receive painted snow.
     if (kind==WOOD || kind==SOLID) && in.uv.y>0. {
@@ -511,7 +517,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color=mix(color,frost,cover*smoothstep(0.04,0.54,n.y)*0.94);
     }
     for (var i=0u;i<8u;i++) {
-        let fire=fires[i];
+        let fire=scene.fires[i];
         if fire.w<=0. { break; }
         let d=(fire.xyz-p.xyz)/fire.w;
         let falloff=max(0.,1.-dot(d,d)*0.146);
@@ -526,19 +532,19 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         tag=0.5;
     }
-    if weather.w>0. {
-        let drift=vec2(t*climate.x*0.18,t*0.038);
+    if scene.weather.w>0. {
+        let drift=vec2(t*scene.climate.x*0.18,t*0.038);
         let bankMist=noise(p.xz*0.29-drift)*0.66+noise(p.xz*0.66-drift*1.43)*0.34;
         let low=1.-smoothstep(0.,3.7,p.y+0.86-1.82*bankMist);
         let depth=smoothstep(21.,41.,-v.z);
-        let density=weather.w*(depth*1.38+low*bankMist*0.72)*smoothstep(17.,31.,-v.z);
+        let density=scene.weather.w*(depth*1.38+low*bankMist*0.72)*smoothstep(17.,31.,-v.z);
         let fog=mix(vec3(0.74,0.84,0.87),vec3(0.56,0.67,0.74),rain);
         color=mix(color,fog,(1.-exp(-density))*select(1.,0.44,hero));
     }
-    if rain>0. || weather.y>0. {
-        color=precipitation(p,t,climate.x*(1.65+weather.z*1.52),rain,weather.y,color);
+    if rain>0. || scene.weather.y>0. {
+        color=precipitation(p,t,scene.climate.x*(1.65+scene.weather.z*1.52),rain,scene.weather.y,color);
     }
-    if player.z>1.5 { tag=0.02; }
+    if role.x>1.5 { tag=0.02; }
     // The alpha channel carries pixel-outline IDs into the resolve pass.
     return vec4(pow(clamp(color,vec3(0.),vec3(1.)),vec3(2.2)),tag);
 }

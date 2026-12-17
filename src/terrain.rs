@@ -98,6 +98,11 @@ impl Default for Field {
     }
 }
 
+// Heights are never NaN: brushes clamp them and `valid` rejects anything outside ±MAX_HEIGHT.
+// Being `Eq` lets `Arc<Field>` compare by pointer first, so checking whether a level changed
+// skips up to 49,601 heights whenever the undo history and the level still share one field.
+impl Eq for Field {}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Brush {
     Paint(Surface),

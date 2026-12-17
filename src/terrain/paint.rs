@@ -759,7 +759,9 @@ mod tests {
     fn waterfall_joins_a_painted_stream_and_keeps_the_impact_clear() {
         use crate::level::{Kind, Level, Object};
         let mut level = Level::empty();
-        level.objects.push(Object::new(Kind::Waterfall, Vec2::ZERO));
+        level
+            .objects
+            .push(Object::new(Kind::Waterfall, Vec2::ZERO).into());
         paint(&mut level.field, Vec2::ZERO, 4., Surface::Grass);
         paint(&mut level.field, vec2(0., 3.), 1.3, Surface::Water);
         let falls: Vec<_> = Falls::active(&level, None).collect();

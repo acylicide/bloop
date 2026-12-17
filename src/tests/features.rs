@@ -4,8 +4,12 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 
 fn scene() -> Level {
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
-    level.objects.push(Object::new(Kind::Cube, vec2(1., 0.)));
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, Vec2::ZERO).into());
+    level
+        .objects
+        .push(Object::new(Kind::Cube, vec2(1., 0.)).into());
     level
 }
 

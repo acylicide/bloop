@@ -1600,13 +1600,15 @@ mod tests {
     /// A level with a player, an object called Gate and a pickup.
     fn level() -> Level {
         let mut level = Level::empty();
-        level.objects.push(Object::new(Kind::Traveler, At::ZERO));
+        level
+            .objects
+            .push(Object::new(Kind::Traveler, At::ZERO).into());
         let mut gate = Object::new(Kind::Sign, At::new(2., 0.));
         gate.name = "Gate".into();
-        level.objects.push(gate);
+        level.objects.push(gate.into());
         let mut star = Object::new(Kind::Spark, At::new(-2., 0.));
         star.name = "Star".into();
-        level.objects.push(star);
+        level.objects.push(star.into());
         level
     }
 

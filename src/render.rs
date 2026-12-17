@@ -13,20 +13,30 @@ use bevy::{
     asset::{load_internal_asset, uuid_handle},
     camera::{RenderTarget, visibility::RenderLayers},
     core_pipeline::tonemapping::Tonemapping,
-    light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod},
+    light::{
+        CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod,
+        cluster::ClusterConfig,
+    },
     mesh::{MeshTag, MeshVertexBufferLayoutRef},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
-    render::render_resource::{
-        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
-        TextureFormat,
+    render::{
+        Render, RenderApp, RenderSystems,
+        extract_resource::{ExtractResource, ExtractResourcePlugin},
+        render_resource::{
+            AsBindGroup, Buffer, BufferDescriptor, BufferUsages, RenderPipelineDescriptor,
+            ShaderType, SpecializedMeshPipelineError, TextureFormat, encase,
+        },
+        renderer::{RenderDevice, RenderQueue},
     },
     shader::ShaderRef,
     sprite_render::{Material2d, Material2dPlugin},
 };
 use bevy::{image::ImageSampler, light::NotShadowCaster};
 use bevy_egui::{EguiGlobalSettings, EguiTextureHandle, EguiUserTextures, PrimaryEguiContext};
-use std::{collections::HashMap, f32::consts::TAU};
+// Bevy's map uses a fast fixed hasher. These maps are read for every object on every frame.
+use bevy::platform::collections::HashMap;
+use std::f32::consts::TAU;
 
 mod thumbs;
 pub use thumbs::{
@@ -44,6 +54,7 @@ impl Plugin for MeadowRenderer {
         app.add_plugins((
             MaterialPlugin::<Paint>::default(),
             Material2dPlugin::<Pixels>::default(),
+            ExtractResourcePlugin::<Shading>::default(),
         ))
         .insert_resource(DirectionalLightShadowMap { size: 2048 })
         .insert_resource(ClearColor(Color::srgb_u8(21, 39, 48)))
@@ -54,6 +65,9 @@ impl Plugin for MeadowRenderer {
                 .chain()
                 .after(crate::editor::simulate),
         );
+        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+            render_app.add_systems(Render, upload.in_set(RenderSystems::PrepareResources));
+        }
         thumbs::build(app);
         load_internal_asset!(app, MEADOW, "../assets/meadow.wgsl", Shader::from_wgsl);
         load_internal_asset!(app, PIXELS, "../assets/pixels.wgsl", Shader::from_wgsl);
@@ -120,24 +134,94 @@ impl Clearings {
     }
 }
 
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
-pub struct Paint {
-    #[uniform(0)]
+/// Everything the paint shader reads that can change from frame to frame.
+///
+/// It lives in a GPU buffer that the render world rewrites each frame, never in the material
+/// asset. Bevy re-specializes every mesh drawn with a material, and rebuilds that material's
+/// buffers and bind group, whenever the material asset changes, so animating time through
+/// the asset used to redo that work for the whole scene on every frame.
+#[derive(ShaderType, Clone, Debug, Default)]
+struct SceneState {
+    /// xy = traveler on the XZ plane, w = time.
     player: Vec4,
-    #[uniform(1)]
+    /// Wind strength, haze, studio floor and reference sampling mode.
     climate: Vec4,
-    #[uniform(2)]
-    walk_cycle: f32,
-    #[uniform(3)]
-    tracks: [Vec4; 32],
-    #[uniform(4)]
     weather: Vec4,
-    #[uniform(5)]
+    /// Player floor, logical pixels per unit and the shelf thumbnail switch.
     view_info: Vec4,
-    #[uniform(6)]
+    walk_cycle: f32,
+    tracks: [Vec4; 32],
     fires: [Vec4; 8],
-    #[uniform(7)]
     clearings: Clearings,
+}
+
+/// The per-frame inputs of the pixel resolve pass.
+#[derive(ShaderType, Clone, Debug, Default)]
+struct PixelState {
+    /// Light preset, elapsed time, beam strength, logical pixels per unit.
+    state: Vec4,
+    /// Camera XZ, ambient firefly density, lightning strength.
+    offset: Vec4,
+    weather: Vec4,
+}
+
+/// GPU-side copies of the per-frame shading state, one buffer per consumer.
+#[derive(Clone)]
+struct ShadingBuffers {
+    scene: Buffer,
+    thumbs: Buffer,
+    pixels: Buffer,
+}
+
+/// The per-frame shading state. The main world fills it in, it is extracted only when it
+/// changed, and [`upload`] copies it into [`ShadingBuffers`] for the frame being rendered.
+#[derive(Resource, Clone, ExtractResource)]
+struct Shading {
+    scene: SceneState,
+    /// The shelf thumbnails' own view of the world, with the Traveler parked far away.
+    thumbs: SceneState,
+    pixels: PixelState,
+    buffers: ShadingBuffers,
+}
+
+fn upload(shading: Option<Res<Shading>>, queue: Res<RenderQueue>, mut bytes: Local<Vec<u8>>) {
+    let Some(shading) = shading else { return };
+    let buffers = &shading.buffers;
+    write(&queue, &buffers.scene, &shading.scene, &mut bytes);
+    write(&queue, &buffers.thumbs, &shading.thumbs, &mut bytes);
+    write(&queue, &buffers.pixels, &shading.pixels, &mut bytes);
+}
+
+/// Lays `value` out as the shader expects and queues it for the GPU, reusing `bytes`.
+fn write<T: ShaderType + encase::internal::WriteInto>(
+    queue: &RenderQueue,
+    buffer: &Buffer,
+    value: &T,
+    bytes: &mut Vec<u8>,
+) {
+    bytes.clear();
+    encase::StorageBuffer::new(&mut *bytes)
+        .write(value)
+        .unwrap();
+    queue.write_buffer(buffer, 0, bytes);
+}
+
+fn state_buffer(device: &RenderDevice, label: &'static str, size: u64) -> Buffer {
+    device.create_buffer(&BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct Paint {
+    /// x is 0 for ordinary objects, 1 for the player and 2 for the selection.
+    #[uniform(0)]
+    role: Vec4,
+    #[storage(1, read_only, buffer)]
+    state: Buffer,
 }
 
 impl Material for Paint {
@@ -163,12 +247,8 @@ impl Material for Paint {
 struct Pixels {
     #[texture(0)]
     scene: Handle<Image>,
-    #[uniform(1)]
-    state: Vec4,
-    #[uniform(2)]
-    offset: Vec4,
-    #[uniform(3)]
-    weather: Vec4,
+    #[storage(1, read_only, buffer)]
+    state: Buffer,
 }
 impl Material2d for Pixels {
     fn fragment_shader() -> ShaderRef {
@@ -198,7 +278,8 @@ enum Placement {
 }
 #[derive(Resource, Default)]
 struct Library {
-    fitted: HashMap<usize, (Placement, Option<Handle<Mesh>>)>,
+    /// Terrain-fitted meshes by object index, with the placement each was built for.
+    fitted: Vec<Option<(Placement, Option<Handle<Mesh>>)>>,
     models: HashMap<(Kind, Effect, u8), Handle<Mesh>>,
     field: Option<std::sync::Arc<crate::terrain::Field>>,
     surface: Option<std::sync::Arc<Field>>,
@@ -214,6 +295,7 @@ struct Library {
     fires: [Vec4; 8],
 }
 
+#[allow(clippy::too_many_arguments)]
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -222,8 +304,18 @@ fn setup(
     mut paint: ResMut<Assets<Paint>>,
     mut textures: ResMut<EguiUserTextures>,
     mut settings: ResMut<EguiGlobalSettings>,
+    device: Res<RenderDevice>,
 ) {
     settings.auto_create_primary_context = false;
+    let buffers = ShadingBuffers {
+        scene: state_buffer(&device, "scene_state", SceneState::min_size().get()),
+        thumbs: state_buffer(&device, "thumbnail_state", SceneState::min_size().get()),
+        pixels: state_buffer(&device, "pixel_state", PixelState::min_size().get()),
+    };
+    let role = |role: f32| Paint {
+        role: Vec4::X * role,
+        state: buffers.scene.clone(),
+    };
     let scene = images.add(Image::new_target_texture(
         864,
         488,
@@ -245,6 +337,9 @@ fn setup(
         Msaa::Off,
         Tonemapping::None,
         ShadowFilteringMethod::Hardware2x2,
+        // The scene has only the sun. Campfire and lamp glow is computed in the shader, so
+        // assigning lights to view clusters would be wasted work each frame.
+        ClusterConfig::None,
         Rig,
     ));
     commands.spawn((
@@ -271,9 +366,7 @@ fn setup(
     textures.add_image(EguiTextureHandle::Strong(output.clone()));
     let pixels = materials.add(Pixels {
         scene: scene.clone(),
-        state: Vec4::ZERO,
-        offset: Vec4::ZERO,
-        weather: Vec4::ZERO,
+        state: buffers.pixels.clone(),
     });
     commands.spawn((
         Camera2d,
@@ -299,7 +392,7 @@ fn setup(
         RenderLayers::layer(2),
         PrimaryEguiContext,
     ));
-    let terrain_paint = paint.add(Paint::default());
+    let terrain_paint = paint.add(role(0.));
     for grip in Grip::ALL {
         commands.spawn((
             grip,
@@ -314,10 +407,16 @@ fn setup(
         output,
         scene,
         paint: terrain_paint,
-        actor: paint.add(Paint::default()),
-        selected: paint.add(Paint::default()),
+        actor: paint.add(role(1.)),
+        selected: paint.add(role(2.)),
         pixels,
         reference: std::env::args_os().any(|a| a == "--reference"),
+    });
+    commands.insert_resource(Shading {
+        scene: SceneState::default(),
+        thumbs: SceneState::default(),
+        pixels: PixelState::default(),
+        buffers,
     });
     commands.init_resource::<Library>();
 }
@@ -496,15 +595,16 @@ fn sync_scene(
         lib.terrain = Some(level.terrain);
     }
     while lib.instances.len() > level.objects.len() {
-        lib.fitted.remove(&(lib.instances.len() - 1));
         commands.entity(lib.instances.pop().unwrap().0).despawn();
     }
+    lib.fitted.truncate(level.objects.len());
     let t = editor.elapsed;
     let mut bloom = None;
     lib.fires.fill(Vec4::ZERO);
     lib.clearings.cells.fill(UVec4::ZERO);
     let mut fire_count = 0;
     for (i, obj) in level.objects.iter().enumerate() {
+        let obj: &Object = obj;
         let placement = if obj.kind.is_rock() && obj.role == Role::Scenery {
             Some(Placement::Rock(obj.into()))
         } else if obj.kind.grounded() {
@@ -513,7 +613,12 @@ fn sync_scene(
             None
         };
         let fitted = if let Some(placement) = placement {
-            if lib.fitted.get(&i).is_none_or(|(old, _)| *old != placement) {
+            if lib
+                .fitted
+                .get(i)
+                .and_then(Option::as_ref)
+                .is_none_or(|(old, _)| *old != placement)
+            {
                 let surface = lib.surface.as_deref();
                 let mesh = match placement {
                     Placement::Rock(p) => p.fitted(surface, level.terrain),
@@ -521,11 +626,16 @@ fn sync_scene(
                     Placement::Camp(p, false) => p.fitted(None, Terrain::Flat),
                 }
                 .map(|m| meshes.add(m));
-                lib.fitted.insert(i, (placement, mesh));
+                if lib.fitted.len() <= i {
+                    lib.fitted.resize_with(i + 1, || None);
+                }
+                lib.fitted[i] = Some((placement, mesh));
             }
-            lib.fitted[&i].1.as_ref()
+            lib.fitted[i].as_ref().and_then(|(_, mesh)| mesh.as_ref())
         } else {
-            lib.fitted.remove(&i);
+            if let Some(slot) = lib.fitted.get_mut(i) {
+                *slot = None;
+            }
             None
         };
         let mesh = fitted.unwrap_or_else(|| match obj.kind {
@@ -721,8 +831,8 @@ fn sync_scene(
 #[derive(bevy::ecs::system::SystemParam)]
 struct Materials<'w> {
     library: Res<'w, Library>,
-    paint: ResMut<'w, Assets<Paint>>,
     pixels: ResMut<'w, Assets<Pixels>>,
+    shading: ResMut<'w, Shading>,
 }
 
 fn camera(
@@ -750,6 +860,11 @@ fn camera(
                     height: size.y,
                     depth_or_array_layers: 1,
                 });
+            if handle == &canvas.scene {
+                // The resolve pass binds the scene texture, which a resize replaces.
+                // Rebuild its bind group, now that the material no longer changes each frame.
+                materials.pixels.get_mut(&canvas.pixels);
+            }
         }
     }
     screen.scale = output.as_vec2().extend(1.);
@@ -775,33 +890,26 @@ fn camera(
             |g| g.floor + g.offset + g.lift,
         )
     });
-    for (handle, actor) in [
-        (&canvas.paint, 0.),
-        (&canvas.actor, 1.),
-        (&canvas.selected, 2.),
-    ] {
-        let m = materials.paint.get_mut(handle).unwrap();
-        m.weather = weather;
-        m.fires = materials.library.fires;
-        m.clearings.clone_from(&materials.library.clearings);
-        m.view_info = vec4(hero_y, density, 0., 0.);
-        m.tracks = editor.play.as_ref().map_or([Vec4::ZERO; 32], |g| g.tracks);
-        m.player = vec4(hero.x, hero.y, actor, time.elapsed_secs());
-        m.walk_cycle = if handle == &canvas.actor {
-            editor.play.as_ref().map_or(0., Play::walk_cycle)
-        } else {
-            0.
-        };
-        m.climate = vec4(
-            level.wind,
-            level.haze,
-            f32::from(level.terrain == Terrain::Studio),
-            // Painted landscapes use Sunmeadow's canopy scattering, including
-            // over hills and water where a single shadow sample leaves hard cuts.
-            f32::from(canvas.reference || (level.terrain == Terrain::Flat && level.beams > 0.)),
-        );
-    }
-    let p = materials.pixels.get_mut(&canvas.pixels).unwrap();
+    let shading = &mut *materials.shading;
+    let m = &mut shading.scene;
+    m.weather = weather;
+    m.fires = materials.library.fires;
+    m.clearings.clone_from(&materials.library.clearings);
+    m.view_info = vec4(hero_y, density, 0., 0.);
+    m.tracks = editor.play.as_ref().map_or([Vec4::ZERO; 32], |g| g.tracks);
+    // The material's role picks ordinary, player or selection shading.
+    m.player = vec4(hero.x, hero.y, 0., time.elapsed_secs());
+    // Only the player's material animates its boots; the shader checks the role.
+    m.walk_cycle = editor.play.as_ref().map_or(0., Play::walk_cycle);
+    m.climate = vec4(
+        level.wind,
+        level.haze,
+        f32::from(level.terrain == Terrain::Studio),
+        // Painted landscapes use Sunmeadow's canopy scattering, including
+        // over hills and water where a single shadow sample leaves hard cuts.
+        f32::from(canvas.reference || (level.terrain == Terrain::Flat && level.beams > 0.)),
+    );
+    let p = &mut shading.pixels;
     p.state = vec4(
         level.light as u8 as f32,
         time.elapsed_secs(),

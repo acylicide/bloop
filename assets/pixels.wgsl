@@ -1,12 +1,15 @@
 #import bevy_sprite::mesh2d_vertex_output::VertexOutput
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var scene:texture_2d<f32>;
-// light preset, elapsed time, beam strength, logical pixels per unit
-@group(#{MATERIAL_BIND_GROUP}) @binding(1) var<uniform> state:vec4<f32>;
-// camera XZ, ambient firefly density, lightning strength
-@group(#{MATERIAL_BIND_GROUP}) @binding(2) var<uniform> offset:vec4<f32>;
-
-@group(#{MATERIAL_BIND_GROUP}) @binding(3) var<uniform> weather:vec4<f32>;
+// Rewritten by the renderer each frame, so the material itself never changes.
+struct Resolve {
+    // light preset, elapsed time, beam strength, logical pixels per unit
+    state:vec4<f32>,
+    // camera XZ, ambient firefly density, lightning strength
+    offset:vec4<f32>,
+    weather:vec4<f32>,
+}
+@group(#{MATERIAL_BIND_GROUP}) @binding(1) var<storage, read> frame:Resolve;
 fn hash(p:vec2<f32>)->f32{
     return fract(52.982*fract(dot(p,vec2(0.06711056,0.00583715))));
 }
@@ -50,7 +53,7 @@ fn fireflies(pos:vec2<f32>,t:f32,amount:f32)->f32{
     let seed=hash(cell);
     let d=fract(pos*0.72)-vec2(0.5)-vec2(0.35*sin(5.3*seed+t*0.7),0.38*cos(t*0.53+31.*seed));
     let pulse=smoothstep(0.05,0.92,sin(t*1.6+seed*55.));
-    let flake=abs(d)*state.w/0.72;
+    let flake=abs(d)*frame.state.w/0.72;
     let core=step(max(flake.x,flake.y),0.61+seed*0.37);
     let glint=step(min(flake.x,flake.y),0.38)*step(max(flake.x,flake.y),1.81)*step(0.83,seed);
     return pulse*(max(core,glint)+0.22*exp(-dot(flake,flake)*0.12));
@@ -72,7 +75,7 @@ fn fragment(in:VertexOutput)->@location(0) vec4<f32>{
     // sub-pixel geometry, never the borders between adjacent output pixels.
     let avg=a*0.73+(b+c+d)*0.09;
     var col=pow(avg.rgb,vec3(1./2.2));
-    let world=(pixel+0.5-dims*0.5)*vec2(1.,-1.)/state.w+offset.xy*vec2(1.,-0.6);
+    let world=(pixel+0.5-dims*0.5)*vec2(1.,-1.)/frame.state.w+frame.offset.xy*vec2(1.,-0.6);
     let hero=a.a<0.31;
     let spark=a.a>0.31 && a.a<0.72;
     var neighbor=1.;
@@ -96,25 +99,25 @@ fn fragment(in:VertexOutput)->@location(0) vec4<f32>{
 
     let edge=dot(uv-0.5,uv-0.5);
     col*=1.-smoothstep(0.135,0.52,edge)*vec3(0.38,0.22,0.12);
-    let t=state.y;
+    let t=frame.state.y;
     let visibility=clamp((a.a-0.76)/0.24,0.,1.);
-    let storm=weather.z;
-    let rain=max(weather.x,storm);
-    let overcast=clamp(rain*1.1+weather.y*0.78+weather.w*0.73,0.,1.);
-    let beams=state.z*(1.-overcast)*sunlight(world,uv,t)*(0.23+0.85*visibility);
+    let storm=frame.weather.z;
+    let rain=max(frame.weather.x,storm);
+    let overcast=clamp(rain*1.1+frame.weather.y*0.78+frame.weather.w*0.73,0.,1.);
+    let beams=frame.state.z*(1.-overcast)*sunlight(world,uv,t)*(0.23+0.85*visibility);
     col=mix(col,vec3(1.25,1.14,0.78),beams);
-    if offset.z>0. {
-        var light=fireflies(world,t,offset.z);
-        if offset.z>1. {
-            light+=fireflies(world+vec2(37.4,61.8),t+3.7,offset.z-1.);
+    if frame.offset.z>0. {
+        var light=fireflies(world,t,frame.offset.z);
+        if frame.offset.z>1. {
+            light+=fireflies(world+vec2(37.4,61.8),t+3.7,frame.offset.z-1.);
         }
         col+=vec3(1.,0.91,0.52)*light*0.84*(1.-overcast);
     }
-    if state.x>1.5 {
+    if frame.state.x>1.5 {
         col=col*vec3(0.38,0.49,0.78)+vec3(0.031,0.032,0.105);
         if spark || hero {col+=avg.rgb*0.58;}
         col+=glow*vec3(0.64,0.36,0.05);
-    } else if state.x>0.5 {
+    } else if frame.state.x>0.5 {
         col=col*vec3(1.13,0.78,0.67)+vec3(0.073,0.014,0.07);
     }
     // Cool the shadows and soften sunlight as cloud cover increases.
@@ -122,13 +125,13 @@ fn fragment(in:VertexOutput)->@location(0) vec4<f32>{
     col=mix(col,vec3(luminance),overcast*0.16);
     col*=1.-storm*vec3(0.33,0.265,0.155)-rain*vec3(0.15,0.10,0.048);
     col+=overcast*vec3(0.004,0.016,0.038);
-    if storm>0. && offset.w>0. {
+    if storm>0. && frame.offset.w>0. {
         let cycle=t*(0.059+storm*0.098);
         let seed=floor(cycle);
         let phase=(fract(cycle)-0.58*hash(vec2(seed,7.)))/(0.059+storm*0.098);
         if phase>0. && phase<0.92 {
             let second=max(phase-0.18,0.);
-            let flash=storm*offset.w*(exp(-phase*9.)+step(0.18,phase)*0.46*exp(-second*13.));
+            let flash=storm*frame.offset.w*(exp(-phase*9.)+step(0.18,phase)*0.46*exp(-second*13.));
             let x=0.16+0.68*hash(vec2(seed,13.));
             let sky=1.-smoothstep(0.,0.87,length((uv-vec2(x,0.))*vec2(0.82,1.)));
             col+=flash*(0.2+0.38*sky)*vec3(0.71,0.79,1.);

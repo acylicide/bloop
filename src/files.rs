@@ -37,7 +37,7 @@ impl Starter {
                 };
                 level
                     .objects
-                    .push(Object::new(Kind::Traveler, vec2(0., 1.)));
+                    .push(Object::new(Kind::Traveler, vec2(0., 1.)).into());
                 level
             }
             Self::Camp => serde_json::from_slice(include_bytes!("../levels/cedar-camp.mini.json"))
@@ -489,7 +489,7 @@ fn portable_level_roundtrip_and_overwrite() {
     level.assets.push(Arc::new(asset));
     level
         .objects
-        .push(Object::new(Kind::Imported(0), Vec2::ZERO));
+        .push(Object::new(Kind::Imported(0), Vec2::ZERO).into());
     let path = dir.path().join("level.json");
     save(&path, &level).unwrap();
     std::fs::remove_file(obj).unwrap();

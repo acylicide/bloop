@@ -15,6 +15,62 @@ pub use checkpoint::Checkpoint;
 const SWING_CENTER: Vec2 = vec2(2.185, 0.32);
 const SWING_HALF_SIZE: Vec2 = vec2(0.88, 0.53);
 
+/// A copy-on-write value. Copies of a level for undo, saving, recovery and play share every
+/// object that has not changed since, instead of each holding its own copy, and comparing two
+/// copies skips the objects they share. Changing an object through `DerefMut` copies only that
+/// object, and only while another copy still holds it.
+#[derive(Clone, Default)]
+pub struct Shared<T>(Arc<T>);
+
+impl<T> Shared<T> {
+    pub fn new(value: T) -> Self {
+        Self(Arc::new(value))
+    }
+}
+
+impl<T> From<T> for Shared<T> {
+    fn from(value: T) -> Self {
+        Self::new(value)
+    }
+}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<T: PartialEq> PartialEq for Shared<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || *self.0 == *other.0
+    }
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for Shared<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<T: Serialize> Serialize for Shared<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Shared<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        T::deserialize(deserializer).map(Self::new)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
 pub enum Species {
     Birch,
@@ -798,7 +854,7 @@ pub struct Level {
     pub screens: Screens,
     #[serde(default)]
     pub sound: Sound,
-    pub objects: Vec<Object>,
+    pub objects: Vec<Shared<Object>>,
     pub assets: Vec<Arc<AssetFile>>,
 }
 
@@ -834,10 +890,13 @@ impl Level {
             ..Self::empty()
         };
         let mut add = |kind, at, scale| {
-            level.objects.push(Object {
-                scale,
-                ..Object::new(kind, at)
-            })
+            level.objects.push(
+                Object {
+                    scale,
+                    ..Object::new(kind, at)
+                }
+                .into(),
+            )
         };
         add(Kind::Traveler, vec2(0., 2.1), 1.);
         add(Kind::Oak, land::TREE, 1.);
@@ -1225,7 +1284,7 @@ impl Play {
             }
             self.hidden.push(false);
             self.picked_at.push(None);
-            level.objects.push(obj);
+            level.objects.push(obj.into());
         }
         for (i, position, tint) in edits {
             let o = &mut level.objects[i];

@@ -14,6 +14,9 @@ cargo run --release --locked -- --open levels/firefly-crossing.mini.json
 cargo run --release --locked -- --play levels/amber-pines.mini.json
 cargo run --release --locked -- --open levels/lantern-grove.mini.json
 cargo run --release --locked -- --open levels/cedar-camp.mini.json
+cargo run --release --locked -- --play levels/lily-pond-park.mini.json
+cargo run --release --locked -- --play levels/lighthouse-point.mini.json
+cargo run --release --locked -- --play levels/maple-isle.mini.json
 ```
 
 The editor opens on a start screen with three starting places: **Empty meadow** has only the Traveler, **Cozy camp** is Cedar Camp, ready to decorate, and **Collect the sparks** is Willow Creek. **File → New level…** (**Ctrl+N**) brings the start screen back, and **Back to my level** or **Esc** closes it. In **Firefly Crossing**, collect two sparks on the west bank to summon the bridge. Open **Script** to see how the level handles the crossing, a timer and faster movement on sand.
@@ -108,6 +111,8 @@ Paint a pond with the **Water** brush, then choose **Waterside** on the shelf fo
 4. Choose a **Pond bridge** style under **Bridge style**: **Arched**, **Stone** or **Plank**. Use **Bay width** and **Extra sections** to span the pond. A stone bridge adds an arch for each bay.
 
 In play, walk onto a dock, pier or pond bridge from the bank and cross over the water. Arched and stone bridges climb toward the middle. Piles and hulls darken only near the waterline, and decks stay level over water.
+
+Three sample levels show these pieces in play. **Lily Pond Park** has a fountain plaza, swings, picnics, an arched bridge and a pond dock on a sunny afternoon. **Lighthouse Point** is a harbour at night, with a long pier, a jetty, moored boats, a lit lighthouse and a stone bridge to a shrine islet. **Maple Isle** is an autumn lake at sunset, with a swing and a picnic on an island between an arched bridge and a plank bridge, a fishing pier and a boathouse dock. Open any of them with **--open** to see how they are built.
 
 ## Weather, waterfalls and crossings
 
@@ -317,6 +322,8 @@ Meshes are grounded, centered, normalized to a longest dimension of two units, a
 
 Built-in props share GPU meshes, backgrounds are cached by terrain, and the hierarchy draws only visible rows. The renderer shades four scene samples per logical pixel, resolves effects at the logical resolution, and scales with nearest sampling. A half-unit spatial grid indexes collisions and pickups once when play begins.
 
+Values that change every frame, such as time, the Traveler, footprints, fires and weather, live in GPU buffers that the renderer rewrites each frame. The materials themselves never change, so Bevy doesn't re-specialize every mesh on every frame. The shelf thumbnails redraw at most 60 times a second, schedules run their systems on one thread, and a minimized window ticks at 60 updates a second instead of spinning. Undo, save and play copies of a level share every object that hasn't changed.
+
 ```sh
 cargo test --release --locked
 cargo test --release --locked benchmark_collision_queries -- --ignored --nocapture
@@ -331,6 +338,8 @@ Use `--capture path.png` to capture a rendered frame and exit. It also works wit
 
 ### Local measurements
 
-On an i7-14700K and RTX 4070 Ti, the default Willow Creek editor at 1440 × 900 with a 957 × 623 viewport produced a median 926.5 FPS across three uncapped runs. Reference mode produced 938.4 FPS. The lower sample count did not improve end-to-end editor FPS here. Normal VSync runs of the editor and standalone player each delivered about 144 FPS.
+On an i7-14700K and RTX 4070 Ti, the default Willow Creek editor at 1440 × 900 with a 1130 × 605 viewport produced a median 1,043 FPS across three uncapped runs, up from 656 FPS before the shared shading buffers, thumbnail pacing and single-threaded schedules. CPU time per frame across all threads fell from 5.5 ms to 1.9 ms, and private memory fell from 745 MB to 702 MB. Reference mode produced 1,016 FPS. The lower sample count did not improve end-to-end editor FPS here. Normal VSync runs of the editor and standalone player each delivered about 144 FPS.
+
+A 10,000-object level of low-poly props ran at 444 FPS, up from 101 FPS. Its undo history after 64 edits took 5 MB, down from 130 MB. Scenes dense with large trees are limited by GPU triangle throughput instead: the old oak alone has about 78,000 triangles.
 
 In a separate CPU test, the 10,000-object spatial grid took 1.03 ms to build. The 50,000 collision queries took 2.52 ms with the grid and 84.13 ms with a full scan, a 33.4× query speedup. These measurements do not establish an overall 100× speedup.

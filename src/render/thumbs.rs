@@ -12,6 +12,14 @@ pub const CELL: UVec2 = uvec2(56, 46);
 const CELL_WORLD: Vec2 = vec2(2., 2. * 46. / 56.);
 const OBJECTS: usize = 3;
 const OUTPUT: usize = 4;
+/// How often the swaying shelf pictures redraw. Drawing them is a second shadowed 3D view with
+/// a target larger than the scene's. A 60 Hz display still redraws them on every frame, and a
+/// faster one skips that GPU work in between, which the slow sway doesn't show.
+const REFRESH: f32 = 1. / 60.;
+/// How often still pictures redraw, for reduced motion. They only need to catch late shaders.
+const STILL_REFRESH: f32 = 0.25;
+/// Redraw on every frame for this long after the pictures change, so new art shows at once.
+const SETTLE: f32 = 0.5;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 struct Resolve {
@@ -24,8 +32,15 @@ impl Material2d for Resolve {
     }
 }
 
+/// A shelf camera, with the layer it draws when the pictures redraw.
 #[derive(Component)]
-struct Studio;
+struct Studio(usize);
+
+/// A layer with nothing on it. Between redraws the shelf cameras look at it and skip clearing,
+/// so their targets keep the last picture. Switching layers instead of turning the cameras off
+/// keeps their views and textures alive. A camera off for three frames loses its cached
+/// textures, and reallocating them on every redraw churned GPU memory.
+const RESTING: usize = 5;
 
 #[derive(Resource)]
 pub struct Thumbnails {
@@ -38,6 +53,12 @@ pub struct Thumbnails {
     paint: Handle<Paint>,
     builtins: bool,
     imports: Vec<(AssetId<Mesh>, Entity)>,
+    /// When the pictures next redraw.
+    next: f32,
+    /// Redraw on every frame until then.
+    settle_until: f32,
+    /// Whether the last redraw was still, so a change of preference redraws at once.
+    drawn_still: bool,
 }
 
 /// The atlas cell that shows `kind`, if it has one.
@@ -62,6 +83,7 @@ fn setup(
     mut resolve: ResMut<Assets<Resolve>>,
     mut paint: ResMut<Assets<Paint>>,
     mut textures: ResMut<EguiUserTextures>,
+    mut shading: ResMut<Shading>,
 ) {
     let size = uvec2(COLUMNS as u32, ROWS as u32) * CELL;
     let scene = images.add(Image::new_target_texture(
@@ -91,8 +113,9 @@ fn setup(
         Msaa::Off,
         Tonemapping::None,
         ShadowFilteringMethod::Hardware2x2,
+        ClusterConfig::None,
         RenderLayers::layer(OBJECTS),
-        Studio,
+        Studio(OBJECTS),
     ));
     // Lights only reach views on their layers, so the scene's sun never touches the shelf.
     commands.spawn((
@@ -123,7 +146,7 @@ fn setup(
         Msaa::Off,
         Tonemapping::None,
         RenderLayers::layer(OUTPUT),
-        Studio,
+        Studio(OUTPUT),
     ));
     commands.spawn((
         Mesh2d(meshes.add(Rectangle::new(1., 1.))),
@@ -131,18 +154,22 @@ fn setup(
         Transform::from_scale(size.as_vec2().extend(1.)),
         RenderLayers::layer(OUTPUT),
     ));
+    // Park the Traveler far away so nothing fades around it.
+    shading.thumbs.player = vec4(1e4, 1e4, 0., 0.);
+    shading.thumbs.view_info = vec4(0., CELL.x as f32 / CELL_WORLD.x, 1., 0.);
     commands.insert_resource(Thumbnails {
         output,
         wanted: true,
         still: false,
         paint: paint.add(Paint {
-            // Park the Traveler far away so nothing fades around it.
-            player: vec4(1e4, 1e4, 0., 0.),
-            view_info: vec4(0., CELL.x as f32 / CELL_WORLD.x, 1., 0.),
-            ..default()
+            role: Vec4::ZERO,
+            state: shading.buffers.thumbs.clone(),
         }),
         builtins: false,
         imports: vec![],
+        next: 0.,
+        settle_until: 0.,
+        drawn_still: false,
     });
 }
 
@@ -180,18 +207,21 @@ fn sync(
     mut thumbs: ResMut<Thumbnails>,
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut paint: ResMut<Assets<Paint>>,
-    mut cameras: Query<&mut Camera, With<Studio>>,
+    mut shading: ResMut<Shading>,
+    mut cameras: Query<(&mut Camera, &mut RenderLayers, &Studio)>,
     editor: Res<Editor>,
     time: Res<Time>,
 ) {
     let active = thumbs.wanted && editor.play.is_none() && !editor.standalone;
-    for mut camera in &mut cameras {
-        camera.is_active = active;
+    for (mut camera, ..) in &mut cameras {
+        if camera.is_active != active {
+            camera.is_active = active;
+        }
     }
     if !active {
         return;
     }
+    let now = time.elapsed_secs();
     let material = MeshMaterial3d(thumbs.paint.clone());
     let spawn = |commands: &mut Commands, obj: &Object, cell, mesh| {
         let [r, g, b] = obj.settings.tint;
@@ -212,6 +242,7 @@ fn sync(
     };
     if !thumbs.builtins {
         thumbs.builtins = true;
+        thumbs.settle_until = now + SETTLE;
         for (cell, kind) in PALETTE.into_iter().enumerate() {
             let obj = Object::new(kind, Vec2::ZERO);
             let fitted = if kind.is_rock() {
@@ -239,6 +270,7 @@ fn sync(
         .map(|(id, _)| *id)
         .ne(assets.iter().map(|a| a.mesh.id()))
     {
+        thumbs.settle_until = now + SETTLE;
         for (_, entity) in thumbs.imports.drain(..) {
             commands.entity(entity).despawn();
         }
@@ -251,11 +283,37 @@ fn sync(
             thumbs.imports.push((asset.mesh.id(), entity));
         }
     }
-    let m = paint.get_mut(&thumbs.paint).unwrap();
+    if thumbs.still != thumbs.drawn_still {
+        thumbs.settle_until = now + SETTLE;
+    }
+    // The atlas keeps its last picture while the cameras rest.
+    let draw = now >= thumbs.next || now < thumbs.settle_until;
+    for (mut camera, mut layers, studio) in &mut cameras {
+        let (layer, clear) = if draw {
+            (studio.0, ClearColorConfig::Custom(Color::NONE))
+        } else {
+            (RESTING, ClearColorConfig::None)
+        };
+        if !layers.intersects(&RenderLayers::layer(layer)) {
+            *layers = RenderLayers::layer(layer);
+            camera.clear_color = clear;
+        }
+    }
+    if !draw {
+        return;
+    }
+    thumbs.drawn_still = thumbs.still;
+    thumbs.next = if thumbs.still {
+        now + STILL_REFRESH
+    } else {
+        // Keep an even 60 per second on fast displays, without catching up after a pause.
+        (thumbs.next + REFRESH).max(now)
+    };
+    let m = &mut shading.thumbs;
     if thumbs.still {
         m.climate.x = 0.;
     } else {
         m.climate.x = 0.6;
-        m.player.w = time.elapsed_secs();
+        m.player.w = now;
     }
 }

@@ -278,7 +278,9 @@ mod tests {
     fn level(name: &str) -> Level {
         let mut level = Level::empty();
         level.name = name.to_owned();
-        level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+        level
+            .objects
+            .push(Object::new(Kind::Traveler, Vec2::ZERO).into());
         level
     }
 
@@ -369,10 +371,14 @@ mod tests {
             .into();
         files::save(&path, &first).unwrap();
         let mut next = level("Cave");
-        next.objects.push(Object::new(Kind::Spark, vec2(3., 0.)));
-        next.objects.push(Object::new(Kind::Spark, vec2(8., 0.)));
-        next.objects.push(Object::new(Kind::Door, vec2(1., 0.)));
-        next.objects.push(Object::new(Kind::Cube, vec2(4., 1.)));
+        next.objects
+            .push(Object::new(Kind::Spark, vec2(3., 0.)).into());
+        next.objects
+            .push(Object::new(Kind::Spark, vec2(8., 0.)).into());
+        next.objects
+            .push(Object::new(Kind::Door, vec2(1., 0.)).into());
+        next.objects
+            .push(Object::new(Kind::Cube, vec2(4., 1.)).into());
         next.script = r#"function update(dt, game)
             assert(game.progress.key and game.progress.route == "west")
             if game.progress.count == 3 then
@@ -430,11 +436,11 @@ mod tests {
         let mut sign = Object::new(Kind::Sign, vec2(1., 0.));
         sign.settings.interaction = Interaction::Exit;
         sign.settings.destination = "next.mini.json".into();
-        first.objects.push(sign.clone());
+        first.objects.push(sign.clone().into());
         files::save(&path, &first).unwrap();
         sign.settings.interaction = Interaction::Checkpoint;
         let mut next = level("Next");
-        next.objects.push(sign);
+        next.objects.push(sign.into());
         files::save(&dir.path().join("next.mini.json"), &next).unwrap();
         let mut ed = files::load(path.clone(), &mut meshes, false).unwrap();
         ed.level.name = "Unsaved".into();

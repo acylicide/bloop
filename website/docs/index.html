@@ -792,12 +792,12 @@ cargo run --release --locked -- --benchmark --reference</pre>
   <h2>Local measurements</h2>
   <p>On an i7-14700K and RTX 4070 Ti, Willow Creek at 1440 × 900:</p>
   <ul class="specs">
-    <li><b>926.5 FPS</b><span>Median uncapped editor</span></li>
-    <li><b>938.4 FPS</b><span>Reference mode</span></li>
+    <li><b>1,043 FPS</b><span>Median uncapped editor</span></li>
+    <li><b>1,016 FPS</b><span>Reference mode</span></li>
     <li><b>1.03 ms</b><span>10,000-object grid build</span></li>
     <li><b>33.4×</b><span>Collision query speedup</span></li>
   </ul>
-  <p>The 50,000 collision queries took 2.52 ms with the grid and 84.13 ms with a full scan. Normal VSync runs of the editor and player each delivered about 144 FPS.</p>
+  <p>The 50,000 collision queries took 2.52 ms with the grid and 84.13 ms with a full scan. Normal VSync runs of the editor and player each delivered about 144 FPS. The editor used 1.9 ms of CPU time per frame across all threads, down from 5.5 ms. A 10,000-object level of low-poly props ran at 444 FPS, up from 101 FPS before per-frame shading moved into shared GPU buffers.</p>
   <p>In the 0.4.0 release build on the same PC, the editor and player used between 438 and 486 MB of RAM at peak across the sample levels. Results vary by hardware and scene.</p>
 </section>
 

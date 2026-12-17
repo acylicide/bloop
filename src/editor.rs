@@ -428,7 +428,7 @@ impl Editor {
         self.brush = None;
         self.arrive(self.level.objects.len()..self.level.objects.len() + 1);
         let player = obj.role == Role::Player;
-        self.level.objects.push(obj);
+        self.level.objects.push(obj.into());
         if player {
             self.make_player(self.level.objects.len() - 1);
         }

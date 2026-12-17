@@ -30,7 +30,7 @@ fn creek_plays_from_the_embedded_level_and_restarts() {
     level.objects[0].settings.bloom_on_completion = true;
     level
         .objects
-        .push(Object::new(Kind::Spark, vec2(-11.6, -4.65)));
+        .push(Object::new(Kind::Spark, vec2(-11.6, -4.65)).into());
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("creek.mini.json");
     std::fs::write(&path, serde_json::to_vec(&level).unwrap()).unwrap();
@@ -144,7 +144,7 @@ fn edited_bridge_and_collisions_change_play() {
     level.terrain = Terrain::Studio;
     level
         .objects
-        .push(Object::new(Kind::Cube, vec2(6., land::BRIDGE_Z)));
+        .push(Object::new(Kind::Cube, vec2(6., land::BRIDGE_Z)).into());
     let mut play = Play::start(&level).unwrap();
     play.walk(&level, Vec2::X * 4.8);
     assert!((5.15..=5.26).contains(&play.pos.x));
@@ -231,7 +231,9 @@ fn sprites_merge_runs_and_skip_transparent_pixels() {
 fn viewport_drag_and_snap_work_with_pan_and_zoom() {
     use bevy_egui::egui::{Modifiers, Pos2};
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Cube, vec2(1., 2.)));
+    level
+        .objects
+        .push(Object::new(Kind::Cube, vec2(1., 2.)).into());
     let mut ed = Editor::new(level, None);
     ed.focus = vec2(1., 2.);
     ed.zoom = 1.5;
@@ -253,7 +255,9 @@ fn gameplay_roles_are_independent_of_mesh() {
     hero.role = Role::Player;
     let mut star = Object::new(Kind::Rock, Vec2::X);
     star.role = Role::Pickup;
-    level.objects.extend([hero, star]);
+    level
+        .objects
+        .extend([hero, star].map(crate::level::Shared::from));
     let mut play = Play::start(&level).unwrap();
     play.walk(&level, Vec2::X);
     assert!(play.pos.abs_diff_eq(Vec2::X, 1e-5));
@@ -264,14 +268,16 @@ fn compare_queries(n: usize, samples: usize) {
     use std::{hint::black_box, time::Instant};
     let mut rng = geometry::Rng(349043);
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, Vec2::ZERO).into());
     for _ in 1..n {
         let mut obj = Object::new(
             Kind::Rock,
             vec2(rng.range(-13.6, 13.6), rng.range(-9.3, 9.3)),
         );
         obj.scale = rng.range(0.06, 0.3);
-        level.objects.push(obj);
+        level.objects.push(obj.into());
     }
     let points: Vec<_> = (0..samples)
         .map(|_| vec2(rng.range(-13.6, 13.6), rng.range(-9.3, 9.3)))
@@ -457,7 +463,9 @@ fn all_presets_keep_viewport_edits_through_history_save_and_play() {
             terrain,
             ..Level::empty()
         };
-        level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+        level
+            .objects
+            .push(Object::new(Kind::Traveler, Vec2::ZERO).into());
         let mut ed = Editor::new(level, None);
         ed.focus = Vec2::ZERO;
         for brush in [Brush::Paint(Surface::Sand), Brush::Raise] {
@@ -485,7 +493,9 @@ fn all_presets_keep_viewport_edits_through_history_save_and_play() {
 fn dirt_and_ice_replace_water_and_reach_lua_after_reload() {
     use terrain::{Brush, Stroke, Surface};
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Traveler, -Vec2::X));
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, -Vec2::X).into());
     level.script = "function update(dt, game) game.message = game.surface end".into();
     let mut ed = Editor::new(level, None);
     for (surface, center, radius) in [
@@ -539,7 +549,9 @@ fn creek_can_be_repainted_without_losing_the_river_or_other_edits() {
     for waterfall in [false, true] {
         let mut level = level.clone();
         if waterfall {
-            level.objects.push(Object::new(Kind::Waterfall, Vec2::ZERO));
+            level
+                .objects
+                .push(Object::new(Kind::Waterfall, Vec2::ZERO).into());
         }
         let falls: Vec<_> = Falls::active(&level, None).collect();
         let field = Field::with_falls(&level, &falls).unwrap();
@@ -605,7 +617,9 @@ fn scripted_level_roundtrips_and_opens_a_real_crossing() {
 #[test]
 fn lua_state_input_and_resource_limits() {
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, Vec2::ZERO).into());
     level.script = script::EXAMPLE.into();
     let mut game = Play::start(&level).unwrap();
     let input = script::Input {
@@ -731,7 +745,7 @@ fn movement_settings_combine_with_lua_and_fixed_facing() {
     hero.settings.face_movement = false;
     hero.settings.walk_speed = 2.;
     hero.settings.sprint_speed = 8.;
-    level.objects.push(hero);
+    level.objects.push(hero.into());
     level.script = "function update(dt, game) game.speed = 0.5 end".into();
     let mut play = Play::start(&level).unwrap();
     let input = script::Input {
@@ -764,9 +778,10 @@ fn nearby_hints_respect_distance_visibility_and_script_priority() {
     hidden.visible = false;
     hidden.position[0] = 0.;
     hidden.settings.message = "Hidden".into();
-    level
-        .objects
-        .extend([Object::new(Kind::Traveler, Vec2::ZERO), far, near, hidden]);
+    level.objects.extend(
+        [Object::new(Kind::Traveler, Vec2::ZERO), far, near, hidden]
+            .map(crate::level::Shared::from),
+    );
     level.script =
         "function update(dt,g) if g.space then g.message='Script' end g.hidden[3]=g.sprint end"
             .into();
@@ -807,9 +822,9 @@ fn scaled_pickups_trigger_along_the_path_and_notices_expire() {
     wide.scale = 2.;
     wide.settings.pickup_radius = 2.;
     wide.settings.message = "Wide".into();
-    level
-        .objects
-        .extend([Object::new(Kind::Traveler, Vec2::ZERO), tiny, wide]);
+    level.objects.extend(
+        [Object::new(Kind::Traveler, Vec2::ZERO), tiny, wide].map(crate::level::Shared::from),
+    );
     let mut play = Play::start(&level).unwrap();
     play.walk(&level, Vec2::X);
     assert_eq!(play.score, 1);
@@ -837,7 +852,7 @@ fn bridge_height_matches_the_stretched_model() {
     assert_eq!(bridge.transform().scale, vec3(2., 3., 2.));
     level
         .objects
-        .extend([Object::new(Kind::Traveler, Vec2::ZERO), bridge]);
+        .extend([Object::new(Kind::Traveler, Vec2::ZERO), bridge].map(crate::level::Shared::from));
     let play = Play::start(&level).unwrap();
     assert_eq!(
         play.deck_height(&level, Vec2::ZERO),
@@ -884,7 +899,9 @@ fn viewport_gesture(
 fn selected_object_handles_rotate_and_resize_without_moving() {
     use bevy_egui::egui::{Modifiers, pos2};
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Cube, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Cube, Vec2::ZERO).into());
     let mut ed = Editor::new(level, None);
     ed.focus = Vec2::ZERO;
     ed.selected.set(Some(0));
@@ -918,7 +935,9 @@ fn selected_object_handles_rotate_and_resize_without_moving() {
 fn height_and_left_scale_handles_change_only_their_own_value() {
     use bevy_egui::egui::{Modifiers, pos2, vec2 as size};
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Cube, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Cube, Vec2::ZERO).into());
     let mut ed = Editor::new(level, None);
     ed.focus = Vec2::ZERO;
     ed.selected.set(Some(0));
@@ -957,7 +976,9 @@ fn large_objects_rotate_from_the_front_of_the_ring_at_any_zoom() {
     use bevy_egui::egui::{Modifiers, pos2, vec2 as size};
     for zoom in [0.55, 1., 4.] {
         let mut level = Level::empty();
-        level.objects.push(Object::new(Kind::Oak, Vec2::ZERO));
+        level
+            .objects
+            .push(Object::new(Kind::Oak, Vec2::ZERO).into());
         let mut ed = Editor::new(level, None);
         ed.focus = Vec2::ZERO;
         ed.selected.set(Some(0));
@@ -982,7 +1003,9 @@ fn large_objects_rotate_from_the_front_of_the_ring_at_any_zoom() {
 fn back_of_the_ring_rotates_an_oak_where_it_shows_beside_the_trunk() {
     use bevy_egui::egui::{Modifiers, pos2, vec2 as size};
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Oak, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Oak, Vec2::ZERO).into());
     let mut ed = Editor::new(level, None);
     ed.focus = Vec2::ZERO;
     ed.selected.set(Some(0));
@@ -1003,7 +1026,7 @@ fn viewport_picks_the_stretched_bobbing_pickup() {
     pickup.settings.height = 3.;
     pickup.settings.bob_height = 2.;
     let mut level = Level::empty();
-    level.objects.push(pickup);
+    level.objects.push(pickup.into());
     let mut ed = Editor::new(level, None);
     ed.focus = Vec2::ZERO;
     ed.elapsed = std::f32::consts::FRAC_PI_2 / 2.7;
@@ -1020,7 +1043,9 @@ fn viewport_modifier_clicks_box_selection_and_group_drag() {
     use bevy_egui::egui::{Modifiers, pos2};
     let mut level = Level::empty();
     for x in [-2., 0., 2.] {
-        level.objects.push(Object::new(Kind::Cube, vec2(x, 0.)));
+        level
+            .objects
+            .push(Object::new(Kind::Cube, vec2(x, 0.)).into());
     }
     let mut ed = Editor::new(level, None);
     ed.focus = Vec2::ZERO;
@@ -1040,12 +1065,14 @@ fn viewport_modifier_clicks_box_selection_and_group_drag() {
 #[test]
 fn object_scripts_follow_level_and_observe_pickups() {
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, Vec2::ZERO).into());
     level.script = "function update(dt,g) g.message='level' end".into();
     for _ in 0..2 {
         let mut spark = Object::new(Kind::Spark, Vec2::ZERO);
         spark.script="local n=0 function update(dt,g,o) n=n+1 if o.taken then g.message=g.message .. o.id .. n end end".into();
-        level.objects.push(spark);
+        level.objects.push(spark.into());
     }
     let level: Level = serde_json::from_slice(&serde_json::to_vec(&level).unwrap()).unwrap();
     let mut game = Play::start(&level).unwrap();
@@ -1058,14 +1085,16 @@ fn object_scripts_follow_level_and_observe_pickups() {
 #[test]
 fn extended_props_follow_rotation_and_scale() {
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, Vec2::ZERO).into());
     for kind in [Kind::Bridge, Kind::Rock, Kind::Cube] {
         let mut o = Object::new(kind, Vec2::ZERO);
         o.yaw = 90.;
         o.scale = 2.;
         o.extensions = 6;
         level.objects.truncate(1);
-        level.objects.push(o);
+        level.objects.push(o.into());
         let game = Play::start(&level).unwrap();
         if kind == Kind::Bridge {
             assert!(game.deck_height(&level, Vec2::Y * 12.).is_some());
@@ -1082,7 +1111,9 @@ fn extended_props_follow_rotation_and_scale() {
 #[test]
 fn snowy_walk_and_weather_roundtrip() {
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, Vec2::ZERO).into());
     terrain::Stroke::new(&level.field, Vec2::ZERO).apply(
         &mut level.field,
         Vec2::ZERO,
@@ -1115,8 +1146,10 @@ fn high_path_supports_two_crossing_routes() {
     let mut level = Level::empty();
     level
         .objects
-        .push(Object::new(Kind::Traveler, vec2(-3.2, 0.)));
-    level.objects.push(Object::new(Kind::Path, Vec2::ZERO));
+        .push(Object::new(Kind::Traveler, vec2(-3.2, 0.)).into());
+    level
+        .objects
+        .push(Object::new(Kind::Path, Vec2::ZERO).into());
     let mut play = Play::start(&level).unwrap();
     play.walk(&level, Vec2::X * 3.2);
     assert_eq!(play.deck_height(&level, play.pos), Some(2.4));
@@ -1139,7 +1172,7 @@ fn waterfall_carves_a_rotated_basin_and_restores_the_original_field() {
     fall.scale = 1.5;
     level
         .objects
-        .extend([Object::new(Kind::Traveler, Vec2::X * 5.), fall]);
+        .extend([Object::new(Kind::Traveler, Vec2::X * 5.), fall].map(crate::level::Shared::from));
     let p = Vec2::X * 2.;
     Stroke::new(&level.field, p).apply(&mut level.field, p, Brush::Raise, 1., 0.6);
     level.script = "function update(dt,g) g.hidden[2] = g.space end".into();
@@ -1172,7 +1205,7 @@ fn rotating_a_cave_rotates_the_opening_and_overhang_has_one_wall() {
     cave.yaw = 90.;
     level
         .objects
-        .extend([Object::new(Kind::Traveler, -Vec2::X * 3.), cave]);
+        .extend([Object::new(Kind::Traveler, -Vec2::X * 3.), cave].map(crate::level::Shared::from));
     let mut game = Play::start(&level).unwrap();
     game.walk(&level, Vec2::X * 6.);
     assert!(game.pos.x > 2.9);
@@ -1197,14 +1230,17 @@ fn stacked_bridge_and_path_keep_obstacles_and_pickups_on_their_floor() {
     bridge.yaw = 90.;
     let mut high = Object::new(Kind::Spark, Vec2::ZERO);
     high.position[1] = 2.4;
-    level.objects.extend([
-        Object::new(Kind::Traveler, -Vec2::X * 3.2),
-        Object::new(Kind::Path, Vec2::ZERO),
-        bridge,
-        Object::new(Kind::Spark, Vec2::ZERO),
-        high,
-        Object::new(Kind::Cube, Vec2::X),
-    ]);
+    level.objects.extend(
+        [
+            Object::new(Kind::Traveler, -Vec2::X * 3.2),
+            Object::new(Kind::Path, Vec2::ZERO),
+            bridge,
+            Object::new(Kind::Spark, Vec2::ZERO),
+            high,
+            Object::new(Kind::Cube, Vec2::X),
+        ]
+        .map(crate::level::Shared::from),
+    );
     let mut game = Play::start(&level).unwrap();
     game.walk(&level, Vec2::X * 3.2);
     assert_eq!(game.floor, 2.4);
@@ -1229,7 +1265,9 @@ fn stacked_bridge_and_path_keep_obstacles_and_pickups_on_their_floor() {
 fn snow_tracks_keep_spacing_on_diagonals_and_skip_water_and_decks() {
     use terrain::{Brush, Stroke, Surface};
     let mut level = Level::empty();
-    level.objects.push(Object::new(Kind::Traveler, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Traveler, Vec2::ZERO).into());
     Stroke::new(&level.field, Vec2::ZERO).apply(
         &mut level.field,
         Vec2::ZERO,
@@ -1254,7 +1292,9 @@ fn snow_tracks_keep_spacing_on_diagonals_and_skip_water_and_decks() {
         0.,
     );
     assert_eq!(level.height(Vec2::ZERO), 0.);
-    level.objects.push(Object::new(Kind::Bridge, Vec2::ZERO));
+    level
+        .objects
+        .push(Object::new(Kind::Bridge, Vec2::ZERO).into());
     let mut game = Play::start(&level).unwrap();
     game.walk(&level, Vec2::X * 1.6);
     assert!(game.pos.x > 1.5);
@@ -1311,12 +1351,15 @@ fn enlarged_terrain_paints_saves_and_plays_to_the_new_edges() {
     Stroke::new(&level.field, p).apply(&mut level.field, p, Brush::Paint(Surface::Snow), 1.5, 0.);
     assert_eq!(level.surface(p), Surface::Snow);
     assert_eq!(level.height(p), 0.23);
-    level.objects.extend([
-        Object::new(Kind::Traveler, p),
-        Object::new(Kind::Spark, p + Vec2::X),
-        Object::new(Kind::Basalt, p + Vec2::X * 3.),
-        Object::new(Kind::Waterfall, -p),
-    ]);
+    level.objects.extend(
+        [
+            Object::new(Kind::Traveler, p),
+            Object::new(Kind::Spark, p + Vec2::X),
+            Object::new(Kind::Basalt, p + Vec2::X * 3.),
+            Object::new(Kind::Waterfall, -p),
+        ]
+        .map(crate::level::Shared::from),
+    );
     level.script = "function update(dt,g) if g.space then g.x=90 g.z=-90 end end".into();
     let level: Level = serde_json::from_slice(&serde_json::to_vec(&level).unwrap()).unwrap();
     level.validate().unwrap();
@@ -1362,7 +1405,7 @@ fn tree_pairs_share_branch_geometry_and_only_live_crowns_have_leaves() {
         let mut scene = Level::empty();
         for kind in [living, dead] {
             assert!(PALETTE.contains(&kind));
-            scene.objects.push(Object::new(kind, Vec2::ZERO));
+            scene.objects.push(Object::new(kind, Vec2::ZERO).into());
         }
         let decoded: Level = serde_json::from_slice(&serde_json::to_vec(&scene).unwrap()).unwrap();
         assert_eq!(decoded, scene);
@@ -1585,7 +1628,7 @@ fn snapped_corners_and_split_bays_keep_offsets_and_history() {
     wall.extensions = 2;
     wall.position[1] = 0.7;
     let other = Object::new(Kind::Fence, Vec2::ZERO);
-    level.objects = vec![wall.clone(), other];
+    level.objects = vec![wall.clone().into(), other.into()];
     let mut ed = Editor::new(level.clone(), None);
     let at = ed.snap_target(1, vec2(1.16, 3.98));
     assert!(at.distance(vec2(1.21, 3.86)) < 0.00001);
@@ -1609,8 +1652,8 @@ fn snapped_corners_and_split_bays_keep_offsets_and_history() {
 fn doors_interact_only_in_play_and_keep_jambs_solid() {
     let mut level = Level::empty();
     level.objects = vec![
-        Object::new(Kind::Traveler, vec2(0., 0.9)),
-        Object::new(Kind::Door, Vec2::ZERO),
+        Object::new(Kind::Traveler, vec2(0., 0.9)).into(),
+        Object::new(Kind::Door, Vec2::ZERO).into(),
     ];
     let mut game = Play::start(&level).unwrap();
     game.walk(&level, vec2(0., -2.));
@@ -1665,7 +1708,7 @@ fn roof_edges_and_joined_fence_styles_are_independent() {
             .fold(0., f32::max);
         assert!((top - o.build.roof_height()).abs() < 0.3);
     }
-    level.objects.push(o);
+    level.objects.push(o.into());
     let mut ed = Editor::new(level, None);
     ed.split_bays(0);
     let parts = &ed.level.objects;
@@ -1758,7 +1801,7 @@ fn village_and_garden_kits_sit_on_one_shelf_and_fit_their_bounds() {
         o.build.low = kind == Kind::StoneWall;
         o.build.dressed = kind != Kind::Table;
         o.build.crop = camp::Crop::Carrot;
-        scene.objects.push(o);
+        scene.objects.push(o.into());
     }
     scene.validate().unwrap();
     let decoded: Level = serde_json::from_slice(&serde_json::to_vec(&scene).unwrap()).unwrap();
@@ -1783,9 +1826,10 @@ fn stairs_climb_one_tread_at_a_time_and_block_their_sides() {
     let mut level = Level::empty();
     let mut stairs = Object::new(Kind::Stairs, Vec2::ZERO);
     stairs.extensions = 1;
-    level
-        .objects
-        .extend([Object::new(Kind::Traveler, vec2(0.5, front + 1.)), stairs]);
+    level.objects.extend(
+        [Object::new(Kind::Traveler, vec2(0.5, front + 1.)), stairs]
+            .map(crate::level::Shared::from),
+    );
     let mut game = Play::start(&level).unwrap();
     game.walk(&level, vec2(0., -4.));
     let top = STAIR_RISE * STAIR_STEPS as f32;
@@ -1939,7 +1983,7 @@ fn park_and_waterside_kits_sit_on_one_shelf_and_fit_their_bounds() {
         if kind.modular() {
             o.extensions = 2;
         }
-        scene.objects.push(o);
+        scene.objects.push(o.into());
     }
     // Every bridge style stays inside the picking box of the default one.
     let bounds = Kind::PondBridge.bounds(&scene);
@@ -1981,14 +2025,14 @@ fn docks_piers_and_pond_bridges_carry_the_player_over_water() {
     let mut level = pond(1.6);
     level
         .objects
-        .push(Object::new(Kind::Traveler, vec2(-3., 0.)));
+        .push(Object::new(Kind::Traveler, vec2(-3., 0.)).into());
     let mut game = Play::start(&level).unwrap();
     game.walk(&level, Vec2::X * 6.);
     assert!(game.pos.x < -1.3, "the pond should stop the player");
     // A pier with one extra bay spans the pond, a step up from the bank.
     let mut pier = Object::new(Kind::Pier, Vec2::ZERO);
     pier.extensions = 1;
-    level.objects.push(pier);
+    level.objects.push(pier.into());
     let mut game = Play::start(&level).unwrap();
     game.walk(&level, Vec2::X * 2.5);
     assert!(
@@ -2003,7 +2047,7 @@ fn docks_piers_and_pond_bridges_carry_the_player_over_water() {
     game.walk(&level, Vec2::X * 3.5 - Vec2::Y * game.pos.y);
     assert!(game.pos.x > 2.9 && game.floor == 0.);
     // A dock reaching from the bank holds the player out over the water.
-    level.objects[1] = Object::new(Kind::Dock, vec2(0., 1.2));
+    level.objects[1] = Object::new(Kind::Dock, vec2(0., 1.2)).into();
     level.objects[0].position = [0., 0., 3.5];
     let mut game = Play::start(&level).unwrap();
     game.walk(&level, -Vec2::Y * 5.);
@@ -2020,7 +2064,7 @@ fn docks_piers_and_pond_bridges_carry_the_player_over_water() {
         bridge.build.width = 4.;
         bridge.build.span = span;
         let half = bridge.half_span();
-        level.objects[1] = bridge;
+        level.objects[1] = bridge.into();
         let mut game = Play::start(&level).unwrap();
         let mut peak = 0f32;
         for _ in 0..24 {
@@ -2152,4 +2196,138 @@ fn every_pixel_size_changes_the_view() {
     assert!(grid.x * grid.y <= 2560 * 1440 && grid.max_element() * 2 <= 8192);
     ed.pixel_size = 5;
     assert_eq!(ed.pixel_factor(), 5);
+}
+
+/// Walks the player toward `to` in small steps, as the keyboard would.
+fn walk_to(game: &mut Play, level: &Level, to: Vec2) {
+    let mut last = game.pos;
+    let mut still = 0;
+    while game.pos.distance(to) > 0.04 {
+        game.walk(level, (to - game.pos).clamp_length_max(0.05));
+        still = if game.pos == last { still + 1 } else { 0 };
+        last = game.pos;
+        let (name, at) = (&level.name, game.pos);
+        assert!(still < 20, "{name}: stuck at {at} on the way to {to}");
+    }
+}
+
+#[test]
+fn waterside_sample_levels_can_be_finished_and_use_every_new_piece() {
+    let tours: [(&str, &[(f32, f32)]); 3] = [
+        (
+            include_str!("../levels/lily-pond-park.mini.json"),
+            &[
+                // The fountain, the swings and the picnic.
+                (-4.4, 1.5),
+                (-5., 0.85),
+                (-6.2, 2.),
+                (-9., 2.),
+                (-9.5, -3.),
+                (-11., -4.9),
+                (-11., -1.),
+                (-11.5, 2.),
+                (-12.6, 5.6),
+                // Out along the dock, then over the arched bridge to the meadow.
+                (-8., 5.),
+                (-1.5, 2.6),
+                (0.6, 2.6),
+                (0.6, 4.95),
+                (0.6, 2.4),
+                (-0.5, -1.),
+                (1.2, -4.2),
+                (7., -4.2),
+                (10.5, -3.4),
+                (10.8, 0.),
+                (13.6, 2.6),
+            ],
+        ),
+        (
+            include_str!("../levels/lighthouse-point.mini.json"),
+            &[
+                // The fish stall, then down the long pier to its head.
+                (-4.2, -0.6),
+                (-4.6, -2.9),
+                (-4.2, -0.6),
+                (-2.4, -0.8),
+                (-2.4, 6.14),
+                // Over the stone bridge to the shrine islet.
+                (-2.4, -0.8),
+                (-8.5, -0.8),
+                (-8.5, 5.9),
+                (-9.7, 6.5),
+                // Along the shore to the lighthouse.
+                (-8.5, 5.9),
+                (-8.5, -0.8),
+                (0.5, -0.8),
+                (2., 0.2),
+                (6.5, 0.6),
+                (8.4, 2.),
+                (8.7, 4.9),
+                // Out on the jetty, then up to the cottages.
+                (8.4, 2.),
+                (6.5, 0.6),
+                (2.9, 1.),
+                (2.9, 4.01),
+                (2.9, 1.),
+                (2., 0.2),
+                (3., -2.),
+                (6.2, -3.),
+                (6.2, -5.6),
+            ],
+        ),
+        (
+            include_str!("../levels/maple-isle.mini.json"),
+            &[
+                // Over the arched bridge to the island's swing and picnic.
+                (-1.5, -2.6),
+                (-1.5, 1.9),
+                (-1.5, 4.1),
+                (-3.5, 4.1),
+                (-1.5, 4.1),
+                (0.1, 2.8),
+                // Across the plank bridge to the reeds and back.
+                (-1.5, 3.4),
+                (-1.5, 8.4),
+                (0.1, 9.2),
+                (-1.5, 8.4),
+                (-1.5, -2.6),
+                // Around the west shore to the fishing pier.
+                (-8., -2.6),
+                (-11.2, 1.),
+                (-11.2, 4.4),
+                (-6.48, 4.4),
+                // Past the fence into the pumpkin patch.
+                (-11.2, 4.4),
+                (-11.2, 1.),
+                (-8., -2.6),
+                (-8., -4.4),
+                (-12.2, -4.6),
+                (-12.2, -7.4),
+                (-9.8, -7.8),
+                // Back along the lane to the boathouse dock.
+                (-12.2, -7.4),
+                (-12.2, -4.6),
+                (-8., -4.4),
+                (-1.5, -3.4),
+                (4., -3.),
+                (6.5, -1.6),
+                (6.5, 0.89),
+            ],
+        ),
+    ];
+    let mut kinds = std::collections::HashSet::new();
+    for (data, route) in tours {
+        let level: Level = serde_json::from_str(data).unwrap();
+        level.validate().unwrap();
+        kinds.extend(level.objects.iter().map(|o| o.kind));
+        let mut game = Play::start(&level).unwrap();
+        for &(x, z) in route {
+            walk_to(&mut game, &level, vec2(x, z));
+        }
+        assert!(game.total >= 6, "{}", level.name);
+        assert_eq!(game.score, game.total, "{} at {}", level.name, game.pos);
+    }
+    for kind in WATERSIDE_KIT {
+        assert!(kinds.contains(&kind), "{kind:?} is in no sample level");
+    }
 }

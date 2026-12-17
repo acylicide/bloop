@@ -34,6 +34,66 @@ use bevy::{
 use bevy_egui::{EguiPlugin, EguiPrimaryContextPass};
 use std::process::{ExitCode, Termination};
 
+/// The engine's defaults suit big games: wgpu grabs GPU memory in 128 MiB blocks, and every
+/// core gets a worker thread. A bloop scene is small, so smaller blocks save memory, and four
+/// workers handle even a full 10,000-object level as fast as twenty did.
+fn engine_plugins() -> impl PluginGroup {
+    use bevy::render::{
+        RenderPlugin,
+        settings::{MemoryHints, RenderCreation, WgpuSettings},
+    };
+    let mut tasks = TaskPoolOptions::default();
+    tasks.compute.max_threads = 4;
+    DefaultPlugins
+        .set(TaskPoolPlugin {
+            task_pool_options: tasks,
+        })
+        .set(RenderPlugin {
+            render_creation: RenderCreation::Automatic(WgpuSettings {
+                memory_hints: MemoryHints::MemoryUsage,
+                ..default()
+            }),
+            ..default()
+        })
+}
+
+/// Run every schedule on one thread. The main and render worlds still run side by side, but
+/// within each the systems are too quick for spreading them over threads to pay: handing
+/// hundreds of tiny tasks to workers every frame cost more than running them in a row.
+fn run_schedules_in_order(world: &mut World) {
+    use bevy::ecs::schedule::{ExecutorKind, Schedules};
+    for (_, schedule) in world.resource_mut::<Schedules>().iter_mut() {
+        schedule.set_executor_kind(ExecutorKind::SingleThreaded);
+    }
+}
+
+/// Keeps a minimized window ticking at 60 updates a second. With nothing to present there is
+/// no display refresh to wait for, so the loop used to spin as fast as it could, keeping
+/// several cores busy and queueing GPU work faster than the GPU finished it. Play and editor
+/// timing stay the same; restoring the window wakes it at once.
+fn pace_minimized_window(
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    mut winit: ResMut<bevy::winit::WinitSettings>,
+) {
+    use bevy::winit::UpdateMode;
+    let minimized = window.physical_width() == 0 || window.physical_height() == 0;
+    let mode = if minimized {
+        UpdateMode::Reactive {
+            wait: std::time::Duration::from_secs_f64(1. / 60.),
+            react_to_device_events: false,
+            react_to_user_events: true,
+            react_to_window_events: true,
+        }
+    } else {
+        UpdateMode::Continuous
+    };
+    // Windows can leave a minimized window marked as focused, so pace both modes.
+    if winit.focused_mode != mode || winit.unfocused_mode != mode {
+        winit.focused_mode = mode;
+        winit.unfocused_mode = mode;
+    }
+}
+
 /// Launch the editor, or open a level in the standalone player with `--play`.
 pub fn run_editor() -> ExitCode {
     run("bloop", None)
@@ -58,7 +118,7 @@ fn run(title: &str, embedded: Option<&[u8]>) -> ExitCode {
         (1440, 900, 1000., 660.)
     };
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+    app.add_plugins(engine_plugins().set(WindowPlugin {
         primary_window: Some(Window {
             title: title.into(),
             resolution: WindowResolution::new(width, height).with_scale_factor_override(1.0),
@@ -90,7 +150,10 @@ fn run(title: &str, embedded: Option<&[u8]>) -> ExitCode {
         )
             .chain(),
     )
+    .add_systems(First, pace_minimized_window)
     .add_systems(EguiPrimaryContextPass, ui::draw);
+    run_schedules_in_order(app.world_mut());
+    run_schedules_in_order(app.sub_app_mut(bevy::render::RenderApp).world_mut());
 
     let editor = if let Some(data) = embedded {
         files::load_embedded(data, &mut app.world_mut().resource_mut::<Assets<Mesh>>())

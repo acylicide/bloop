@@ -31,15 +31,16 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
 fn migrate(base: &Path) -> PathBuf {
     let dir = base.join("bloop");
     let old = base.join(OLD_DIR);
-    if !dir.exists() && old.is_dir() {
-        if let Err(err) = fs::rename(&old, &dir) {
-            bevy::log::warn!(
-                "Could not move {} to {}: {err}",
-                old.display(),
-                dir.display()
-            );
-            return old;
-        }
+    if !dir.exists()
+        && old.is_dir()
+        && let Err(err) = fs::rename(&old, &dir)
+    {
+        bevy::log::warn!(
+            "Could not move {} to {}: {err}",
+            old.display(),
+            dir.display()
+        );
+        return old;
     }
     dir
 }
