@@ -61,6 +61,9 @@ pub struct Layer {
     pub ink: [u8; 3],
     pub fill: [u8; 3],
     pub opacity: u8,
+    /// Hidden layers are kept but not drawn, in the editor's preview or in the game.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 impl Layer {
@@ -75,6 +78,7 @@ impl Layer {
             ink: [255, 255, 255],
             fill: [18, 21, 30],
             opacity: 215,
+            hidden: false,
         };
         match kind {
             Element::Text => {}
