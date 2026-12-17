@@ -170,7 +170,7 @@ impl Cue {
         match self {
             Self::Bloop => 0.5,
             Self::Resize(_) => 0.22,
-            Self::Step(..) => 0.2,
+            Self::Step(..) => 0.12,
         }
     }
     fn samples(self) -> SamplesBuffer<f32> {
@@ -210,39 +210,42 @@ impl Cue {
     }
 }
 
-/// A short muffled footstep made from filtered noise, shaped by what is underfoot.
+/// A tiny, rounded "pat" for a footstep: a soft tone that dips in pitch, with a hint of what
+/// is underfoot. Even seeds are the left foot and odd seeds the right, a little higher.
 fn step(footing: Footing, seed: u8) -> Vec<f32> {
     let rate = EFFECT_RATE;
+    let tau = std::f32::consts::TAU;
     let mut noise = Noise::new(seed as u32 + 1);
-    // Each step is a little higher or lower, so a walk doesn't sound like a loop.
-    let pitch = 0.9 + 0.2 * (noise.next() * 0.5 + 0.5);
-    // Brightness of the noise, how fast it fades, length, and a soft thump under it.
-    let (bright, decay, duration, thump) = match footing {
-        Footing::Earth => (0.12, 34., 0.12, 0.5),
-        Footing::Grass => (0.2, 28., 0.14, 0.3),
-        Footing::Sand => (0.16, 20., 0.17, 0.2),
-        Footing::Snow => (0.35, 22., 0.17, 0.25),
-        Footing::Ice => (0.6, 60., 0.07, 0.15),
-        Footing::Boards => (0.1, 30., 0.13, 1.),
+    let foot = if seed.is_multiple_of(2) { 1. } else { 1.12 };
+    // Each step is a touch higher or lower, so a walk doesn't sound like a loop.
+    let pitch = foot * (0.97 + 0.06 * (noise.next() * 0.5 + 0.5));
+    // The tone's pitch, how bright and how much of the texture, and how fast it fades.
+    let (hz, bright, texture, decay) = match footing {
+        Footing::Earth => (400., 0.1, 0.15, 48.),
+        Footing::Grass => (460., 0.18, 0.25, 44.),
+        Footing::Sand => (380., 0.14, 0.3, 36.),
+        Footing::Snow => (520., 0.3, 0.35, 40.),
+        Footing::Ice => (760., 0.5, 0.1, 60.),
+        Footing::Boards => (300., 0.08, 0.1, 42.),
     };
+    let duration = 0.09;
+    let mut phase = 0f32;
     let mut low = 0f32;
     let mut grain = 1f32;
     let mut samples: Vec<f32> = (0..(duration * rate) as usize)
         .map(|i| {
             let t = i as f32 / rate;
-            // Snow crunches: the noise comes in tiny grains.
+            // Starts a little high and settles, which makes it bouncy rather than a thud.
+            let glide = 1. + 0.35 * (-t * 70.).exp();
+            phase += tau * hz * pitch * glide / rate;
+            let tone = phase.sin() + 0.15 * (phase * 2.).sin();
+            // Snow crunches softly: its texture comes in tiny grains.
             if footing == Footing::Snow && i % 40 == 0 {
                 grain = if noise.next() > -0.3 { 1. } else { 0.2 };
             }
-            low += bright * pitch * (noise.next() * grain - low);
-            let hiss = if footing == Footing::Ice {
-                noise.next() * 0.5 - low
-            } else {
-                low
-            };
-            let body = (std::f32::consts::TAU * 95. * pitch * t).sin() * (-t * 45.).exp() * thump;
-            let envelope = (t * 330.).min(1.) * (-t * decay).exp();
-            envelope * (hiss * 3. + body * 0.4)
+            low += bright * (noise.next() * grain - low);
+            let envelope = (t * 600.).min(1.) * (-t * decay).exp();
+            envelope * (tone + texture * 4. * low)
         })
         .collect();
     let peak = samples.iter().fold(0f32, |m, x| m.max(x.abs())).max(1e-6);
@@ -251,68 +254,6 @@ fn step(footing: Footing, seed: u8) -> Vec<f32> {
     }
     samples
 }
-
-/// A calm, endless breeze: two bands of soft noise that swell in slow, uneven gusts.
-struct Wind {
-    noise: Noise,
-    low: f32,
-    air: f32,
-    air_low: f32,
-    t: f32,
-}
-
-impl Wind {
-    const RATE: u32 = 22050;
-    fn new() -> Self {
-        Self {
-            noise: Noise::new(7),
-            low: 0.,
-            air: 0.,
-            air_low: 0.,
-            t: 0.,
-        }
-    }
-}
-
-impl Iterator for Wind {
-    type Item = f32;
-    fn next(&mut self) -> Option<f32> {
-        let tau = std::f32::consts::TAU;
-        self.t += 1. / Self::RATE as f32;
-        let t = self.t;
-        // Waves that never line up the same way twice, so the gusts don't repeat.
-        let gust = 0.65
-            + 0.15 * (tau * 0.071 * t).sin()
-            + 0.12 * (tau * 0.029 * t + 1.7).sin()
-            + 0.08 * (tau * 0.17 * t + 0.4).sin();
-        let white = self.noise.next();
-        // A deep rumble, and a softer airy rush that brightens a little in each gust.
-        self.low += 0.012 * (white - self.low);
-        self.air += (0.05 + 0.04 * gust) * (white - self.air);
-        self.air_low += 0.01 * (self.air - self.air_low);
-        let rush = self.air - self.air_low;
-        // Soft clipping keeps the rare strong gust rounded instead of harsh.
-        Some((0.8 * gust * (self.low * 5. + rush * 2.2 * gust)).tanh())
-    }
-}
-
-impl Source for Wind {
-    fn current_frame_len(&self) -> Option<usize> {
-        None
-    }
-    fn channels(&self) -> u16 {
-        1
-    }
-    fn sample_rate(&self) -> u32 {
-        Self::RATE
-    }
-    fn total_duration(&self) -> Option<std::time::Duration> {
-        None
-    }
-}
-
-/// How loud the breeze is at full volume. Kept low so it sits under everything else.
-const WIND_VOLUME: f32 = 0.12;
 
 #[derive(Debug, PartialEq)]
 pub enum Request {
@@ -330,11 +271,8 @@ pub struct Mixer {
     cache: BTreeMap<String, rodio::source::Buffered<SamplesBuffer<f32>>>,
     /// Set when editor sound effects could not play, so they stay quiet instead of retrying.
     effects_failed: bool,
-    /// The breeze, with its current volume so it can fade in and out.
-    wind: Option<(Sink, f32)>,
     /// When the last resize tick played, so a fast drag doesn't rattle.
     last_tick: Option<std::time::Instant>,
-    last_frame: Option<std::time::Instant>,
 }
 
 impl Mixer {
@@ -360,37 +298,6 @@ impl Mixer {
             self.device = Some(OutputStream::try_default().map_err(|e| e.to_string())?);
         }
         Sink::try_new(&self.device.as_ref().unwrap().1).map_err(|e| e.to_string())
-    }
-    /// Fades the breeze toward `target`, from 0 for silent to 1, over about two seconds.
-    fn breeze(&mut self, target: f32) -> Result<(), String> {
-        let now = std::time::Instant::now();
-        let dt = self
-            .last_frame
-            .map_or(0., |t| (now - t).as_secs_f32().min(0.1));
-        self.last_frame = Some(now);
-        if self.wind.is_none() {
-            if target <= 0. {
-                return Ok(());
-            }
-            let sink = self.sink()?;
-            sink.set_volume(0.);
-            sink.append(Wind::new());
-            self.wind = Some((sink, 0.));
-        }
-        let (sink, level) = self.wind.as_mut().unwrap();
-        let rate = 0.5 * dt;
-        *level = if *level < target {
-            (*level + rate).min(target)
-        } else {
-            (*level - rate).max(target)
-        };
-        sink.set_volume(*level * WIND_VOLUME);
-        if *level <= 0. {
-            sink.pause();
-        } else {
-            sink.play();
-        }
-        Ok(())
     }
     fn run(&mut self, bank: &Sound, request: Request) -> Result<(), String> {
         match request {
@@ -467,31 +374,12 @@ pub fn output(mut mixer: NonSendMut<Mixer>, mut editor: ResMut<Editor>) {
     if let Some(play) = ed.play.as_mut() {
         cues.append(&mut play.effects);
     }
-    let halted = ed.paused
-        || ed
-            .play
-            .as_ref()
-            .is_some_and(|p| p.script_error.is_some() && !p.error_dismissed);
     if ed.sound_effects && !mixer.effects_failed {
-        // A stormy level gets a little more wind, but it stays a breeze.
-        let target = if halted {
-            0.
-        } else {
-            1. + 0.3 * ed.level.storm.clamp(0., 2.)
-        };
         // A missing audio device shouldn't interrupt editing, so effects just go quiet.
-        let result = cues
-            .into_iter()
-            .try_for_each(|cue| mixer.effect(cue))
-            .and_then(|()| mixer.breeze(target));
-        if let Err(message) = result {
+        if let Err(message) = cues.into_iter().try_for_each(|cue| mixer.effect(cue)) {
             bevy::log::warn!("Editor sound effects are off: {message}");
             mixer.effects_failed = true;
-            mixer.wind = None;
         }
-    } else if let Some((sink, level)) = mixer.wind.as_mut() {
-        sink.pause();
-        *level = 0.;
     }
     let queue = ed.play.as_mut().map_or(&mut ed.preview, |p| &mut p.sounds);
     for request in std::mem::take(queue) {
@@ -504,7 +392,6 @@ pub fn output(mut mixer: NonSendMut<Mixer>, mut editor: ResMut<Editor>) {
         if let Err(message) = mixer.run(&ed.level.sound, request) {
             mixer.muted = mixer.playing;
             mixer.voices.clear();
-            mixer.wind = None;
             mixer.device = None;
             ed.problem = Some(if mixer.playing {
                 format!(
@@ -555,15 +442,6 @@ fn effects_stay_soft() {
         assert!((0.1..0.4).contains(&peak(Cue::Resize(notch))));
     }
     assert!(Cue::Resize(-40).samples().count() < 22050 / 10);
-    // The breeze is steady and quiet: no clipping, no silence, no runaway level.
-    let wind: Vec<f32> = Wind::new().take(22050 * 30).collect();
-    let rms = |s: &[f32]| (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
-    let whole = rms(&wind);
-    assert!((0.05..0.6).contains(&whole));
-    assert!(wind.iter().all(|x| x.abs() < 1.));
-    for second in wind.chunks(22050) {
-        assert!(rms(second) > whole * 0.3);
-    }
 }
 
 #[test]

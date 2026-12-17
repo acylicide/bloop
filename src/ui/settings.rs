@@ -275,7 +275,7 @@ impl Settings {
                             ui,
                             &mut draft.sound_effects,
                             "Sound effects",
-                            "Pops, footsteps, resize ticks and a soft breeze",
+                            "Pops, footsteps and resize ticks",
                         );
                         switch(
                             ui,

@@ -1014,6 +1014,8 @@ pub struct Play {
     pub sounds: Vec<Request>,
     /// Footsteps waiting to play. They follow the sound effects preference, not the level's sounds.
     pub effects: Vec<crate::sound::Cue>,
+    /// Counts footsteps, so they alternate feet and vary.
+    footfalls: u8,
     pub button: Option<String>,
     pub log: std::collections::VecDeque<String>,
     pub frame: u64,
@@ -1065,6 +1067,7 @@ impl Play {
             phase: Phase::Start,
             sounds: vec![Request::Reset],
             effects: vec![],
+            footfalls: 0,
             button: None,
             log: Default::default(),
             frame: 0,
@@ -1507,8 +1510,8 @@ impl Play {
                 _ => Footing::Earth,
             }
         };
-        let seed = (self.frame * 3 + self.effects.len() as u64) % 251;
-        self.effects.push(Cue::Step(footing, seed as u8));
+        self.footfalls = self.footfalls.wrapping_add(1);
+        self.effects.push(Cue::Step(footing, self.footfalls));
     }
     fn hint_in_reach(&self, level: &Level) -> Option<usize> {
         let mut hint = None;
