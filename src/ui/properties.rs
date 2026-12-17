@@ -2399,4 +2399,321 @@ mod tests {
         click(&mut ed, "Lit");
         assert!(!ed.level.objects[4].build.lit);
     }
+
+    /// Draws Properties alone on a screen of `size`, with these input events.
+    fn draw(ctx: &Context, ed: &mut Editor, size: Vec2, events: Vec<Event>) -> FullOutput {
+        ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                inspector(ctx, ed, &mut Panels::default());
+            },
+        )
+    }
+
+    /// Where every text was drawn, with the area it was clipped to.
+    fn texts(output: &FullOutput) -> Vec<(String, Rect, Rect)> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some((
+                    t.galley.text().to_owned(),
+                    Rect::from_min_size(t.pos, t.galley.size()),
+                    s.clip_rect,
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Where `text` was drawn, top to bottom.
+    fn find_all(output: &FullOutput, text: &str) -> Vec<Rect> {
+        let mut found = texts(output)
+            .into_iter()
+            .filter(|(t, _, _)| t == text)
+            .map(|(_, rect, _)| rect)
+            .collect::<Vec<_>>();
+        found.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        found
+    }
+
+    /// Settles the layout over two frames and clicks the `nth` drawing of `text`, the way a
+    /// person does: move there, press, release.
+    fn click_nth(ctx: &Context, ed: &mut Editor, size: Vec2, text: &str, nth: usize) {
+        draw(ctx, ed, size, vec![]);
+        let output = draw(ctx, ed, size, vec![]);
+        let pos = find_all(&output, text)
+            .get(nth)
+            .unwrap_or_else(|| panic!("missing {text} #{nth}"))
+            .center();
+        draw(ctx, ed, size, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            let press = Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            draw(ctx, ed, size, vec![Event::PointerMoved(pos), press]);
+        }
+    }
+
+    /// Tall enough to show a whole object page without scrolling.
+    const TALL: Vec2 = vec2(1000., 2400.);
+
+    #[test]
+    fn reset_actions_put_back_only_their_own_section() {
+        let ctx = Context::default();
+        style(&ctx);
+        let mut ed = Editor::new(Level::empty(), None);
+        ed.add(Kind::Sign);
+        let o = &mut ed.level.objects[0];
+        o.position = [1.5, 0.5, -1.];
+        o.yaw = 45.;
+        o.scale = 2.;
+        o.settings.height = 1.5;
+        o.settings.tint = [10, 20, 30];
+        o.settings.cast_shadow = false;
+        o.radius = 2.5;
+        o.settings.interaction = Interaction::Checkpoint;
+        o.settings.message = "Hello".into();
+        o.settings.message_radius = 4.;
+        let defaults = Object::new(Kind::Sign, bevy::math::Vec2::ZERO);
+        let reset = RESET.to_string();
+        // One Reset per section, top to bottom: Transform, Appearance, Gameplay and Nearby.
+        draw(&ctx, &mut ed, TALL, vec![]);
+        assert_eq!(
+            find_all(&draw(&ctx, &mut ed, TALL, vec![]), &reset).len(),
+            4
+        );
+
+        // From the bottom up, so the sections still to check keep their place.
+        click_nth(&ctx, &mut ed, TALL, &reset, 3);
+        let o = &ed.level.objects[0];
+        assert_eq!(o.settings.interaction, Interaction::None);
+        assert!(o.settings.message.is_empty());
+        assert_eq!(o.settings.message_radius, defaults.settings.message_radius);
+        assert_eq!(o.radius, 2.5, "the hit radius belongs to Gameplay");
+
+        click_nth(&ctx, &mut ed, TALL, &reset, 2);
+        let o = &ed.level.objects[0];
+        assert_eq!(o.radius, defaults.radius);
+        assert_eq!(o.settings.tint, [10, 20, 30], "tint belongs to Appearance");
+
+        click_nth(&ctx, &mut ed, TALL, &reset, 1);
+        let o = &ed.level.objects[0];
+        assert_eq!(o.settings.tint, [255; 3]);
+        assert!(o.settings.cast_shadow);
+        assert_eq!((o.yaw, o.scale), (45., 2.), "rotation belongs to Transform");
+
+        click_nth(&ctx, &mut ed, TALL, &reset, 0);
+        let o = &ed.level.objects[0];
+        assert_eq!(o.position, defaults.position);
+        assert_eq!((o.yaw, o.scale, o.settings.height), (0., 1., 1.));
+
+        // A building's own section puts back its style, sizes and options.
+        ed.add(Kind::Roof);
+        let roof = &mut ed.level.objects[1];
+        roof.build.roof = crate::camp::Roof::Shed;
+        roof.build.depth = 7.;
+        roof.build.left = false;
+        roof.extensions = 3;
+        roof.yaw = 90.;
+        // Transform, Roof, Appearance and Gameplay.
+        click_nth(&ctx, &mut ed, TALL, &reset, 1);
+        let roof = &ed.level.objects[1];
+        assert_eq!(roof.build, crate::camp::Build::default());
+        assert_eq!(roof.extensions, 0);
+        assert_eq!(roof.yaw, 90.);
+    }
+
+    #[test]
+    fn role_and_e_choices_change_the_object() {
+        let ctx = Context::default();
+        style(&ctx);
+        let mut ed = Editor::new(Level::empty(), None);
+        ed.add(Kind::Traveler);
+        ed.add(Kind::Sign);
+        let has = |ed: &mut Editor, text: &str| {
+            draw(&ctx, ed, TALL, vec![]);
+            !find_all(&draw(&ctx, ed, TALL, vec![]), text).is_empty()
+        };
+        let click = |ed: &mut Editor, text: &str| click_nth(&ctx, ed, TALL, text, 0);
+
+        // A level has one player, so the Traveler steps down.
+        click(&mut ed, "Player");
+        assert_eq!(ed.level.objects[1].role, Role::Player);
+        assert_eq!(ed.level.objects[0].role, Role::Scenery);
+        assert!(has(&mut ed, "Walk speed") && !has(&mut ed, "When E is pressed"));
+        click(&mut ed, "Pickup");
+        assert_eq!(ed.level.objects[1].role, Role::Pickup);
+        assert!(has(&mut ed, "Pickup radius") && has(&mut ed, "Message on pickup"));
+        click(&mut ed, "Scenery");
+        assert_eq!(ed.level.objects[1].role, Role::Scenery);
+
+        // Without a message or an action there is nothing to come near to.
+        assert!(!has(&mut ed, "Hint radius"));
+        click(&mut ed, "Save checkpoint");
+        assert_eq!(
+            ed.level.objects[1].settings.interaction,
+            Interaction::Checkpoint
+        );
+        assert!(has(&mut ed, "Hint radius"));
+        click(&mut ed, "Go to another level");
+        assert_eq!(ed.level.objects[1].settings.interaction, Interaction::Exit);
+        assert!(has(&mut ed, "Level to open"));
+        click(&mut ed, "Nothing");
+        assert_eq!(ed.level.objects[1].settings.interaction, Interaction::None);
+        assert!(!has(&mut ed, "Level to open") && !has(&mut ed, "Hint radius"));
+
+        // On a door, doing nothing else leaves E to open and close it.
+        ed.add(Kind::Door);
+        assert!(has(&mut ed, "Open and close") && !has(&mut ed, "Nothing"));
+    }
+
+    #[test]
+    fn hit_radius_and_e_choices_are_explained() {
+        let ctx = Context::default();
+        style(&ctx);
+        let mut ed = Editor::new(Level::empty(), None);
+        ed.add(Kind::Sign);
+        ed.level.objects[0].settings.message = "Follow the river".into();
+        draw(&ctx, &mut ed, TALL, vec![]);
+        let output = draw(&ctx, &mut ed, TALL, vec![]);
+        let all = texts(&output);
+        let help = find_all(&output, &HELP.to_string());
+        // The name, a help icon on its line, and a plain sentence under it.
+        let explained = |name: &str, words: &str| {
+            let name = find_all(&output, name)[0];
+            assert!(
+                help.iter().any(|h| name.y_range().contains(h.center().y)),
+                "{name:?} has no help icon"
+            );
+            let (_, line, _) = all
+                .iter()
+                .find(|(t, _, _)| t.contains(words))
+                .unwrap_or_else(|| panic!("nothing says {words:?}"));
+            assert!(
+                line.top() > name.bottom(),
+                "{words:?} is not under its name"
+            );
+        };
+        explained(
+            "Hit radius",
+            "How close the player can walk before bumping into it",
+        );
+        explained(
+            "Hint radius",
+            "How close the player must be to see the message and use E",
+        );
+        explained("When E is pressed", "E does nothing");
+        explained("When E is pressed", "Saves progress here");
+        explained("When E is pressed", "Opens another level");
+    }
+
+    #[test]
+    fn every_page_fits_the_narrowest_panel_at_every_text_size() {
+        let mut ed = Editor::new(Level::empty(), None);
+        for kind in PALETTE {
+            ed.add(kind);
+        }
+        let sign = ed
+            .level
+            .objects
+            .iter()
+            .position(|o| o.kind == Kind::Sign)
+            .unwrap();
+        ed.level.objects[sign].settings.interaction = Interaction::Exit;
+        ed.level.objects[sign].settings.message = "Follow the river".into();
+        // Every object, then a selection, the brushes and the level with its Land and Weather.
+        let mut views = (0..ed.level.objects.len())
+            .map(|i| (Some(vec![i]), None, Page::Main))
+            .collect::<Vec<_>>();
+        views.push((Some(vec![0, 1, 2]), None, Page::Main));
+        views.push((None, Some(Brush::Raise), Page::Main));
+        for page in [Page::Main, Page::Land, Page::Weather] {
+            views.push((None, None, page));
+        }
+        for font in [12., 14., 16.] {
+            let ctx = Context::default();
+            style(&ctx);
+            ctx.style_mut(|s| {
+                for (text, id) in &mut s.text_styles {
+                    if matches!(text, TextStyle::Body | TextStyle::Button) {
+                        id.size = font;
+                    }
+                }
+            });
+            // Dragged as narrow as it goes.
+            ctx.data_mut(|d| {
+                d.insert_persisted(
+                    Id::new("details"),
+                    panel::PanelState {
+                        rect: Rect::from_min_size(Pos2::ZERO, vec2(10., 10.)),
+                    },
+                )
+            });
+            for (ids, brush, page) in &views {
+                ed.selected.set(None);
+                ed.selected.ids.extend(ids.iter().flatten());
+                ed.brush = *brush;
+                let context = Id::new((
+                    ed.brush.is_some(),
+                    ed.selected.only(),
+                    ed.selected.ids.len(),
+                ));
+                ctx.data_mut(|d| d.insert_temp(Id::new("properties_page"), (*page, context)));
+                let what = format!(
+                    "{:?} {brush:?} {page:?} at {font} pt",
+                    ids.as_ref().map(|i| ed.level.objects[i[0]].kind)
+                );
+                draw(&ctx, &mut ed, vec2(1400., 3000.), vec![]);
+                let output = draw(&ctx, &mut ed, vec2(1400., 3000.), vec![]);
+                let panel = panel::PanelState::load(&ctx, Id::new("details"))
+                    .unwrap()
+                    .rect;
+                assert!(
+                    panel.width() <= roomy(&ctx, PROPERTIES_MIN) + 1.,
+                    "{what}: {panel:?}"
+                );
+                let boxes = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        Shape::Rect(r) if r.fill == FIELD => Some(r.rect),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                for b in &boxes {
+                    assert!(
+                        b.height() >= BOX - 0.5,
+                        "{what}: {b:?} is too small to type into"
+                    );
+                }
+                for (text, rect, clip) in texts(&output) {
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    assert!(!text.ends_with('…'), "{what}: {text:?} is cut short");
+                    assert!(
+                        rect.left() >= clip.left() - 0.5 && rect.right() <= clip.right() + 0.5,
+                        "{what}: {text:?} runs out of the panel"
+                    );
+                    // A value stays inside the box that holds it.
+                    if let Some(b) = boxes.iter().find(|b| b.contains(rect.center()))
+                        && b.height() < 2. * BOX
+                    {
+                        assert!(
+                            rect.left() >= b.left() - 0.5 && rect.right() <= b.right() + 0.5,
+                            "{what}: {text:?} spills out of its box"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
